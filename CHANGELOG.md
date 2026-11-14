@@ -1,6 +1,7 @@
 # videoforge changelog
 
 ## Unreleased
+- Thermal guard reads the CPU die temperature from the AMD Radeon driver (no admin, `VF_TEMP_AMD`); the ACPI zone becomes its own `zone` sensor without the +8 C margin (`VF_TEMP_ZONE=limit|watch`).
 - LTX clip stage runs on 2 cores (`VF_LTX_CORES`) and waits for a cool machine before each clip and each video decode (`VF_LTX_COOL_DECODE`); `vf.thermal.limit_self()` caps any stage process.
 - Thermal guard: the job tree skips the guard's own process and any "child" older than its parent (Windows reuses pids), so a pause can no longer suspend the guard and freeze the job.
 - Thermal guard: Windows handle calls use 64-bit types (a truncated handle could fail a resume and leave a job suspended with the GPU idle); a failed resume is retried and logged.

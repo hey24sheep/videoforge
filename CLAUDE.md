@@ -191,8 +191,10 @@ clone). Junk = logs, review/critic files, ep*/out build output, build snapshots,
 ## Thermal limit (owner, 2026-11-14): CPU, GPU and RAM must never pass 80 C
 `vf/thermal.py` (owner: safe for 45 C Delhi summers): jobs get half the cores at below-normal priority, start only when
 cool, throttle from 72, pause at 80 (resume 70), are killed at 88 or after 20 min over 80, pause when no sensor reads
-(fail closed); CPU reading = ACPI zone + 8 C margin. gpu_lock waits for a cool machine. `vf thermal` reads the sensors. CPU = ACPI zone (reads low under load); no RAM sensor without
-LibreHardwareMonitor. Always start long jobs through jobwatch so the guard covers them.
+(fail closed). CPU = the AMD Radeon driver's CPU die sensor (atiadlxx.dll, no admin; VF_TEMP_AMD); the ACPI zone is a
+separate `zone` sensor read as is (VF_TEMP_ZONE=limit|watch; it reads 10-17 C above the die under load); without the AMD
+sensor the old ACPI + 8 C estimate is used. gpu_lock waits for a cool machine. `vf thermal` reads the sensors. No RAM
+sensor without LibreHardwareMonitor (needs admin). Always start long jobs through jobwatch so the guard covers them.
 
 ## Long-process watchdog (user rule, 2026-11-02)
 - Any process running 30+ min gets rechecked (newest output/cache file times, GPU/VRAM, competing processes, log);

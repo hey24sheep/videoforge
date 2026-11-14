@@ -90,6 +90,66 @@ def _acpi_cpu(offset):
     return {'cpu': (round(max(vals) + offset, 1), f'ACPI thermal zone {max(vals):.0f} C + {offset:g} C margin')}
 
 
+_ADL = {}
+
+
+def _amd_cpu():
+    """CPU die temperature from the AMD Radeon driver (atiadlxx.dll, user mode, no admin): on Ryzen APUs its PMLog
+    sensor PMLOG_TEMPERATURE_CPU (index 32) is the SMU's CPU reading. Measured 2026-11-14 on a Ryzen 9 8945H: follows
+    load (54 -> 73 C under 4 busy cores, back in 2 s) while the ACPI zone read 87-90 C. {} when unavailable."""
+    if os.name != 'nt' or os.environ.get('VF_TEMP_AMD', '1') == '0' or _ADL.get('dead'):
+        return {}
+    try:
+        import ctypes
+        from ctypes import c_int, c_void_p, c_char, Structure, byref, CFUNCTYPE
+        if 'ctx' not in _ADL:
+            adl = ctypes.CDLL('atiadlxx.dll')
+            crt = ctypes.CDLL('msvcrt')
+            crt.malloc.restype = c_void_p
+            cb = CFUNCTYPE(c_void_p, c_int)(lambda n: crt.malloc(n))
+
+            class Info(Structure):
+                _fields_ = [('iSize', c_int), ('iAdapterIndex', c_int), ('strUDID', c_char * 256), ('iBus', c_int),
+                            ('iDev', c_int), ('iFunc', c_int), ('iVendorID', c_int), ('name', c_char * 256),
+                            ('disp', c_char * 256), ('iPresent', c_int), ('iExist', c_int), ('p1', c_char * 256),
+                            ('p2', c_char * 256), ('pnp', c_char * 256), ('iOS', c_int)]
+
+            class Sensor(Structure):
+                _fields_ = [('supported', c_int), ('value', c_int)]
+
+            class PMLog(Structure):
+                _fields_ = [('size', c_int), ('sensors', Sensor * 256)]
+            ctx = c_void_p()
+            if adl.ADL2_Main_Control_Create(cb, 1, byref(ctx)) != 0:
+                raise OSError('ADL init failed')
+            n = c_int()
+            adl.ADL2_Adapter_NumberOfAdapters_Get(ctx, byref(n))
+            arr = (Info * max(1, n.value))()
+            for a in arr:
+                a.iSize = ctypes.sizeof(Info)
+            adl.ADL2_Adapter_AdapterInfo_Get(ctx, byref(arr), ctypes.sizeof(arr))
+            idx = None
+            for a in arr:
+                if a.iExist and a.iVendorID == 1002:
+                    o = PMLog()
+                    o.size = ctypes.sizeof(PMLog)
+                    if adl.ADL2_New_QueryPMLogData_Get(ctx, a.iAdapterIndex, byref(o)) == 0 and o.sensors[32].supported:
+                        idx = a.iAdapterIndex
+                        break
+            if idx is None:
+                raise OSError('no AMD adapter with a CPU sensor')
+            _ADL.update(ctx=ctx, adl=adl, cb=cb, idx=idx, PMLog=PMLog)
+        o = _ADL['PMLog']()
+        o.size = ctypes.sizeof(o)
+        if _ADL['adl'].ADL2_New_QueryPMLogData_Get(_ADL['ctx'], _ADL['idx'], ctypes.byref(o)) != 0:
+            return {}
+        v = o.sensors[32].value
+        return {'cpu': (float(v), 'AMD driver CPU sensor')} if 0 < v < 130 else {}
+    except Exception:
+        _ADL['dead'] = True
+        return {}
+
+
 def _lhm():
     """LibreHardwareMonitor web server: exact CPU core + DIMM temperatures when it runs."""
     url = os.environ.get('VF_TEMP_LHM', 'http://localhost:8085/data.json')
@@ -122,7 +182,14 @@ def read():
     t = _gpu()
     lhm = _lhm()
     if 'cpu' not in lhm:
-        t.update(_acpi_cpu(limits()['cpu_offset']))
+        amd = _amd_cpu()
+        if amd:   # a real CPU sensor: the ACPI zone becomes its own sensor, read as is (no margin)
+            t.update(amd)
+            z = _acpi_cpu(0).get('cpu')
+            if z and os.environ.get('VF_TEMP_ZONE', 'limit') == 'limit':
+                t['zone'] = (z[0], z[1].replace(' + 0 C margin', ''))
+        else:
+            t.update(_acpi_cpu(limits()['cpu_offset']))
     t.update(lhm)
     return t
 
@@ -486,7 +553,7 @@ def main(argv=None):
             return 0
         print(f"thermal guard {'on' if L['on'] else 'OFF'}: throttle {L['soft']:.0f} C, pause {L['max']:.0f} C, "
               f"resume {L['resume']:.0f} C, kill {L['crit']:.0f} C; jobs use {L['cores']} of {os.cpu_count()} cores")
-        for k in ('cpu', 'gpu', 'vram', 'ram'):
+        for k in ('cpu', 'zone', 'gpu', 'vram', 'ram'):
             if k in t:
                 c, src = t[k]
                 flag = 'HOT ' if c >= L['max'] else 'warm' if c >= L['soft'] else 'ok  '
