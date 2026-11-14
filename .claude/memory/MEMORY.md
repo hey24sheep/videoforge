@@ -19,3 +19,4 @@
 - [Script gate: viewer test](script-gate-viewer-test.md) — blind viewer-transcript critics both >= 7; lock facts first; VO required
 - [Never stop other sessions](never-stop-other-sessions.md) — only stop my own tasks; other sessions are off limits
 - [Talk model research](talk-model-research.md) — docs/model_research.md log: dated ideas, status, why rejected; add a row before testing
+- [Thermal limit 80 C](thermal-limit-80c.md) — CPU/GPU/RAM never above 80 C; AMD driver CPU sensor, ACPI zone separate; start long jobs via jobwatch
