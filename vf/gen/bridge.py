@@ -54,6 +54,9 @@ def _ping():
         return False
 
 
+WORKER_PID = os.path.join(ROOT, 'cache', 'gen_worker.pid')
+
+
 def start_gen(wait=120):
     """Start the persistent worker if it isn't running. Returns True when it answers."""
     if _ping():
@@ -65,8 +68,13 @@ def start_gen(wait=120):
         # empty console window on the owner's desktop when the launcher had no console at all (2026-11-14)
         flags = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
     with open(LOG, 'a', encoding='utf-8') as log:
-        subprocess.Popen([GEN_PY, '-m', 'vf.gen.server', '--port', str(PORT)], cwd=ROOT, env=_env(),
-                         stdout=log, stderr=log, stdin=subprocess.DEVNULL, creationflags=flags)
+        p = subprocess.Popen([GEN_PY, '-m', 'vf.gen.server', '--port', str(PORT)], cwd=ROOT, env=_env(),
+                             stdout=log, stderr=log, stdin=subprocess.DEVNULL, creationflags=flags)
+    try:   # the thermal guard pauses this worker with the job it serves (it may outlive the job that started it)
+        with open(WORKER_PID, 'w') as f:
+            f.write(str(p.pid))
+    except OSError:
+        pass
     STARTED[0] = True
     t = time.time()
     while time.time() - t < wait:

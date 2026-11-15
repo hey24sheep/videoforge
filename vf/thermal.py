@@ -331,8 +331,37 @@ def _each(pids, access, fn):
     return done
 
 
+def _worker_pids():
+    """The shared GPU worker (vf.gen.server) and its children: it runs the job's GPU work but may have been started by
+    an earlier job, so it is not in the job's process tree (2026-11-15: a pause stopped only the script while the worker
+    kept the GPU at 73 C)."""
+    try:
+        pid = int(open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'cache',
+                                    'gen_worker.pid')).read().strip())
+    except (OSError, ValueError):
+        return []
+    return _tree(pid) if _alive(pid) and 'python' in _exe(pid).lower() else []   # a reused pid is someone else
+
+
+def _exe(pid):
+    import ctypes
+    from ctypes import wintypes
+    k32 = _api()[0]
+    h = k32.OpenProcess(0x1000, False, int(pid))
+    if not h:
+        return ''
+    try:
+        buf, n = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
+        k32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
+                                                   ctypes.POINTER(wintypes.DWORD)]
+        return buf.value if k32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(n)) else ''
+    finally:
+        k32.CloseHandle(h)
+
+
 def suspend_tree(root):
-    return _each(_tree(root), 0x0800, lambda h: _api()[1].NtSuspendProcess(h) == 0)
+    pids = list(dict.fromkeys(_tree(root) + _worker_pids()))
+    return _each(pids, 0x0800, lambda h: _api()[1].NtSuspendProcess(h) == 0)
 
 
 def resume_tree(pids, log=None):
@@ -360,8 +389,10 @@ def _alive(pid):
     return True
 
 
-def kill_tree(root):
-    return _each(list(reversed(_tree(root))), 0x0001, lambda h: _api()[0].TerminateProcess(h, 99) != 0)
+def kill_tree(root, worker=False):
+    """Stop the job's tree; worker=True also stops the shared GPU worker (thermal kill: it holds the GPU busy)."""
+    pids = list(reversed(_tree(root))) + (list(reversed(_worker_pids())) if worker else [])
+    return _each(pids, 0x0001, lambda h: _api()[0].TerminateProcess(h, 99) != 0)
 
 
 PRIORITY = {'idle': 0x40, 'below_normal': 0x4000, 'normal': 0x20}
@@ -492,7 +523,7 @@ class Guard:
                        f"over {L['max']:.0f} C for {(now - self.over_since) / 60:.1f} min while paused ({describe(t)})")
                 if self.paused:
                     resume_tree(self.paused[1])   # a suspended process cannot die cleanly on every Windows build
-                n = kill_tree(self.pid)
+                n = kill_tree(self.pid, worker=True)
                 self.killed = why
                 self.log(f"=== THERMAL KILL: {why}; {len(n)} process(es) stopped. Let the machine cool, then rerun "
                          f"(builds are cached)")

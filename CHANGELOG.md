@@ -1,6 +1,7 @@
 # videoforge changelog
 
 ## Unreleased
+- Thermal guard pauses (and on a thermal kill stops) the shared GPU worker too: it may outlive the job that started it, so a pause used to stop only the script while the worker kept the GPU hot.
 - Thermal guard reads the CPU die temperature from the AMD Radeon driver (no admin, `VF_TEMP_AMD`); the ACPI zone becomes its own `zone` sensor without the +8 C margin (`VF_TEMP_ZONE=limit|watch`).
 - LTX clip stage runs on 2 cores (`VF_LTX_CORES`) and waits for a cool machine before each clip and each video decode (`VF_LTX_COOL_DECODE`); `vf.thermal.limit_self()` caps any stage process.
 - Thermal guard: the job tree skips the guard's own process and any "child" older than its parent (Windows reuses pids), so a pause can no longer suspend the guard and freeze the job.
