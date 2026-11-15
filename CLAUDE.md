@@ -115,6 +115,12 @@ keyframes): LTX 5.4 vs K6 3.0, ~47 s vs ~78 s per clip, ~2 GB VRAM peak. Sizes a
 default 384x704; `k6_size` per shot). K6 stays the default so approved episodes keep their cached clips.
 576x1024 tested blind on the same 5 shots: 5.1 vs 5.3 for the small size, ~80 s vs ~47 s per clip: keep 384x704.
 
+## Wan2.2 A14B engine (2026-11-15)
+`gen: {engine: wan22}` makes the raw clip with Wan2.2-I2V-A14B through WanGP (vf/gen/ltx_batch.py with `model: i2v_2_2`):
+quanto int8 high + low experts, SageAttention 2, Lightning Seko-V1 4-step LoRAs, 480x832 (`VF_WAN22_SIZE`), 16 fps native,
+`last_image` pins the end frame. ~50 s/step, ~5 min per 81-frame clip: 2.9x the diffusers GGUF `quality` path, and
+steadier on locked prop shots than LTX. Numbers: docs/model_research.md.
+
 ## Small checker models (gen venv)
 - judge (vf/gen/judge.py): Qwen3-VL-4B (Apache-2.0, fp8-stored, 5.5 GB peak) answers yes/no questions about 8
   sampled frames: run_gen('judge', [dict(clip=, questions=[dict(q=, expect='yes'|'no')], checklist=['appear','text'],
@@ -192,7 +198,7 @@ clone). Junk = logs, review/critic files, ep*/out build output, build snapshots,
 `vf/thermal.py` (owner: safe for 45 C Delhi summers): jobs get half the cores at below-normal priority, start only when
 cool, throttle from 72, pause at 80 (resume 70), are killed at 88 or after 20 min over 80, pause when no sensor reads
 (fail closed). CPU = the AMD Radeon driver's CPU die sensor (atiadlxx.dll, no admin; VF_TEMP_AMD); the ACPI zone is a
-separate `zone` sensor read as is (VF_TEMP_ZONE=limit|watch; it reads 10-17 C above the die under load); without the AMD
+separate `zone` sensor with the same limits (owner 2026-11-15: VF_TEMP_ZONE=limit; `watch` ignores it; it reads 10-17 C above the die under load); without the AMD
 sensor the old ACPI + 8 C estimate is used. gpu_lock waits for a cool machine. `vf thermal` reads the sensors. No RAM
 sensor without LibreHardwareMonitor (needs admin). Always start long jobs through jobwatch so the guard covers them.
 

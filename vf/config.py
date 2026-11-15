@@ -49,7 +49,7 @@ SETTINGS = [
     ('VF_TEMP_CRIT', '88', 'thermal', 'C: emergency stop (job killed; cached work survives)'),
     ('VF_TEMP_HOT_MIN', '20', 'thermal', 'minutes over VF_TEMP_MAX while paused before the emergency stop'),
     ('VF_TEMP_AMD', '1', 'thermal', '1 = read the CPU die temperature from the AMD Radeon driver (no admin needed)'),
-    ('VF_TEMP_ZONE', 'limit', 'thermal', 'limit = the ACPI zone keeps the same pause/kill limits as CPU and GPU; watch = shown, never acts'),
+    ('VF_TEMP_ZONE', 'limit', 'thermal', 'limit (owner 2026-11-15) = the ACPI zone keeps the same pause/kill limits as CPU and GPU; watch = ignored'),
     ('VF_TEMP_CPU_OFFSET', '8', 'thermal', 'C added to the ACPI zone (it reads below the CPU cores under load)'),
     ('VF_TEMP_BLIND', '3', 'thermal', 'polls with no readable sensor before a job is paused (fail closed)'),
     ('VF_CPU_CORES', 'quarter', 'thermal', 'logical cores a job may use (default a quarter, at least 2)'),

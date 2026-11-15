@@ -35,8 +35,22 @@ WAN_VERSION = 'wan22-ti2v5b-fast|v1'
 LTX_SIZE = tuple(int(x) for x in os.environ.get('VF_LTX_SIZE', '384x704').split('x'))
 LTX_VERSION = 'ltx25-22b-distilled|int8|8step|v1'
 TALK_PY = os.path.join(_AI, 'tools', 'envs', 'talk', 'Scripts', 'python.exe')
-_ENGINES = {'wan': dict(py=GEN_PY, mod='vf.gen.video', name='Wan 2.2 TI2V 5B', extra=dict(profile='fast')),
-            'ltx': dict(py=TALK_PY, mod='vf.gen.ltx_batch', name='LTX-2.5 distilled', extra={})}
+# `gen: {engine: wan22}`: Wan2.2-I2V-A14B (Apache-2.0) through WanGP (vf/gen/ltx_batch.py, talk venv): int8 quanto
+# high + low experts, fused int8 kernels, SageAttention 2, profile-4 weight streaming, one model load per batch, and the
+# lightx2v Lightning Seko-V1 4-step LoRAs (high on phase 1, low on phase 2, guidance 1, shift 5, switch at 900 = the
+# diffusers `quality` profile's settings). 16 fps native; finishing does frame generation to the output rate.
+# A/B against the diffusers GGUF Q4 path (vf/gen/video.py `quality`): docs/model_research.md.
+WAN22_SIZE = tuple(int(x) for x in os.environ.get('VF_WAN22_SIZE', '480x832').split('x'))
+WAN22_VERSION = 'wan22-i2v-a14b|wgp-int8|lightning-seko-v1|4step|v1'
+_WAN22_WGP = dict(num_inference_steps=4, guidance_phases=2, switch_threshold=900, guidance_scale=1,
+                  guidance2_scale=1, flow_shift=5, sample_solver='euler',
+                  activated_loras=['wan22_i2v_lightning_seko_v1_high.safetensors',
+                                   'wan22_i2v_lightning_seko_v1_low.safetensors'],
+                  loras_multipliers='1;0 0;1')
+_ENGINES = {'wan': dict(py=GEN_PY, mod='vf.gen.video', name='Wan 2.2 TI2V 5B', extra=dict(profile='fast'), fps=24),
+            'ltx': dict(py=TALK_PY, mod='vf.gen.ltx_batch', name='LTX-2.5 distilled', extra={}, fps=24),
+            'wan22': dict(py=TALK_PY, mod='vf.gen.ltx_batch', name='Wan 2.2 I2V A14B (WanGP int8)', fps=16,
+                          extra=dict(model='i2v_2_2', round=4, fps=16, wgp=_WAN22_WGP))}
 UP = int(os.environ.get('VF_UP', 2))  # 2x HIGH beat 4x ULTRA on faces (2026-11-02: pores vs paint)  # final RTX VSR scale
 UPQ = os.environ.get('VF_UPQ', 'HIGH')  # RTX VSR quality for that pass
 FIN_VERSION = f'fin|denoise-med|expo-{EXPO_MODE}|vfg-high|vsr{UP}-{UPQ.lower()}|v3'
@@ -105,8 +119,12 @@ def _engine_clips(eng, E, jobs, log):
     log(f"  {eng}: generating {len(jobs)} clip(s) ({E['name']}, {jobs[0]['width']}x{jobs[0]['height']})")
     tdir = tempfile.mkdtemp(prefix=f'vf_{eng}_')
     jf = os.path.join(tdir, 'jobs.json')
-    json.dump([dict(image=j['image'], prompt=j['prompt'], seed=j['seed'], frames=j['frames'], width=j['width'],
-                    height=j['height'], out=j['out'] + '.part.mp4', **E['extra']) for j in jobs], open(jf, 'w'))
+    # job frames are counted at 24 fps (stages._clip_frames); an engine with another native rate gets the same length
+    fr = lambda n: int(round((int(n) - 1) * E['fps'] / 24)) + 1
+    json.dump([dict(image=j['image'], prompt=j['prompt'], seed=j['seed'], frames=fr(j['frames']), width=j['width'],
+                    height=j['height'], out=j['out'] + '.part.mp4', **E['extra'],
+                    **({'last_image': j['last_image']} if j.get('last_image') and eng == 'wan22' else {}))
+               for j in jobs], open(jf, 'w'))
     from .gpulock import gpu_lock
     from .proc import _kill_tree
     import threading
@@ -149,6 +167,9 @@ def clips(jobs, log=print, on_clip=None):
             k = _key(WAN_VERSION, _fhash(j['image']), j['prompt'], j['seed'], j['frames'], j['width'], j['height'])
         elif j.get('engine') == 'ltx':
             k = _key(LTX_VERSION, _fhash(j['image']), j['prompt'], j['seed'], j['frames'], j['width'], j['height'])
+        elif j.get('engine') == 'wan22':
+            k = _key(WAN22_VERSION, _fhash(j['image']), j['prompt'], j['seed'], j['frames'], j['width'], j['height'],
+                     _fhash(j['last_image']) if j.get('last_image') else None)
         else:
             args = (_fhash(j['image']), j['prompt'], j['seed'], j['frames'], j['width'], j['height'], j.get('steps', 6))
             k = _key(K6_VERSION, *args)
@@ -200,7 +221,7 @@ def clips(jobs, log=print, on_clip=None):
         finally:
             shutil.rmtree(tdir, ignore_errors=True)
         tell()
-    return [(o, 24) for o in outs]
+    return [(o, _ENGINES.get(j.get('engine'), {}).get('fps', 24)) for o, j in zip(outs, jobs)]
 
 
 def _expo(src, out, target_l=0.36, strength=0.6):

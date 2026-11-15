@@ -97,3 +97,15 @@ temperature, guard pauses; plus a blind Opus frame review. `tools/talk_bench.py`
 - LongCat-Video-Avatar: https://huggingface.co/meituan-longcat/LongCat-Video-Avatar
 - Motar: https://arxiv.org/abs/2609.10317 ; Avatar-Forever: https://arxiv.org/abs/2608.12107 ;
   DynaForcing: https://arxiv.org/abs/2608.17707 ; Hallo-Live: https://arxiv.org/abs/2604.23632
+
+## Scene clip stage: bigger model for still prop shots (2026-11-15)
+
+Problem: LTX-2.5 distilled (the `ltx` engine) warps static buildings and props in locked shots (median 14-34 px/s of
+non-global motion on three test shots). Wan2.2-I2V-A14B with the Lightning 4-step LoRAs was 3-7x steadier on the same
+keyframes, but slow through diffusers.
+
+| Date | Idea | Status | Why |
+|---|---|---|---|
+| 2026-11-15 | Wan2.2-I2V-A14B, diffusers + GGUF Q4_K_M + Lightning Seko-V1 (vf/gen/video.py `quality`) | Baseline | ~145 s/step, ~12 min/clip with guard pauses, 5.1 GB VRAM. Block offload without stream overlap (use_stream=False), default attention, GGUF dequant on every matmul. |
+| 2026-11-15 | Same model through WanGP (`wan22` engine): quanto int8 high + low, fused int8 Triton, SageAttention 2, profile-4 async streaming, one load per batch | Kept (default for still prop shots) | Same LoRAs and settings (4 steps, guidance 1, shift 5, switch 900); int8 checkpoints DeepBeepMeep/Wan2.2 (Apache-2.0, 2x14.9 GB). One 480x832, 81-frame clip, same keyframe, prompt and seed: 49.7 s/step vs ~145 (2.9x), 308 s per clip with one 5 s heat pause vs ~12 min, 394 s for the whole run including load. Local warp (90th-percentile optical flow after removing global motion) median 1.5 px/s vs 4.7, p95 15.6 vs 207. Different numerics give a different take for the same seed, so the steadiness is one sample, not a proof; both takes invented a car entering at the end (prompt issue). |
+| 2026-11-15 | Wan2.2 I2V "Enhanced Lightning v2" finetune (civitai 2053259, FP8) | Rejected | Licence not stated on the WanGP card; FP8 storage measured 3.5x the error of int8 on this card (InfiniteTalk test). |

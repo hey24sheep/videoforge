@@ -22,3 +22,6 @@ owner's call to install). Never run heavy GPU work outside jobwatch. Related: [[
 from the AMD Radeon driver (atiadlxx.dll PMLog index 32, no admin; vf/thermal.py _amd_cpu). The ACPI zone reads 10-17 C
 above it under load; it is now a separate `zone` sensor without the +8 margin (VF_TEMP_ZONE=limit|watch).
 
+
+2026-11-15 owner: "use the current without acpi" -> VF_TEMP_ZONE default watch: ACPI zone ignored, AMD die sensor guards the CPU. ACPI+8 still used only when the AMD sensor is unreadable.
+2026-11-15 later, owner: "You can use LIMIT" -> VF_TEMP_ZONE back to limit (zone pauses/kills too). This is the standing choice.
