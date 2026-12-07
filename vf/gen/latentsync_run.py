@@ -85,7 +85,7 @@ def run(clip, wav, offset, out, steps=8, guidance=1.0, rate=1.0):   # 20 / 1.5 (
         y = y.mean(1) if y.ndim > 1 else y
         if abs(rate - 1) > 1e-3:
             # the shot plays the clip at `rate` (<1 = slowed), so clip time = shot time x rate: the voice must be
-            # time-compressed by `rate` here or the mouth drifts later and later (SyncNet: 440 ms off on mara_cu at .66).
+            # time-compressed by `rate` here or the mouth drifts later and later (SyncNet: 440 ms off on a close-up at .66).
             # Tempo change without a pitch change (the mouth model reads the audio features).
             t_in, t_out = tempfile.mktemp(suffix='.wav'), tempfile.mktemp(suffix='.wav')
             sf.write(t_in, y, sr)

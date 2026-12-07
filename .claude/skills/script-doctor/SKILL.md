@@ -43,7 +43,7 @@ structurally different spines as timed beat sheets (sound, silence); rank them p
 previous episode with persona judges (genre showrunner, development exec, vertical phone viewer); drama 70 %, logic
 capped at the 3 worst "lost" points; max 2 patch rounds; the user picks. Section 4 stays as a logic check only.
 
-## 4. Judges (never Fable)
+## 4. Judges
 - Opus x2 and Sonnet x2, each a fresh agent, neutral prompt (template below), runs in parallel, run in background.
 - Plus your own judgement: read the transcript cold as a viewer and list gaps before the critics do.
 - Means computed by you (8 criteria). Sonnet varies +-0.5 run to run: average runs, never trust one.

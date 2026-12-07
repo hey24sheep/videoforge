@@ -33,7 +33,7 @@ MIN_FACE = 60                 # px (native) face width below which mouths are no
 
 TH = dict(
     jitter_rms=1.2, jitter_peak=3.0,               # free camera / no hint     (clean clips: 0.2-0.5 / 0.4-1.0)
-    jitter_rms_locked=0.7, jitter_peak_locked=2.0,  # structures, static camera (pier_coat shake: 0.98 / 3.15)
+    jitter_rms_locked=0.7, jitter_peak_locked=2.0,  # structures, static camera (a visibly shaking take: 0.98 / 3.15)
     jitter_rms_people=1.5, jitter_peak_people=3.5,  # close-ups: head motion dominates the tracks (0.5-0.6 / 1.2-1.3)
     jitter_event=1.0,
     trans_floor=1.5, trans_k=3.0,                  # % of frame; x clip median

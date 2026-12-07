@@ -22,7 +22,7 @@ exited at 18:34:51, Windows killed the whole process tree: ffmpeg died first, th
   python tools/jobwatch.py restart [--id ID]
   python tools/jobwatch.py watch --id ID   (run in the background after every launch: exits with one EVENT line on an
           error, abort, FLAG, QC warning, stage milestone, deadlock, stall (log quiet + GPU idle 5 min), end, or the
-          30-min heartbeat; the session handles it, tells the owner, and starts the next watch)
+          30-min heartbeat; the session handles it, tells the user, and starts the next watch)
 """
 import argparse
 import ctypes
@@ -509,7 +509,7 @@ def classify(job, stall_min):
 
 def _reap(job):
     """Stop a job whose runner died (killed, crashed) while the job itself still runs: nothing guards its temperature
-    any more (owner rule: fail closed). True when every process of it has ended."""
+    any more (rule: fail closed). True when every process of it has ended."""
     try:
         with open(job['log'], 'ab') as out:
             out.write(f"\n=== THERMAL KILL: the jobwatch runner (pid {job.get('runner_pid')}) is gone, so the job (pid "
@@ -754,7 +754,7 @@ def _parents(pid):
 def cmd_watch(a):
     """Block until something needs the session: job ended, error/abort/flag/QC line, a stage milestone, a deadlock
     (waiting for a GPU lock held by its own ancestor), a stall (log quiet AND GPU idle), or the heartbeat. Prints one
-    'EVENT <kind>: ...' line and exits. Added 2026-11-07: the owner had to tell me twice that the build was stuck."""
+    'EVENT <kind>: ...' line and exits. Why: without it a stuck build went unnoticed until someone looked."""
     path = os.path.join(jobs_dir(), os.path.basename(a.id) + '.json')
     j = _load(path)
     if not isinstance(j, dict) or not j.get('log'):

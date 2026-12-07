@@ -1,4 +1,4 @@
-"""Guardrails for text encoders and other big helper models (user rule, 2026-11-03).
+"""Guardrails for text encoders and other big helper models: they load only when allowed, with room, under a cap.
 
 A text encoder (Kandinsky Qwen2.5-VL 16 GB, Z-Image Qwen3 8.5 GB, Wan UMT5 11 GB, Klein Qwen3) may only load when:
   1. the run was explicitly allowed to encode: `vf build --allow-encode` (sets VF_ALLOW_ENCODE=1). A build whose

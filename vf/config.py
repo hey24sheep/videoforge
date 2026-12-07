@@ -64,7 +64,7 @@ SETTINGS = [
     ('VF_TEMP_FORCE', '0', 'thermal', '1 = thermal limits above the safe defaults are used (vf config set ... --force '
                                       'writes it); else they are capped at the defaults'),
     ('VF_TEMP_AMD', '1', 'thermal', '1 = read the CPU die temperature from the AMD Radeon driver (no admin needed)'),
-    ('VF_TEMP_ZONE', 'limit', 'thermal', 'limit (owner 2026-11-15) = the ACPI zone keeps the same pause/kill limits as CPU and GPU; watch = ignored'),
+    ('VF_TEMP_ZONE', 'limit', 'thermal', 'limit = the ACPI zone keeps the same pause/kill limits as CPU and GPU; watch = ignored'),
     ('VF_TEMP_CPU_OFFSET', '8', 'thermal', 'C added to the ACPI zone (it reads below the CPU cores under load)'),
     ('VF_TEMP_BLIND', '3', 'thermal', 'polls with no readable sensor before a job is paused (fail closed)'),
     ('VF_CPU_CORES', '0', 'thermal', 'logical cores a job may use (0 = a quarter of them, at least 2)'),
@@ -121,7 +121,7 @@ KINDS['VF_TEMP_BLIND'] = ('int', 1, None)
 KINDS['VF_TEMP_FORCE'] = ('choice',) + _FLAGS
 for _n in ('VF_TEMP_MAX', 'VF_TEMP_RESUME', 'VF_TEMP_SOFT', 'VF_TEMP_CRIT', 'VF_TEMP_HOT_MIN'):
     KINDS[_n] = ('num', 20, 110)
-# Owner rule (2026-11-14): CPU, GPU and RAM never pass 80 C. Raising a thermal limit above its default, or turning the
+# Safety rule: CPU, GPU and RAM never pass 80 C. Raising a thermal limit above its default, or turning the
 # guard off, needs --force.
 SAFETY = {'VF_TEMP_MAX', 'VF_TEMP_RESUME', 'VF_TEMP_SOFT', 'VF_TEMP_CRIT', 'VF_TEMP_HOT_MIN',
           # slower reads, longer holds, more blind polls also loosen the guard: capped at their defaults the same way
@@ -139,7 +139,7 @@ def _unit(name):
 def _looser(name, value):
     """Does `name = value` loosen the thermal guard past its safe default (needs --force, and VF_TEMP_FORCE=1)?"""
     if name == 'VF_TEMP_ZONE':
-        return value == 'watch'   # the ACPI zone no longer pauses or kills (owner 2026-11-15: limit)
+        return value == 'watch'   # the ACPI zone no longer pauses or kills (default: limit)
     if name == 'VF_JOB_PRIORITY':
         return value == 'normal'  # jobs compete with the desktop at full priority: more heat
     try:
@@ -219,13 +219,13 @@ def validate(name, value, force=False):
     if not force:
         default = {s[0]: s[1] for s in SETTINGS}[name]
         if name == 'VF_TEMP_ZONE' and _looser(name, value):
-            return ('VF_TEMP_ZONE watch stops the ACPI zone from pausing or stopping jobs (owner limit: never past '
+            return ('VF_TEMP_ZONE watch stops the ACPI zone from pausing or stopping jobs (safety limit: never past '
                     '80 C); add --force if you really mean it')
         if _looser(name, value):
             if name in SAFETY:
-                return (f'{name} {value} is above the safe default {default} {_unit(name)} (owner limit: never past '
+                return (f'{name} {value} is above the safe default {default} {_unit(name)} (safety limit: never past '
                         '80 C); add --force if you really mean it')
-            return (f'{name} {value} lets jobs run hotter than the default ({default}; owner limit: never past 80 C); '
+            return (f'{name} {value} lets jobs run hotter than the default ({default}; safety limit: never past 80 C); '
                     'add --force if you really mean it')
         if name == 'VF_TEMP_FORCE' and value == '1':
             return 'VF_TEMP_FORCE 1 lets thermal limits go above the safe defaults; add --force if you mean it'
@@ -233,7 +233,7 @@ def validate(name, value, force=False):
             return ('VF_NO_CACHE saved to the file would remake every AI clip, keyframe and voice on every build '
                     '(hours of GPU); set it in the shell for one run instead, or add --force')
         if name == 'VF_THERMAL' and value == '0':
-            return 'VF_THERMAL 0 turns the thermal guard off (owner limit: never past 80 C); add --force if you mean it'
+            return 'VF_THERMAL 0 turns the thermal guard off (safety limit: never past 80 C); add --force if you mean it'
     return None
 
 

@@ -1,4 +1,4 @@
-"""One-command tools for the whole package (2026-11-09, owner: "videoforge as a complete package and run tool").
+"""One-command tools for the whole package: run an episode, check the machine, start new episodes.
 
   vf run <ep_gen.py | episode.yaml> [--until STAGE] [--formats F] [--allow-encode] [--preview] [--detach]
       the full path from script to release, each stage a subprocess, stops at the first failure:
@@ -35,8 +35,8 @@ def _sh(args, log):
 
 
 def run(target, until='keyframes', preview=False, detach=False, log=print, formats=None):
-    """formats: list (or comma string) of output formats; needed from the keyframes stage on (no default: the owner
-    picks the formats of every render). Text encoders load only when VF_ALLOW_ENCODE=1 (`vf run --allow-encode`)."""
+    """formats: list (or comma string) of output formats; needed from the keyframes stage on (no default: you
+    pick the formats of every render). Text encoders load only when VF_ALLOW_ENCODE=1 (`vf run --allow-encode`)."""
     target = os.path.abspath(target)
     if os.path.isdir(target):   # an episode folder: its generator if it has one, else its episode.yaml
         g = os.path.join(target, os.path.basename(target) + '_gen.py')

@@ -1,4 +1,4 @@
-"""Frame-level gate: is the mouth open while nobody speaks? (Owner's #1 complaint, 2026-11-07.)
+"""Frame-level gate: is the mouth open while nobody speaks? (The most common lip-sync complaint.)
 
 Per frame: mouth opening (MediaPipe Face Landmarker, Apache-2.0, inner-lip gap / face height) and speech (audio RMS
 within 35 dB of the clip's loudest 40 ms frame = exact fact). A frame is "open" when the opening is above

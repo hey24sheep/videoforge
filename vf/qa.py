@@ -2,7 +2,7 @@
 
     python -m vf.qa <episode.yaml> <video.mp4> --base <last approved.mp4> --focus shot1,shot2
                     [--timeline this_build.yaml] [--base-timeline approved.yaml] [--intent "shot: aspect; ..."]
-    python -m vf.qa replay [qa/cases.yaml]     # re-run every calibration case, report agreement with the owner
+    python -m vf.qa replay [qa/cases.yaml]     # re-run every calibration case, report agreement with your verdicts
 
 All local, CPU + OpenCV + ffmpeg. Wall time is logged in qa.json.
   0. preflight asserts: frame size, fps, duration vs the spec; audio stream; every mask's aspect matches the frame.
@@ -11,7 +11,7 @@ All local, CPU + OpenCV + ffmpeg. Wall time is logged in qa.json.
   2. tracked face and lip crops for focus shots AND their cut neighbours. Metrics:
        identity median/min (gated), lip/face jitter = per-pixel 2nd temporal difference (gated where the mouth is
        synthesised, relative to base elsewhere), face Lab at the shot edges (cut continuity), native-resolution face
-       sharpness/over-sharpening/smear (INFO ONLY: on owner-judged builds they did not rank rejected below approved,
+       sharpness/over-sharpening/smear (INFO ONLY: on human-judged builds they did not rank rejected below approved,
        qa/calibration.md, so they are never presented as evidence of quality).
   3. cuts: luma jump (warn), same-character face delta E (warn/fail), same-axis jump cut (fail).
   4. base comparison: untouched shots pixel-identical (fail), changed shots: identity drop, jitter rise (fail).
@@ -28,45 +28,45 @@ import cv2
 import yaml
 
 QA_VERSION = 'qa-11'  # qa-11: face image quality (VisualQuality-R1-7B, vf/gen/iqa.py) of every focus shot, new vs base;
-# a drop of more than 0.3 (1-5 scale) FAILs (rejected q8/p43/p41/old pier_wide -0.41..-1.25, approved >= -0.02).
-# qa-10: qa-10 (owner 2026-11-05 "let it vote"): a director model (Qwen3.5-9B, vf/gen/director.py) rates
+# a drop of more than 0.3 (1-5 scale) FAILs (measured on the calibration cases: rejected -0.41..-1.25, approved >= -0.02).
+# qa-10: a director model (Qwen3.5-9B, vf/gen/director.py) rates
 # every focus shot, new and base take, one take at a time; its notes go in the report and a "worse" call turns CHECK
 # (your call) into BLOCK. It never changes SHIP or BLOCK. Missing director on a would-be CHECK = INCOMPLETE.
 # qa-9: the relative lip/face flicker gate uses motion-compensated residual from an optical-flow
 # model (RAFT, vf/gen/flowqc.py) instead of the 2nd temporal difference, which grew with motion and sharpness and
-# failed the owner-approved pier3. The old lip/face jitter numbers stay as INFO; frame jitter and the absolute
+# failed an approved build. The old lip/face jitter numbers stay as INFO; frame jitter and the absolute
 # lip-sync gate are unchanged.
-# qa-8 (audit 2026-11-05): brief moved out of the A/B prompt into its own new-cut-only read
+# qa-8 (audit): brief moved out of the A/B prompt into its own new-cut-only read
 # (delivered? looks real?), realism-weighted score that actually decides (SHIP >= 8.0), median only on disputed
 # classes, one prompt + answer folder per read, KNOWN gates listed with values, identity min = rolling median of 3,
-# version + scoring hash enforced/logged, cache key covers cast refs/code, replay compares with the owner.
+# version + scoring hash enforced/logged, cache key covers cast refs/code, replay compares with the human verdict.
 # qa-7: full-episode audit (no --focus) no longer fails unchanged shots; qa-6: tone judged absolutely
 _QA_PREV = 'qa-4'   # QA_VERSION is frozen for held-out predictions: any change to gates/prompt bumps it
 GATES = dict(
-    identity_median=0.60,      # owner rule (2026-11-03): below .60 = regenerate + flag
+    identity_median=0.60,      # below .60 = regenerate + flag
     identity_min=0.50,         # rolling median of 3 samples below this = a momentary face swap (qa-8; was the raw min)
     identity_known_tol=0.02,   # a pre-existing identity fail stays KNOWN only if not worse than base by more than this
-    lip_jitter_L=22.0,         # lip-synced shots, absolute: owner-caught flicker p43 31.2 vs approved q6c 16.3
-    lip_jitter_a=10.0,         # same, colour: p43 14.0 vs q6c 7.1
-    jitter_rise=1.3,           # changed shot vs base, any face: owner-rejected q8 mara_pier x1.80
+    lip_jitter_L=22.0,         # lip-synced shots, absolute: a build rejected for flicker 31.2 vs an approved one 16.3
+    lip_jitter_a=10.0,         # same, colour: rejected 14.0 vs approved 7.1
+    jitter_rise=1.3,           # changed shot vs base, any face: a rejected build measured x1.80
     face_quality_drop=0.3,     # qa-11: VisualQuality-R1 face score, new vs base (in-sample: rejected <= -0.41, approved >= -0.02)
     director_worse=-0.02,      # qa-10: mean change of the director's 6 per-take scores (new - base) below this = worse
                                # (band set after seeing the past cases: in-sample)
-    flow_rise=1.3,             # qa-9: changed face shot vs base, RAFT residual p99 (mouth / face): rejected p43 x1.43/x1.53,
-                               # every approved build <= x1.05 (pier3 x0.57). Same 1.3 as the old gate, not re-tuned.
-    identity_drop=0.05,        # changed shot vs base: q8 -0.076 (rejected), p43 mara_cu -0.103 (flicker build)
+    flow_rise=1.3,             # qa-9: changed face shot vs base, RAFT residual p99 (mouth / face): a rejected build x1.43/x1.53,
+                               # every approved build <= x1.05. Same 1.3 as the old gate, not re-tuned.
+    identity_drop=0.05,        # changed shot vs base: rejected builds measured -0.076 and -0.103
     cut_face_dE=10.0,          # same character across a cut -> WARN
     cut_face_dE_fail=15.0,     # -> FAIL (an approved close-up -> wide cut = 12.0)
     cut_luma_jump=35.0,        # WARN only: location changes are intended
     unchanged_block=1.0,       # untouched shots (renders are deterministic: measured 0.0 on all pinned cases): worst 10x10 block (on 90x160 thumbnails) over ALL frames, + equal frame count
     audio_db=1.0,              # untouched shots: per-shot audio level vs base (WARN)
-    sharp_drop_warn=0.25,      # native face sharpness drop vs base (WARN: INFO metric, did not rank owner verdicts)
+    sharp_drop_warn=0.25,      # native face sharpness drop vs base (WARN: INFO metric, did not rank human verdicts)
     min_face_px=60,            # faces smaller than this are not judged for jitter
     lufs=(-14.0, 1.5),
     true_peak=-1.0,            # dBTP; +0.05 dB tolerance for ffmpeg's rounding
     clipped_samples=0,
     dropout_s=0.30,            # silence (< -60 dBFS RMS) longer than this inside the programme
-    lipsync_ms=None,           # measured (INFO) until validated against owner verdicts
+    lipsync_ms=None,           # measured (INFO) until validated against human verdicts
 )
 FACE_W, FACE_H = 128, 160
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -252,7 +252,7 @@ def shot_metrics(S, fs, cast_refs, fps, lipsynced):
             from .cast import _cos
             sc = [float(_cos(e[None], cast_refs).max(axis=0).mean()) for _, e in S['ids']]
             # qa-8: the gated minimum is over a rolling median of 3 consecutive samples (every 2nd frame): one noisy
-            # SFace sample (+-0.06 spread) no longer decides a FAIL (whereAB3's 0.434 was noise), while a swap that
+            # SFace sample (+-0.06 spread) no longer decides a FAIL (a measured 0.434 was noise), while a swap that
             # lasts 2+ samples (~4 frames, the shortest a viewer can see) still drags it down
             r3 = [float(np.median(sc[max(0, k - 1):k + 2])) for k in range(len(sc))] if len(sc) >= 3 else sc
             m['identity_median'], m['identity_min'] = round(float(np.median(sc)), 3), round(float(min(r3)), 3)
@@ -292,7 +292,7 @@ def shot_metrics(S, fs, cast_refs, fps, lipsynced):
 
 def _pcm(video):
     """Native-rate interleaved samples -> (frames, channels). Never downmix with -ac 1: ffmpeg sums the channels and
-    a clean -1.3 dBTP master read as 12k 'clipped' samples (calibration 2026-11-03)."""
+    a clean -1.3 dBTP master read as 12k 'clipped' samples (measured)."""
     pr = subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=sample_rate,channels',
                          '-of', 'csv=p=0', video], capture_output=True, text=True, timeout=60).stdout.strip().split(',')
     sr, ch = int(pr[0]), int(pr[1])
@@ -517,8 +517,8 @@ Rules:
    - compositing: something looks pasted, has a halo or mask edge, or light from the wrong direction
    - grade: crushed, washed out, or a colour cast that the style note does not explain
    - text/anatomy: garbled text, extra or missing fingers, impossible anatomy
-   - tone: the shot reads as a different genre than the intended look (horror or fantasy effects in a grounded crime
-     look), or something happens with no visible in-world cause (a light dies in one place only, for no reason)
+   - tone: the shot reads as a different genre than the intended look (e.g. horror or fantasy effects in a grounded,
+     realistic look), or something happens with no visible in-world cause (a light dies in one place only, for no reason)
 2. A defect without a cut, file and position does not count. No praise, no story notes.
 3. Do not open any other folder. Do not edit any file except your answer file.
 4. Write your answer as JSON with the Write tool to {answer} , replacing <model> with opus, sonnet or haiku:
@@ -530,9 +530,9 @@ Rules:
 CRITIC_PROMPT_HASH = hashlib.sha1(CRITIC_PROMPT.encode()).hexdigest()[:10]
 CLASSES = ('smear', 'flicker', 'blur', 'identity', 'costume/set', 'cut', 'compositing', 'grade', 'text/anatomy', 'tone')
 
-# qa-8 brief read: the NEW cut alone (no A/B, nothing to give away), with the owner's brief. Why: the A/B prompt used
+# qa-8 brief read: the NEW cut alone (no A/B, nothing to give away), with the user's brief. Why: the A/B prompt used
 # to carry the brief, which told critics which cut was new and to "judge execution, not existence"; both held-out SHIP
-# misses (q12b, whereAB "looks bad") were changes the critics rated as requested instead of asking whether they look
+# misses ("looks bad" rejections) were changes the critics rated as requested instead of asking whether they look
 # real. The brief now lives only here, and the A/B read never sees it.
 BRIEF_PROMPT = """You are a blind quality reviewer for {what}. You know nothing about how these images were made.
 Read every image listed below with the Read tool.
@@ -542,7 +542,7 @@ Images (folder {folder}):
 
 Intended look of this series (not defects in themselves): {style_note}
 
-The owner asked for these shots to show the following:
+The user asked for these shots to show the following:
 {aspects}
 
 Image types: *_frames = start/middle/end of a shot; *_face_100pct = native-resolution face crop; *_8frames_N and
@@ -566,7 +566,7 @@ READS = 3   # one prompt + one empty answer folder per read: a third reader neve
 
 
 def _aspects(intent):
-    """'shot: a; b, shot2: c' -> numbered aspect lines (the owner's brief, split on ';')."""
+    """'shot: a; b, shot2: c' -> numbered aspect lines (the user's brief, split on ';')."""
     return [a.strip() for a in re.split(r'[;\n]', intent or '') if a.strip()]
 
 
@@ -620,14 +620,14 @@ def critic_packet(new_made, base_made, out, style_note='', intent='', what='a sh
 
 
 # Classes judged on the NEW cut alone (worse_here ignored), with their blocking severity. Why: relative scoring only
-# counts defects worse than the base, so a defect the approved base ALSO has can never block. q12b (owner REJECTED,
-# "more horror than neo noir"): both critics rated the new cut's tone 1, the base's tone 2 -> nothing counted -> SHIP.
-# Threshold 1 (not 2): the owner rejected a cut both critics rated tone 1. In-sample on q12b and endB only.
+# counts defects worse than the base, so a defect the approved base ALSO has can never block. A cut rejected
+# for reading as the wrong genre: both critics rated the new cut's tone 1, the base's tone 2 -> nothing counted -> SHIP.
+# Threshold 1 (not 2): a cut both critics rated tone 1 was rejected. In-sample on two cases only.
 ABSOLUTE_CLASSES = {'tone': 1}
-# qa-8: the owner rejects on realism ("pasted", "looks bad", "doesn't look like her"), so a severity-1 defect in these
+# qa-8: human reviewers reject on realism ("pasted", "looks bad", "doesn't look like her"), so a severity-1 defect in these
 # classes costs 1.0 (others 0.5) and SHIP needs >= 8.0: two realism flaws, or one plus two minor ones, block.
-# Before qa-8 the number never decided anything (it only blocked at 7 sev-1 classes; audit 2026-11-05 Q2).
-# The weights are a judgement, not fitted: on the stored answers they move whereAB (owner rejected) from 9.0 to
+# Before qa-8 the number never decided anything (it only blocked at 7 sev-1 classes).
+# The weights are a judgement, not fitted: on the stored answers they move a rejected case from 9.0 to
 # below 8, but those answers came from the leaky qa-7 prompt, so that is in-sample, not evidence.
 REALISM_CLASSES = ('smear', 'identity', 'compositing', 'tone')
 SHIP_AT = 8.0
@@ -642,8 +642,8 @@ def score_critics(new_defects, harness_passed=()):
     worse_here == yes (ABSOLUTE_CLASSES: any new-cut defect).
     score = 10 - 2.5 per blocking class - 1.0 per other realism class at sev 1 - 0.5 per other class at sev 1.
     SHIP needs no blocking class AND score >= SHIP_AT.
-    - UNCERTAIN (owner decides, not blocking): sev-2 flicker on a lip-synced shot whose calibrated jitter gate passed
-      (strips cannot see sub-visible jitter and flagged the approved q6c's accepted snap)"""
+    - UNCERTAIN (you decide, not blocking): sev-2 flicker on a lip-synced shot whose calibrated jitter gate passed
+      (strips cannot see sub-visible jitter and flagged an accepted snap in an approved build)"""
     worse, uncertain = {}, []
     for c, sv, shot in new_defects:
         if sv >= 2 and c == 'flicker' and shot in harness_passed:
@@ -720,8 +720,8 @@ def merge_brief(answers, aspects):
     """Brief read (new cut only). Per request: delivered yes/partly/no; per shot: real yes/mostly/no.
     Two reads -> the worst; a split across the blocking line ('no' against anything else, for delivery and realism)
     is DISPUTED: a third read decides by median. A request no reader answered is 'unanswered' and blocks (fail
-    closed: re-read). 'partly' never blocks and never ships: it makes the prediction CHECK (owner's call), because
-    on 8 past cases critics said 'partly' about approved builds (q6c, q11) as often as about rejected ones."""
+    closed: re-read). 'partly' never blocks and never ships: it makes the prediction CHECK (your call), because
+    on 8 past cases critics said 'partly' about approved builds as often as about rejected ones."""
     n = len(aspects)
     dv = {i: [] for i in range(1, n + 1)}
     per_read, why = [], {}
@@ -788,7 +788,7 @@ def _chain_append(path, rec):
 
 def verify_log(path):
     """Internal links only. A rewritten-and-rechained or truncated log still verifies, so the HEAD hash is also written
-    into qa/verdicts.log with every owner verdict (and quoted to the owner): compare heads to detect a rewrite."""
+    into qa/verdicts.log with every human verdict (and shown to you): compare heads to detect a rewrite."""
     prev = '0' * 64
     for i, l in enumerate(x for x in open(path, encoding='utf-8').read().splitlines() if x.strip()):
         if json.loads(l).get('prev') != prev:
@@ -852,7 +852,7 @@ def score(out, answer_paths, item='', log=print, record=True, logfile='predictio
     passed = {s for s, oks in ran.items() if oks and all(oks)}   # gate ran AND passed (not merely absent)
     sc = score_critics(rows, passed)
     routed = {c for _, c in sc['uncertain']}
-    disputes = [c for c in disputes if c not in routed]   # already the owner's call: no third read needed
+    disputes = [c for c in disputes if c not in routed]   # already your call: no third read needed
     fails = [g for g in q['gates'] if not g['ok'] and g['severity'] == 'FAIL']
     near = [g for g in q['gates'] if g['severity'] == 'NEAR']
     known = [g for g in q['gates'] if not g['ok'] and g['severity'] == 'KNOWN']
@@ -884,14 +884,14 @@ def score(out, answer_paths, item='', log=print, record=True, logfile='predictio
         pred = 'BLOCK'
     elif partly and not director_ok:   # qa-10: the director votes on exactly this case: it must have run
         pred = 'INCOMPLETE (director missing: ' + '; '.join(director_err or ['not run']) + ')'
-    elif partly and director_worse:      # qa-10 (owner: "let it vote"): the director breaks the tie
+    elif partly and director_worse:      # qa-10: the director breaks the tie
         pred = 'BLOCK (director: ' + ', '.join(f"{s} worse ({d['delta']:+.3f})" for s, d in director_worse) + \
                '; critics: ' + '; '.join(partly) + ')'
     elif partly:   # qa-8: the critics cannot tell; say so instead of guessing (reasons are in report line 5)
         pred = 'CHECK (your call: ' + '; '.join(partly) + ')'
     else:
         checks = [f'{c}@{s}' for s, c in sc['uncertain']] + ([f'{s} looks real only "mostly"' for s, v in br['real'].items() if v == 'mostly'] if br else [])
-        pred = 'SHIP' + (' (owner checks: ' + ', '.join(checks) + (', near-gate items' if near else '') + ')' if (checks or near) else '')
+        pred = 'SHIP' + (' (you check: ' + ', '.join(checks) + (', near-gate items' if near else '') + ')' if (checks or near) else '')
     res = dict(prediction=pred, harness=q['verdict'], critics=sc, director=dr, disputes=all_disputes, per_critic=per, brief=br,
                answers=[os.path.abspath(a) for a in answer_paths], brief_answers=[os.path.abspath(a) for a in brief_paths],
                prompt_hash=key.get('prompt_hash'), brief_prompt_hash=key.get('brief_prompt_hash'), scoring=_scoring_hash())
@@ -899,7 +899,7 @@ def score(out, answer_paths, item='', log=print, record=True, logfile='predictio
     q['prediction'] = pred
     json.dump(q, open(os.path.join(out, 'qa.json'), 'w'), indent=1, default=str)
 
-    def kn(g):   # every KNOWN gate by name and value; the owner's 0.60 identity rule is called out, never just counted
+    def kn(g):   # every KNOWN gate by name and value; the 0.60 identity rule is called out, never just counted
         flag = ' (below your 0.60 rule; accepted in the approved build)' if g['metric'] == 'identity_median' else ''
         return f"{g['where']} {g['metric']} {g['value']}{flag}"
     L = [f"1. Item: {item or ', '.join(q['focus'])}",
@@ -1131,7 +1131,7 @@ def relative_gates(cmp, label, focus, near_frac=0.9, audit=False):
             if t <= v < t * near_frac:
                 add(False, 'NEAR', sid, f'identity_drop_{label}_near', f"identity vs {label} {v:+.3f} is within 10 % of the gate", v)
         # qa-9: faces are judged on the RAFT motion-compensated residual (flow_mouth / flow_face); the old
-        # lip/face 2nd-difference jitter grew with motion and sharpness (pier3 false alarm) and is INFO now
+        # lip/face 2nd-difference jitter grew with motion and sharpness (a false alarm on an approved build) and is INFO now
         for k, t in (('flow_mouth', G['flow_rise']), ('flow_face', G['flow_rise']), ('frame_jitter', G['jitter_rise'])):
             if d.get(k) is not None:
                 v = d[k]
@@ -1232,7 +1232,7 @@ def run(episode, video, timeline_yaml=None, base=None, base_timeline=None, focus
                 G.append(dict(ok=d['delta'] >= -GATES['face_quality_drop'], severity='FAIL', where=sid,
                               metric='face_quality_drop_base', kind='rel', value=d['delta'],
                               check=f"face quality (VisualQuality-R1, 1-5) vs base {d['delta']:+.2f} (>= -{GATES['face_quality_drop']}; new {d['new']}, base {d['base']})"))
-    # passing absolute gates within 10 % of their threshold -> NEAR (shown to the owner, not blocking)
+    # passing absolute gates within 10 % of their threshold -> NEAR (shown to you, not blocking)
     for g in list(G):
         if g['ok'] and g['kind'] == 'abs' and isinstance(g['value'], (int, float)) and g['metric'] in ('identity_median', 'lip_jitter_L', 'lip_jitter_a'):
             t = GATES[g['metric']]
@@ -1280,7 +1280,8 @@ def run_director(video, tl, base, btl, focus, new_yaml, log=print):
     caption + DIRECTOR_VERSION (base takes repeat across reviews). -> {shot: dict(new, base, delta, verdict, notes)}
     or {shot: dict(error=...)}. A failed run is recorded, never skipped silently."""
     from .gen import director as D
-    caps = _captions(new_yaml)
+    from .styles import genre_for
+    caps, genre = _captions(new_yaml), genre_for(new_yaml)
     tn, tb = {s: (a, b) for s, a, b in tl}, {s: (a, b) for s, a, b in btl}
     shots = [s for s in sorted(focus) if s in tn and s in tb]
     cdir = os.path.join(CACHE, 'director')
@@ -1289,7 +1290,7 @@ def run_director(video, tl, base, btl, focus, new_yaml, log=print):
     def ck(v, t, cap, crit):
         st = os.stat(v)
         return os.path.join(cdir, hashlib.sha1(json.dumps([os.path.abspath(v), st.st_size, st.st_mtime, t, cap, crit,
-                                                           D.DIRECTOR_VERSION]).encode()).hexdigest()[:20] + '.json')
+                                                           genre, D.DIRECTOR_VERSION]).encode()).hexdigest()[:20] + '.json')
     todo, got = [], {}
     for sid in shots:
         for side, v, t in (('new', video, tn[sid]), ('base', base, tb[sid])):
@@ -1298,7 +1299,8 @@ def run_director(video, tl, base, btl, focus, new_yaml, log=print):
                 got[(sid, side)] = json.load(open(p, encoding='utf-8'))
             else:
                 todo.append(((sid, side), p, dict(mode='rate', clip=dict(video=os.path.abspath(v), t0=t[0], t1=t[1]),
-                                                   caption=caps.get(sid, sid), frames=8, critique=(side == 'new'))))
+                                                   caption=caps.get(sid, sid), frames=8, critique=(side == 'new'),
+                                                   genre=genre)))
     if todo:
         log(f"[qa] director: rating {len(todo)} take(s) (Qwen3.5-9B, ~40 s load + ~15 s each)")
         try:
@@ -1384,7 +1386,7 @@ def replay(cases_path, log=print):
         failing = {f"{g['where']}:{g['metric']}" for g in r['gates'] if not g['ok'] and g['severity'] == 'FAIL'}
         missing = [e for e in c.get('expect_gates', []) if e not in failing]
         ok_h = r['verdict'] == c['expect'] and not missing
-        # qa-8 (audit Q9): the system prediction is compared with the OWNER's verdict, never with a stored
+        # qa-8 (audit Q9): the system prediction is compared with the HUMAN verdict, never with a stored
         # expectation (cases.yaml used to record known misses as expected, so replay counted them as agreement)
         sysv, owner = None, c.get('verdict')
         crit = c.get('critics') or {}
@@ -1396,19 +1398,19 @@ def replay(cases_path, log=print):
             sysv = 'NO KEY'   # answers stored without their A/B key: cannot be re-scored
         want = {'approved': 'SHIP', 'rejected': 'BLOCK'}.get(owner)
         head = (sysv or '').split(' ')[0]
-        # CHECK / NEEDS THIRD READ / INCOMPLETE hand the call to the owner: neither agreement nor a wrong call
+        # CHECK / NEEDS THIRD READ / INCOMPLETE hand the call to you: neither agreement nor a wrong call
         ok_s = None if (sysv in (None, 'NO KEY') or want is None) else ('owner' if head not in ('SHIP', 'BLOCK') else head == want)
         judged = c.get('judged', True)
         rows.append(dict(name=c['name'], ok=ok_h, ok_system=ok_s, judged=judged, harness=r['verdict'], system=sysv,
                          owner=owner, missing=missing))
-        sys_txt = (f" | system {sysv} vs owner {owner}: "
+        sys_txt = (f" | system {sysv} vs verdict {owner}: "
                    f"{'your call' if ok_s == 'owner' else 'agree' if ok_s else ('n/a' if ok_s is None else 'WRONG')}") if sysv else ''
         log(f"{'OK ' if ok_h else 'MISS'} {c['name']:22s} harness {r['verdict']} (expect {c['expect']}){sys_txt}"
             f"{'' if judged else '  [not judged]'}{'  MISSING ' + str(missing) if missing else ''}")
     J = [x for x in rows if x['judged']]
     S = [x for x in rows if x['ok_system'] is not None]
     n_own = sum(1 for x in S if x['ok_system'] == 'owner')
-    log(f"[qa replay] harness: {sum(1 for x in J if x['ok'])}/{len(J)} owner-judged cases as expected; system vs owner: "
+    log(f"[qa replay] harness: {sum(1 for x in J if x['ok'])}/{len(J)} human-judged cases as expected; system vs verdict: "
         f"{sum(1 for x in S if x['ok_system'] is True)} agree, {sum(1 for x in S if x['ok_system'] is False)} wrong, "
         f"{n_own} your call, of {len(S)}. IN-SAMPLE (thresholds and prompts were tuned on these): "
         f"not evidence. Held-out accuracy comes only from qa/predictions.log vs qa/verdicts.csv.")
@@ -1439,7 +1441,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog='python -m vf.qa')
     ap.add_argument('episode'); ap.add_argument('video')
     ap.add_argument('--timeline', help='episode yaml this video was built from (default: episode)')
-    ap.add_argument('--base', help='the last build the owner approved')
+    ap.add_argument('--base', help='the last approved build')
     ap.add_argument('--base-timeline')
     ap.add_argument('--anchor', help='the FIRST approved build of these shots: tolerances never compound past it')
     ap.add_argument('--anchor-timeline')
@@ -1447,7 +1449,7 @@ def main(argv=None):
     ap.add_argument('--focus', help='comma list of shots meant to change (all others must be pixel-identical)')
     ap.add_argument('--out')
     ap.add_argument('--no-audio', action='store_true')
-    ap.add_argument('--intent', help="aspects the owner asked to change, e.g. 'det_speak: lighting; mara_pier: edit position'")
+    ap.add_argument('--intent', help="aspects asked to change, e.g. 'shot03: lighting; shot05: edit position'")
     a = ap.parse_args(argv)
     r = run(a.episode, a.video, a.timeline, a.base, a.base_timeline, a.focus.split(',') if a.focus else (), a.fmt,
             a.out, a.intent or '', a.no_audio, anchor=a.anchor, anchor_timeline=a.anchor_timeline)

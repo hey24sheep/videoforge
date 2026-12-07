@@ -11,8 +11,8 @@ difference is what motion cannot explain: flicker, boiling texture, a mouth that
 99th percentile of that residual over the face (central 60 % of the crop) and over the mouth zone (rows 58-75 %,
 columns 35-65 %, a fixed place in the face box: mouth landmarks are unreliable on profiles).
 
-Why (2026-11-05): the old jitter number (2nd temporal difference) grows with motion speed and face sharpness; it
-failed the owner-approved pier3 (a sharp profile moving 2x more than the soft base) while the face had LESS
+Why: the old jitter number (2nd temporal difference) grows with motion speed and face sharpness; it
+failed an approved build (a sharp profile moving 2x more than the soft base) while the face had LESS
 unexplained change than the base. Model: torchvision RAFT-large C_T_SKHT_V2 (BSD-3, 20 MB, ships with torchvision),
 0.7 GB VRAM, ~10 s per 250-frame shot.
 """

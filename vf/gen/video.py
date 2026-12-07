@@ -19,7 +19,7 @@ global tier), encoded in batches (encode_prompts) and freed right after, so it i
 park() moves the 5B DiT to CPU RAM (~5 GB) so the renderer / TTS get the whole GPU; the next job moves it back in ~1 s.
 """
 import gc, json, os, sys, time
-_AI = os.environ.get('VF_AI_ROOT', r'D:\claude_work\hero_film')  # root of the AI venvs, tools and models (README: Configuration)
+_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (README: Configuration)
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _VF_ROOT = os.path.dirname(os.path.dirname(_HERE))

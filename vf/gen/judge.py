@@ -2,7 +2,7 @@
 Runs ONLY inside the gen venv; from the main interpreter use vf.gen.bridge.run_gen('judge', jobs).
 
     job = dict(clip=r'C:\\abs\\shot.mp4',
-               questions=[dict(q='Is a lit lantern visible in her hand?', expect='yes'), ...],
+               questions=[dict(q='Is a lit lamp visible in her hand?', expect='yes'), ...],
                frames=8, describe=True, checklist=False)
     run_jobs(jobs, emit=print) -> [dict(i, ok, fail, answers=[{q, answer, p_yes, expect, pass}], description,
                                         seconds, cached)]

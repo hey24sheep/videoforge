@@ -18,7 +18,7 @@ os.environ.setdefault('HF_HOME', os.path.join(_AI, 'models', 'hf'))
 import numpy as np
 
 SMEAR_VERSION = 'smear-3'   # bump when answers would change (model, questions, crops, frames)
-# smear-1 asked "is any part smeared ... a blurry blob": on noir footage the worst tiles were intended optics (the
+# smear-1 asked "is any part smeared ... a blurry blob": on dark, low-key footage the worst tiles were intended optics (the
 # out-of-focus foreground hat, rain haze, lamp glare), so approved and rejected takes scored alike. smear-2 tells it
 # to ignore intended camera effects and only judge in-focus people and things.
 QS = dict(
@@ -30,9 +30,9 @@ QS = dict(
     sharp='Is this face in sharp focus, with fine detail such as skin texture, eyelashes and single strands of hair '
           'clearly visible?',
 )
-# smear-3 (owner 2026-11-06 "tune it first"): the 3x3 tiles never separated good from bad takes (intended optics),
+# smear-3: the 3x3 tiles never separated good from bad takes (intended optics),
 # so they are off by default; a face-anchored BODY crop checks clothes/body; 12 frames instead of 6 (brief smears);
-# a face-sharpness question for blur regressions (p43 "blurry and smearing again"), compared new vs base.
+# a face-sharpness question for blur regressions (a rejected take read as "blurry and smearing"), compared new vs base.
 KIND_QS = dict(face=('smear', 'distort', 'sharp'), body=('smear', 'distort'), tile=('smear', 'distort'))
 ASK = 'This is a crop from one frame of a film shot.\nQuestion: {q}\nAnswer with only Yes or No.'
 _SPLIT = '\x00Q\x00'

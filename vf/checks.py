@@ -1,20 +1,20 @@
-"""Gates that were hand-run scratch scripts until 2026-11-06 and are now pipeline steps (see docs/workflow.md).
+"""Post-render and script gates, run as pipeline steps (see docs/workflow.md).
 
     python -m vf check <episode.yaml> [--video out/x_short.mp4] [--no-sync]      post-render playback + lip-sync gates
     python -m vf script-qa <script.md ...> --bible bible.md [--ref REF.md]       script gate (local model rubric)
 
 check:
-  - luma_dip     a shot's brightness drops > 18 % within 14 frames and recovers (a "bulb stutter": the owner read two of
-                 them in a test episode's handset shot as a video glitch). A shot that really wants it says `allow_dip: true`.
+  - luma_dip     a shot's brightness drops > 18 % within 14 frames and recovers (a "bulb stutter": viewers read
+                 one as a video glitch). A shot that really wants it says `allow_dip: true`.
   - frozen       >= 6 identical frames in a row inside a shot (not on `allow_black` shots). Exact facts, so formulas.
   - lipsync      SyncNet (vf/gen/syncnet.py) audio-video offset of every lip-synced or talking shot: |offset| > 4 frames
                  (160 ms) or confidence < 4 fails. Calibrated on three test takes: approved -3, bad +11, fixed +2.
   - silent_mouth tools/silent_mouth.py on every talking shot of the FINAL video: the mouth open while no voice plays
-                 for more than 100 ms fails (the owner's #1 complaint, 2026-11-07; whole-clip SyncNet passed such shots).
-  - props        (WARN, review) per series `check_props: [lantern, ...]` (default: none): Qwen3-VL asks per TALK shot
+                 for more than 100 ms fails (the most common lip-sync complaint; whole-clip SyncNet passed such shots).
+  - props        (WARN, review) per series `check_props: [lamp, ...]` (default: none): Qwen3-VL asks per TALK shot
                  whether the prop is visible, held by a hand, or hung/standing on something; visible + neither = it may
-                 float (owner, 2026-11-09: a lantern hung in mid-air at a witness's chest). Tested on 9 test shots: caught
-                 the floating one, 3 false alarms (wall lantern, lantern on a crate), so it flags for a human look:
+                 float (a test take had a lamp hanging in mid-air at a character's chest). Tested on 9 test shots: caught
+                 the floating one, 3 false alarms (a lamp on a wall, a lamp on a crate), so it flags for a human look:
                  out/prop_review.jpg holds a frame of every flagged shot.
   - loudness     (WARN) integrated LUFS and true peak of the whole video (ffmpeg ebur128): true peak > -1 dBTP warns.
   Shot times come from out/timeline.json (the build writes it; vf/talk.py moves cut points), else the yaml.
@@ -364,12 +364,16 @@ def check(yaml_path, video=None, do_sync=True, log=print):
     return res
 
 
-def script_qa(files, bible, ref=None, log=print, out_json=None):
-    """Score script files (and an optional reference script scored in the same run). -> list of result dicts."""
+def script_qa(files, bible, ref=None, log=print, out_json=None, genre=None):
+    """Score script files (and an optional reference script scored in the same run). -> list of result dicts.
+    genre: named in the rubric; default the `genre:` of the series.yaml next to the bible (vf/styles.py genre_for)."""
     from .gen.bridge import run_gen
     bible_txt = open(bible, encoding='utf-8').read()
     paths = ([ref] if ref else []) + [f for f in files if f != ref]
-    jobs = [dict(script=open(p, encoding='utf-8').read(), bible=bible_txt, label=os.path.basename(p)) for p in paths]
+    from .styles import genre_for
+    genre = genre or genre_for(bible)
+    jobs = [dict(script=open(p, encoding='utf-8').read(), bible=bible_txt, label=os.path.basename(p), genre=genre)
+            for p in paths]
     res = run_gen('scriptqa', jobs, persistent=False, check=False, timeout=3600)
     ok = [r for r in res if r.get('ok')]
     for r in res:

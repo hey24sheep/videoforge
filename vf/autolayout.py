@@ -13,7 +13,7 @@ import copy, json, os, wave
 
 LEAD, GAP, TAIL = 0.2, 0.12, 0.1
 # talk shots (InfiniteTalk, vf/talk.py): what keeps the generated face clean. "hands out of frame" means NOTHING may
-# be held in the keyframe: a held prop then floats (owner 2026-11-09, a lantern at a witness's chest).
+# be held in the keyframe: a held prop then floats in mid-air (seen in a test take).
 NOBREATH = "only a faint thin wisp of breath at most, the mouth always clearly visible, the hands out of frame, no wristwatch"
 
 

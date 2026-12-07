@@ -11,6 +11,8 @@
 #                                  ("on twos"); interpolate = smooth to output fps with RIFE (off for stepped styles)
 #   models                         recommended per stage on an 8 GB RTX 4060 (see docs/reference.md, Models)
 #   eight_gb_risk                  how forgiving the style is of small-model artifacts (low = safest)
+#   genre                          optional: the genre the review prompts name (series/episode `genre:` wins;
+#                                  default "drama")
 
 _defaults:
   models:
@@ -45,6 +47,7 @@ anime:
 
 neo_noir:
   name: "Neo-Noir Cinema (chiaroscuro, wet asphalt)"
+  genre: "neo-noir"   # named in the review prompts unless the series/episode sets its own `genre:`
   prompt_prefix: "neo-noir cinema still, hard chiaroscuro key light, deep black shadows, rain-slick asphalt reflections, sodium streetlights, 35mm anamorphic, "
   # positive keyword list (2026-11-03). Keyframes only; motion prompts get them per shot after the A/B sample.
   prompt_suffix: ", controlled film grain, crisp silhouettes, consistent wardrobe, motivated practical lighting, vertical 9:16 composition, cinematic neo-noir film still, photorealistic, shot on ARRI Alexa with anamorphic lens, 35mm film look, ultra-detailed, sharp focus, natural skin texture with visible pores, realistic anatomy, well-formed hands, natural symmetrical face, consistent character appearance, consistent lighting, fine film grain, Hollywood production quality"

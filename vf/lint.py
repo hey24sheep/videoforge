@@ -1,18 +1,18 @@
 """Episode linter: catches the authoring mistakes that make small video models produce artifacts, BEFORE any GPU
 time is spent. Run by `python -m vf lint <episode>` and at the start of every build (errors stop the build).
 
-Each rule comes from a real defect (first episode review, 2026-11-02):
+Each rule comes from a real defect seen in test episodes:
   smoke from nowhere      motion asks for smoke/steam with no source in the keyframe
   dry face in rain        motion asks for water running on a face the keyframe shows dry
   receiver teleports      motion asks a hand to lift/hand over/pick up an object (5B models teleport props)
   bad walking             gait verbs: legs skate and blur at 480p
-  wobbling dock/road      camera moves written into the motion prompt: the model moves the camera and structures
+  wobbling structures    camera moves written into the motion prompt: the model moves the camera and structures
                           wobble; camera moves belong in `camera:` (made exactly by the compositor)
   frozen tail             the shot needs more clip time than the model makes (5 s)
   off-centre title        title-card text not at x 0.5 (0.47 is the captions' Shorts safe-zone centre)
-  floating prop           (2026-11-09) a talk shot keeps the hands out of frame, so a hand-held prop named in its
-                          keyframe ("lantern glow below his face") hangs in mid-air
-  in-scene text layer     (2026-11-09) a `text` layer with in_scene: true reads as pasted on top: use `gen.ink`
+  floating prop           a talk shot keeps the hands out of frame, so a hand-held prop named in its
+                          keyframe ("lamp glow below his face") hangs in mid-air
+  in-scene text layer     a `text` layer with in_scene: true reads as pasted on top: use `gen.ink`
 """
 import re
 
@@ -110,7 +110,7 @@ def lint(spec):
                 for k in ('erase', 'lock', 'stamp', 'ink', 'retex', 'face_tone'):
                     if g.get(k):
                         out.append(('error', sid, f'`{k}` is a K6-clip step and is NOT applied to talk shots: fix the keyframe '
-                                                  'image itself (2026-11-09: an erased figure came back in a talk take)'))
+                                                  'image itself (an erased figure came back in a talk take)'))
             if g.get('talk'):   # InfiniteTalk shots: hands out of frame -> anything held floats
                 for mm in re.finditer(HELD, kfr):
                     before = re.findall(r"[a-z']+", kfr[max(0, mm.start() - 30):mm.start()])[-3:]
@@ -120,7 +120,7 @@ def lint(spec):
                         continue   # a hand or a surface holds it in the keyframe
                     lvl = 'warn'
                     out.append((lvl, sid, f'talk shot names a hand-held prop ("{mm.group(0)}") but its hands are out of '
-                                          'frame: the prop floats (owner 2026-11-09). Drop it, or write "no ' + mm.group(0) + ' in frame"'))
+                                          'frame: the prop floats. Drop it, or write "no ' + mm.group(0) + ' in frame"'))
                     break
             out += _engine_rules(spec, s, g)
             need = s['dur'] * float(g.get('speed', 1.0))

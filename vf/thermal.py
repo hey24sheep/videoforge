@@ -42,7 +42,7 @@ import json, math, os, re, subprocess, sys, time, urllib.request
 NO_WINDOW = 0x08000000 if os.name == 'nt' else 0
 
 
-# Owner defaults (C, and minutes for HOT_MIN). limits() never goes above them unless VF_TEMP_FORCE=1 (what
+# Safe defaults (C, and minutes for HOT_MIN). limits() never goes above them unless VF_TEMP_FORCE=1 (what
 # `vf config set ... --force` stores): an env value or a hand-edited file cannot quietly loosen the guard.
 SAFE = dict(VF_TEMP_MAX=80.0, VF_TEMP_SOFT=72.0, VF_TEMP_RESUME=70.0, VF_TEMP_CRIT=88.0, VF_TEMP_HOT_MIN=20.0)
 

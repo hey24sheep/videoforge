@@ -1,7 +1,7 @@
 """Motion-graphics title sequences: photo / document cards floating in 3D, a drifting camera, depth fog, dust,
 grain and two-line titles (a small white line over a big condensed accent line). CPU (OpenCV), 9:16 or 16:9.
 
-Owner 2026-11-10: intro/outro "like" a cold-case show title animation (reference watched, nothing copied): every
+Intro/outro title animation in the manner of TV-series title sequences (nothing copied): every
 frame moves (camera dolly + sway, cards turning), no held stills. Series-agnostic: everything comes from a YAML spec.
 
   python -m vf.mograph render <spec.yaml>        -> <spec dir>/out/<name>.mp4 (+ music muxed if the spec has one)

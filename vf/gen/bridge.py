@@ -65,7 +65,7 @@ def start_gen(wait=120):
     flags = 0
     if os.name == 'nt':
         # a hidden console, not DETACHED: the venv python.exe is a launcher, and its real-python child opened a new,
-        # empty console window on the owner's desktop when the launcher had no console at all (2026-11-14)
+        # empty console window on the desktop when the launcher had no console at all
         flags = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
     with open(LOG, 'a', encoding='utf-8') as log:
         p = subprocess.Popen([GEN_PY, '-m', 'vf.gen.server', '--port', str(PORT)], cwd=ROOT, env=_env(),

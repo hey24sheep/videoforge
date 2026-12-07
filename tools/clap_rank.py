@@ -1,6 +1,6 @@
 """Rank music candidates with an open text-audio model (LAION CLAP `laion/clap-htsat-unfused`, Apache-2.0), CPU only.
 
-score = cos(audio, target text) - cos(audio, unwanted text). The unwanted prompt catches what the owner never wants
+score = cos(audio, target text) - cos(audio, unwanted text). The unwanted prompt catches what you never want
 under dialogue (vocals, drums, upbeat pop). Run with the gen venv:
   <VF_AI_ROOT>/tools/envs/gen/Scripts/python.exe tools/clap_rank.py --target "..." --avoid "..." a.wav b.wav
 """

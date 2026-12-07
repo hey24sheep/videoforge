@@ -43,6 +43,11 @@ def _font_fallback(fonts):
             out[k] = alt
     return out
 
+def _genre(ep, se, style):
+    from .styles import genre_of
+    return genre_of(ep, se, style)
+
+
 def load(episode_path):
     episode_path = os.path.abspath(episode_path)
     root = os.path.dirname(episode_path)
@@ -60,6 +65,7 @@ def load(episode_path):
     spec = dict(
         root=root, path=episode_path, series=se, series_dir=sdir, style_key=style_key, style=style,
         title=ep.get('title', os.path.basename(root)),
+        genre=_genre(ep, se, style),   # named in the review prompts (vf/styles.py genre_of)
         fps=int(ep.get('fps', se.get('fps', 60))),
         look=_merge(_merge(_merge(DEFAULT_LOOK, style.get('look')), se.get('look')), ep.get('look')),
         talk_look=_merge(se.get('talk_look'), ep.get('talk_look')) or None,   # look overrides for gen.talk shots (vf/talk.py)
