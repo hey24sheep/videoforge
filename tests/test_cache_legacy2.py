@@ -14,14 +14,10 @@ from vf import fhash, manifests, memo, memo_legacy  # noqa: E402
 
 @pytest.fixture
 def vfc(tmp_path, monkeypatch):
-    from vf import voicedir, talk, checks
     old = fhash.CACHE_ROOT
     root = tmp_path / 'vfcache'
     fhash.set_cache_root(str(root))
     monkeypatch.setattr(fhash, 'LEGACY_ROOTS', [])
-    monkeypatch.setattr(voicedir, 'CACHE', str(root / 'voicedir'))
-    monkeypatch.setattr(talk, 'CACHE', str(root / 'talk'))
-    monkeypatch.setattr(checks, 'CHECK_CACHE', str(root / 'check'))
     monkeypatch.delenv('VF_NO_CACHE', raising=False)
     manifests._RUN.update(root=None, id=None, paths=set(), dirty=False)
     memo._mem.clear()
@@ -112,7 +108,7 @@ def test_old_chain_keyframe_cast_ink_clip_finish_nothing_regenerates(vfc, tmp_pa
     kb = k6._clip_key(dict(job, image=j['out']), d)
     clip_a, clip_b = os.path.join(d, ka + '.mp4'), os.path.join(d, kb + '.mp4')
     assert open(clip_a, 'rb').read() == b'approved clip A' and open(clip_b, 'rb').read() == b'approved clip B'
-    assert ka == k6._clip_key_new(dict(job, image=inked), 'int8')
+    assert ka == k6._clip_key_new(dict(job, image=inked), 'fp8store')   # the old fp8 key's new name (all precisions)
     fin = k6.finish(clip_a, 24, 60.0, log=lambda m: None)
     assert open(fin, 'rb').read() == b'finished A' and fin.startswith(str(vfc))
     for p in (kf_old, crop_old, kl_old, ink_old, clip_ink_old, clip_kl_old, fin_old):
@@ -273,6 +269,7 @@ def test_gc_refuses_absolute_manifest_outside_cache_root(vfc, tmp_path, monkeypa
 def test_adopt_with_broken_alias_db_writes_sidecar(vfc, tmp_path, monkeypatch):
     old = _write(vfc / 'stage' / 'old.mp4', b'clip', mtime=1_690_000_000)
     monkeypatch.setattr(fhash, '_db', lambda: None)          # sqlite unusable
+    monkeypatch.setattr(fhash, 'ALIAS_LOG', os.path.join('no_such_dir', 'x.log'))   # and the alias log too
     new = fhash.adopt(old, str(vfc / 'stage' / 'new.mp4'), log=None)
     assert open(new + fhash.LEGACY_SUFFIX).read() == old
     assert fhash.legacy_abspath(new) == old
@@ -282,7 +279,7 @@ def test_adopt_with_broken_alias_db_writes_sidecar(vfc, tmp_path, monkeypatch):
 def test_adopt_without_any_alias_creates_nothing(vfc, tmp_path, monkeypatch):
     old = _write(vfc / 'stage' / 'old.mp4', b'clip')
     new = str(vfc / 'stage' / 'new.mp4')
-    monkeypatch.setattr(fhash, '_alias', lambda n, o: False)
+    monkeypatch.setattr(fhash, '_alias', lambda n, o, src=None: False)
     with pytest.raises(OSError):
         fhash.adopt(old, new, log=None)
     assert not os.path.exists(new)
