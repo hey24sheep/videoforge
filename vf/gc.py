@@ -4,47 +4,135 @@ cache forever: ~14 GB of superseded clips, finishes and stamps).
     python -m vf gc            dry run: what would go, and how much
     python -m vf gc --apply    move it to the Recycle Bin (never a permanent delete)
 
-Every build records the cache files it read or wrote (memo.TOUCHED) in <episode>/.vfcache/manifest.json. A file in a
-collected folder is junk when NO episode's latest build touched it. Safety rules:
-  - only the folders in GC_DIRS (written by the build process itself, so its manifest is complete). Folders the gen
-    worker writes (t2i keyframes, i2v, depth_maps, say, embeddings) and hand-made assets are never collected;
-  - an episode with AI shots but no manifest yet blocks the whole run (its files would look unused);
-  - files newer than the newest manifest are skipped (a build may be writing them), and nothing runs while another
-    process holds the GPU lock;
-  - any path written in a series.yaml / episode.yaml is kept;
+Every run of an episode records the cache files it read or wrote in a usage manifest (vf/manifests.py:
+<cache>/manifests/<episode id>/<run>.json, written progressively, finalized by a successful build). Safety rules
+(2026-12-07: removing a shot or swapping a pick binned approved clips, and a crashed build's new clips were binned by
+the next episode's build):
+  - only the folders in GC_DIRS (written by the build process itself). Folders the gen worker writes (t2i keyframes,
+    i2v, depth_maps, say, embeddings) and hand-made assets are never collected;
+  - a file is KEPT when it was used within the grace period (VF_GC_DAYS, default 30 days): it is in any manifest of
+    any episode written within it, or it was itself written within it. Beyond that, the newest successful build of
+    every episode (per format) and a newer partial (crashed) run keep theirs too;
+  - every episode that ever built is known from its manifests (private series outside series/, nested
+    intro/outro episodes); old <episode>/.vfcache/manifest.json files still count;
+  - any path written in an episode's or series' yaml files is kept (absolute Windows or POSIX paths, and relative ones
+    resolved against the yaml's folder, its series folder and the repo);
+  - an episode with AI shots but no manifest at all blocks the whole run (its files would look unused); nothing runs
+    while another build is live or another process holds the GPU lock;
   - removal = Recycle Bin, after checking the bin has room (Windows deletes over-quota files for good). If it hasn't,
     files are moved to videoforge/_trash/<date>/ instead.
 Each build runs it automatically at the end (build.py), so regeneration cleans up after itself.
 """
 import glob, json, os, re, shutil, time
 
+from . import fhash, manifests
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CACHE = os.path.join(ROOT, 'cache')
+CACHE = fhash.CACHE_ROOT
+BUILDS_DIR = os.path.join(ROOT, 'cache', 'builds')   # live-build registrations (vf/build.py BUILDS, vf/status.py)
 # build-process writers only (memo qualname folders + vf/k6.py's own). _resmoke: removed tool, no producer left.
 GC_DIRS = ('k6', 'k6fin', '_stamp', '_lock', '_swing', '_erase', '_retex', '_repair', '_analyze', 'retime',
            '_resmoke', '_face_tone')
-STRAY = re.compile(r'(\.\d+\.tmp(\.\w+)?|\.part\.mp4)$')  # crashed-run leftovers anywhere in GC_DIRS
+STRAY = re.compile(r'(\.[\w-]+\.tmp(\.\w+)?|\.part\.mp4)$')  # crashed-run leftovers anywhere in GC_DIRS
+
+
+def grace_s():
+    try:
+        return max(0.0, float(os.environ.get('VF_GC_DAYS', 30))) * 86400
+    except ValueError:
+        return 30 * 86400.0
+
+
+def _norm(p):
+    return os.path.normcase(os.path.abspath(p))
 
 
 def _episodes():
-    return sorted(glob.glob(os.path.join(ROOT, 'series', '*', '*', 'episode.yaml')))
+    """episode.yaml files under series/ at any depth (nested intro/outro episodes too)."""
+    return sorted(glob.glob(os.path.join(ROOT, 'series', '**', 'episode.yaml'), recursive=True))
 
 
-def _yaml_paths():
+_WIN_ABS = re.compile(r'^[A-Za-z]:[\\/]')
+
+
+def _candidates(s, bases):
+    """Absolute paths a yaml string may name (normcased)."""
+    s = s.strip().strip('"\'')
+    if not s or len(s) > 400 or '\n' in s or not ('/' in s or '\\' in s) or '://' in s:
+        return []
+    if _WIN_ABS.match(s):
+        return [_norm(s)] if os.name == 'nt' else [s]
+    if os.name != 'nt':
+        s = s.replace('\\', '/')
+    if os.path.isabs(s):
+        return [_norm(s)]
+    return [_norm(os.path.join(b, s)) for b in bases]
+
+
+def _strings(x, out):
+    if isinstance(x, str):
+        out.append(x)
+    elif isinstance(x, dict):
+        for k, v in x.items():
+            _strings(k, out)
+            _strings(v, out)
+    elif isinstance(x, (list, tuple)):
+        for v in x:
+            _strings(v, out)
+    return out
+
+
+def _yaml_paths(yamls=None):
+    """Paths pinned in yaml files (gen.image, video src, ...): absolute Windows/POSIX, or relative to the yaml's folder,
+    its parent (the series folder) or the repo."""
     keep = set()
-    for y in glob.glob(os.path.join(ROOT, 'series', '**', '*.yaml'), recursive=True):
-        txt = open(y, encoding='utf-8', errors='ignore').read()
-        for m in re.finditer(r'[A-Za-z]:[\\/][^\s\'",}\]]+', txt):
-            keep.add(os.path.normcase(os.path.abspath(m.group(0))))
+    if yamls is None:
+        yamls = glob.glob(os.path.join(ROOT, 'series', '**', '*.yaml'), recursive=True)
+    for y in yamls:
+        try:
+            txt = open(y, encoding='utf-8', errors='ignore').read()
+        except OSError:
+            continue
+        try:
+            import yaml
+            strs = _strings(yaml.safe_load(txt), [])
+        except Exception:   # not valid yaml: every path-looking token
+            strs = re.findall(r'[^\s\'",{}\[\]]+', txt)
+        base = os.path.dirname(os.path.abspath(y))
+        for s in strs:
+            keep.update(_candidates(s, (base, os.path.dirname(base), ROOT)))
     return keep
 
 
-def plan(log=print):
-    """-> (junk [(path, bytes)], reason-if-refused or None)"""
+def _legacy_manifest(ep):
+    """<episode>/.vfcache/manifest.json (written by builds before 2026-12-07 and still by build.py) as a final
+    manifest, or None. Raises ValueError for a v1 manifest (lists only render segments)."""
+    mp = os.path.join(ep, '.vfcache', 'manifest.json')
+    if not os.path.exists(mp):
+        return None
+    m = json.load(open(mp, encoding='utf-8'))
+    paths = [x for v in m.values() if isinstance(v, list) for x in v]
+    return dict(_v=m.get('_v'), episode=ep, written=os.path.getmtime(mp), final=True, label='_project_manifest',
+                paths=paths, _file=None)
+
+
+def _has_gen(y):
+    try:
+        return bool(re.search(r'^\s*gen:', open(y, encoding='utf-8', errors='ignore').read(), re.M))
+    except OSError:
+        return False
+
+
+def plan(log=print, now=None):
+    """-> (junk [(path, bytes)], reason-if-refused or None). Also sets plan.stale = manifest files safe to prune."""
+    plan.stale = []
+    now = time.time() if now is None else now
+    grace = grace_s()
+    CACHE = fhash.CACHE_ROOT
     if not any(os.path.isdir(os.path.join(CACHE, d)) and os.listdir(os.path.join(CACHE, d)) for d in GC_DIRS):
         return [], None   # nothing collectable exists (a fresh clone): no need to judge any episode
     from .gpulock import owner, _alive
-    for b in glob.glob(os.path.join(CACHE, 'builds', '*.json')):  # other builds running: their new files are unlisted
+    for b in glob.glob(os.path.join(BUILDS_DIR, '*.json')):  # other builds running: their new files are unlisted
         try:
             r = json.load(open(b))
             if int(r['pid']) != os.getpid() and _alive(int(r['pid']), r.get('since')):
@@ -56,36 +144,66 @@ def plan(log=print):
     o = owner()
     if o and int(o.get('pid', -1)) != os.getpid() and _alive(int(o.get('pid', -1)), o.get('since')):
         return [], f'GPU lock held by pid {o.get("pid")} ({o.get("what")}): a build is running'
-    keep, newest, proj = set(), 0.0, []
-    for y in _episodes():
-        ep = os.path.dirname(y)
-        mp = os.path.join(ep, '.vfcache', 'manifest.json')
-        if not os.path.exists(mp):
-            if re.search(r'^\s*gen:', open(y, encoding='utf-8', errors='ignore').read(), re.M):
-                return [], f'{os.path.relpath(ep, ROOT)} has AI shots but no manifest yet: build it once first'
-            continue
-        m = json.load(open(mp, encoding='utf-8'))
-        if m.get('_v') != 2 and re.search(r'^\s*gen:', open(y, encoding='utf-8', errors='ignore').read(), re.M):
+    manifests.flush()   # this process's own run so far
+    eps = {}
+    for m in manifests.load_all():
+        if m.get('episode'):
+            eps.setdefault(_norm(m['episode']), []).append(m)
+    roots = {_norm(os.path.dirname(y)): os.path.dirname(y) for y in _episodes()}
+    for n, lst in eps.items():
+        roots.setdefault(n, lst[0]['episode'])
+    for n, ep in sorted(roots.items()):
+        try:
+            lm = _legacy_manifest(ep)
+        except (OSError, ValueError):
+            lm = None
+        y = os.path.join(ep, 'episode.yaml')
+        if lm is not None and lm.get('_v') != 2 and _has_gen(y) and n not in eps:
             # v1 manifests list only render segments: trusting one would recycle every AI clip of that episode
-            return [], f'{os.path.relpath(ep, ROOT)} has an old-format manifest: rebuild it once first'
-        for k, v in m.items():
-            if isinstance(v, list):
-                keep |= {os.path.normcase(os.path.abspath(x)) for x in v}
-        newest = max(newest, os.path.getmtime(mp))
-        proj.append((ep, m))
-    keep |= _yaml_paths()
+            return [], f'{_rel(ep)} has an old-format manifest: rebuild it once first'
+        if lm is not None:
+            eps.setdefault(n, []).append(lm)
+        if n not in eps and _has_gen(y):
+            return [], f'{_rel(ep)} has AI shots but no manifest yet: build it once first'
+    keep, newest = set(), 0.0
+    for n, lst in eps.items():
+        finals = [m for m in lst if m.get('final')]
+        last_final = max((m['written'] for m in finals), default=0.0)
+        latest = {}
+        for m in finals:
+            if m['written'] >= latest.get(m.get('label'), {'written': -1})['written']:
+                latest[m.get('label')] = m
+        for m in lst:
+            newest = max(newest, m['written'])
+            if (m['written'] >= now - grace or any(m is x for x in latest.values())
+                    or (not m.get('final') and m['written'] >= last_final)):
+                keep |= {_norm(x) for x in m.get('paths', [])}
+            elif m.get('_file'):
+                plan.stale.append(m['_file'])
+    yamls = set(glob.glob(os.path.join(ROOT, 'series', '**', '*.yaml'), recursive=True))
+    for ep in roots.values():
+        yamls |= set(glob.glob(os.path.join(glob.escape(ep), '**', '*.yaml'), recursive=True))
+        yamls |= set(glob.glob(os.path.join(glob.escape(os.path.dirname(ep)), '*.yaml')))
+    keep |= _yaml_paths(sorted(yamls))
     junk = []
 
+    def recent(t):
+        return t >= now - grace or t >= newest - 5
+
     def consider(p):
-        n = os.path.normcase(os.path.abspath(p))
+        n = _norm(p)
         if n in keep or any(n.startswith(k + '.') for k in _prefixes(n, keep)):
             return  # kept, or a sidecar (<file>.qc.json ...) of a kept file
         try:
             st = os.stat(p)
         except OSError:
             return
-        if st.st_mtime >= newest - 5 and not (STRAY.search(p) and st.st_mtime < time.time() - 3600):
-            return  # written after the newest manifest (maybe a build in progress); crash leftovers after 1 h
+        if STRAY.search(p):
+            if st.st_mtime < now - 3600:
+                junk.append((p, st.st_size))   # crash leftovers after 1 h
+            return
+        if recent(st.st_mtime):
+            return  # used/written within the grace period, or after the newest manifest (a build in progress)
         junk.append((p, st.st_size))
     for d in GC_DIRS:
         base = os.path.join(CACHE, d)
@@ -93,15 +211,13 @@ def plan(log=print):
             continue
         for e in os.scandir(base):
             if e.is_dir():  # memo_file('/') outputs are folders: one unit
-                n = os.path.normcase(os.path.abspath(e.path))
-                if n not in keep:
+                if _norm(e.path) not in keep and not recent(os.path.getmtime(e.path)):
                     size = sum(os.path.getsize(os.path.join(r, f)) for r, _, fs in os.walk(e.path) for f in fs)
-                    if os.path.getmtime(e.path) < newest - 5:
-                        junk.append((e.path, size))
+                    junk.append((e.path, size))
             else:
                 consider(e.path)
-    for ep, m in proj:  # project tier: shot segments / mixes no current build of this episode uses
-        d = os.path.join(ep, '.vfcache')
+    for n in eps:  # project tier: shot segments / mixes no recent build of this episode uses
+        d = os.path.join(roots.get(n, n), '.vfcache')
         for r, _, fs in os.walk(d):
             for f in fs:
                 p = os.path.join(r, f)
@@ -109,6 +225,13 @@ def plan(log=print):
                     continue  # small memo values: cheap to keep, costly to recompute
                 consider(p)
     return junk, None
+
+
+def _rel(p):
+    try:
+        return os.path.relpath(p, ROOT)
+    except ValueError:
+        return p
 
 
 def _prefixes(n, keep):
@@ -168,6 +291,12 @@ def _recycle(paths):
 
 def collect(apply=False, log=print, quiet=False):
     junk, why = plan(log)
+    if apply and not why:
+        for f in getattr(plan, 'stale', []):   # manifests past the grace period that protect nothing any more
+            try:
+                os.remove(f)
+            except OSError:
+                pass
     if why:
         log(f'gc: skipped - {why}')
         return -1
@@ -179,8 +308,11 @@ def collect(apply=False, log=print, quiet=False):
     if not apply:
         by = {}
         for p, b in junk:
-            d = os.path.relpath(p, ROOT).split(os.sep)
-            k = os.sep.join(d[:2]) if d[0] == 'cache' else os.sep.join(d[:4])
+            try:
+                d = os.path.relpath(p, fhash.CACHE_ROOT).split(os.sep)
+                k = os.sep.join(['cache'] + d[:1]) if d[0] != '..' else os.sep.join(_rel(p).split(os.sep)[:4])
+            except ValueError:
+                k = os.path.dirname(p)
             by[k] = (by.get(k, (0, 0))[0] + 1, by.get(k, (0, 0))[1] + b)
         for k, (n, b) in sorted(by.items(), key=lambda x: -x[1][1]):
             log(f'  {k:40s} {n:5d} file(s) {b / 2**30:7.2f} GB')
@@ -195,7 +327,9 @@ def collect(apply=False, log=print, quiet=False):
         return total
     dst = os.path.join(ROOT, '_trash', time.strftime('%Y%m%d_%H%M%S'))
     for p in paths:  # bin full / unknown: same-drive move, nothing deleted
-        q = os.path.join(dst, os.path.relpath(p, ROOT))
+        r = _rel(p)
+        q = os.path.join(dst, r if not os.path.isabs(r) and not r.startswith('..') else
+                         os.path.splitdrive(os.path.abspath(p))[1].lstrip('\\/'))
         os.makedirs(os.path.dirname(q), exist_ok=True)
         try:
             shutil.move(p, q)

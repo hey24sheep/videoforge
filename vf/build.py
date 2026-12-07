@@ -97,9 +97,13 @@ def _record_manifest(spec, results, wav, preview=False):
             used | {os.path.abspath(x) for x in r['parts']} | {os.path.abspath(x) + '.qc.json' for x in r['parts']})
     m['audio'] = [os.path.abspath(wav)] if wav else []
     m['_v'] = 2  # lists every touched cache path (v1 manifests listed only render segments: gc must not trust them)
-    tmp = p + '.tmp'
-    json.dump(m, open(tmp, 'w'), indent=1)
-    os.replace(tmp, p)
+    from .fhash import atomic_write_json
+    atomic_write_json(p, m)
+    # usage manifests (vf/manifests.py): this run was written progressively; a successful build finalizes it per format
+    from . import manifests
+    for fmt in results:
+        manifests.finalize(spec['root'], fmt + ('_preview' if preview else ''), m[fmt + ('_preview' if preview else '')]
+                           + m['audio'])
 
 
 BUILDS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'cache', 'builds')
