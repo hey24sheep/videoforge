@@ -23,7 +23,8 @@ import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TALK_PY = os.path.join(_AI, 'tools', 'envs', 'talk', 'Scripts', 'python.exe')
-CACHE = os.path.join(ROOT, 'cache', 'talk')
+from .fhash import cache_dir as _cache_dir
+CACHE = _cache_dir('talk')
 VERSION = 'talk|infinitetalk-wan2gp|v1'
 FPS = 25
 SHIFT = 0.08        # audio fed to the model this much later than the timeline (mouth leads the voice by 2-3 frames)
@@ -34,12 +35,60 @@ REROLL_AT = 3       # re-roll a take with more open-mouth-without-voice frames t
 
 
 def _fh(p):
-    st = os.stat(p)
-    return f'{os.path.abspath(p)}|{st.st_size}|{int(st.st_mtime)}'
+    """A file input of a key = its CONTENT (vf/fhash.py): a moved repo or a rewritten identical track keeps the key."""
+    from .fhash import content_hash
+    return content_hash(p)
+
+
+def _fh_legacy(p):
+    """FROZEN (keys made before 2026-12-07): absolute path | size | whole-second mtime."""
+    from .fhash import legacy_fh
+    return legacy_fh(p)
 
 
 def _key(*parts):
     return hashlib.sha1(json.dumps(parts, sort_keys=True, default=str).encode()).hexdigest()[:24]
+
+
+def _num(x):
+    if isinstance(x, float):
+        r = round(x, 9)
+        return int(r) if r == int(r) else r
+    return x
+
+
+def _cached(new, legacy_fn, what):
+    """new: the path under the content key. If it is missing, legacy_fn() -> the path the old key (before 2026-12-07)
+    used; an entry there is adopted under the new path (hard link + alias + sidecars), nothing is regenerated."""
+    if not os.path.exists(new):
+        try:
+            old = legacy_fn()
+        except OSError:
+            old = None
+        if old and old != new and os.path.exists(old):
+            from .fhash import adopt
+            adopt(old, new, what=what)
+    return new
+
+
+def _tight_path(wav, legacy=False):
+    return os.path.join(CACHE, 'tight_' + _key('tight|v1', (_fh_legacy if legacy else _fh)(wav)) + '.wav')
+
+
+def _track_path(w0, w1, lines, legacy=False):
+    if legacy:
+        return os.path.join(CACHE, 'gen_' + _key(VERSION, w0, w1, [(_fh_legacy(d['_wav']), d['at']) for d in lines]) + '.wav')
+    return os.path.join(CACHE, 'gen_' + _key('talktrack|v2', VERSION, _num(w0), _num(w1),
+                                              [(_fh(d['_wav']), _num(float(d['at']))) for d in lines]) + '.wav')
+
+
+def _clip_path(image, track, prompt, seed, steps, cfg, sc, mult, legacy=False):
+    f = _fh_legacy if legacy else _fh
+    extra = [sc, mult] if sc else []
+    if legacy:
+        return os.path.join(CACHE, _key(VERSION, f(image), f(track), prompt, seed, steps, cfg, *extra) + '.mp4')
+    return os.path.join(CACHE, _key('talkclip|v2', VERSION, f(image), f(track), prompt, seed, steps, _num(cfg),
+                                    *[_num(x) for x in extra]) + '.mp4')
 
 
 def _ff(args):
@@ -55,7 +104,7 @@ def _dur(p):
 def tighten(wav):
     """Interior pauses out, loudness -18 LUFS. Cached by the source take."""
     os.makedirs(CACHE, exist_ok=True)
-    out = os.path.join(CACHE, 'tight_' + _key('tight|v1', _fh(wav)) + '.wav')
+    out = _cached(_tight_path(wav), lambda: _tight_path(wav, legacy=True), 'talk tight take')
     if not os.path.exists(out):
         _ff(['-i', wav, '-af', 'aformat=sample_rates=48000:channel_layouts=mono,loudnorm=I=-18:TP=-2:LRA=7,'
              'silenceremove=start_periods=1:start_threshold=-50dB,'
@@ -157,14 +206,15 @@ def _generate(spec, s, g, lines, log, w0_max=None, seed_add=0, plan_only=False):
     w1 = min(spec['duration'], t1 + MARGIN, last + 0.6)
     tk = g['talk']
     prompt = tk.get('prompt') or g.get('motion') or 'a person speaking'
-    gen_track = os.path.join(CACHE, 'gen_' + _key(VERSION, w0, w1, [(_fh(d['_wav']), d['at']) for d in lines]) + '.wav')
-    if not os.path.exists(gen_track):   # never rewrite: the clip key hashes this file's mtime (a rewrite on every
-        _track([(d['_wav'], float(d['at'])) for d in lines], w0, w1, SHIFT, gen_track)   # build re-acted every shot)
+    gen_track = _cached(_track_path(w0, w1, lines), lambda: _track_path(w0, w1, lines, legacy=True), 'talk track')
+    if not os.path.exists(gen_track):   # written once (old keys hashed its mtime; new ones its content)
+        _track([(d['_wav'], float(d['at'])) for d in lines], w0, w1, SHIFT, gen_track + '.part.wav')
+        os.replace(gen_track + '.part.wav', gen_track)
     seed = int(tk.get('seed', g.get('seed', 7))) + seed_add
     sc = tk.get('step_cache') or ''   # opt-in WanGP step cache (mag/tea): only keyed when set (old keys unchanged)
-    k = _key(VERSION, _fh(g['_image']), _fh(gen_track), prompt, seed, int(tk.get('steps', 4)),
-             float(tk.get('audio_cfg', 2.0)), *([sc, float(tk.get('step_cache_mult', 1.5))] if sc else []))
-    clip = os.path.join(CACHE, k + '.mp4')
+    ca = (g['_image'], gen_track, prompt, seed, int(tk.get('steps', 4)), float(tk.get('audio_cfg', 2.0)), sc,
+          float(tk.get('step_cache_mult', 1.5)))
+    clip = _cached(_clip_path(*ca), lambda: _clip_path(*ca, legacy=True), 'talk clip')
     if plan_only:   # batch prefetch: what the run below would generate
         return dict(image=os.path.abspath(g['_image']), audio=gen_track, prompt=prompt, out=clip + '.part.mp4',
                     seed=seed, steps=int(tk.get('steps', 4)), audio_cfg=float(tk.get('audio_cfg', 2.0)), clip=clip,
