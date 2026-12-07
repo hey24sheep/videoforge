@@ -603,6 +603,9 @@ def main(argv=None):
         out = os.path.join(spec['root'], 'out', 'keyframes_sheet.jpg')
         os.makedirs(os.path.dirname(out), exist_ok=True)
         contact_sheet([(s['id'], p) for s, p in got], out)
+        json.dump([dict(shot=s['id'], image=p, seed=s['gen'].get('keyframe_seed'),
+                        auto_seed=int(s['gen'].get('seed', 1))) for s, p in got],
+                  open(os.path.join(spec['root'], 'out', 'keyframes.json'), 'w'), indent=1)   # GUI: per-shot re-roll
         ui.table(['shot', 'keyframe'], [(s['id'], p) for s, p in got])
         ui.ok(f'sheet: {out}')
         ui.next_step(f'look at the sheet; re-roll a frame with keyframe_seed:, then '

@@ -240,11 +240,23 @@ def episode(rel):
                 except ValueError:
                     pass
             info['lines'] = _dialogue(y)
+            info['picks'] = _picks(d).get('takes') or {}
         elif key == 'keyframes':
             p = os.path.join(o, 'keyframes_sheet.jpg')
             if os.path.isfile(p):
                 info['mtime'] = os.path.getmtime(p)
                 info['preview'] = dict(sheet=_rel(p))
+            kj = os.path.join(o, 'keyframes.json')
+            if os.path.isfile(kj):
+                try:
+                    pk = _picks(d).get('keyframes') or {}
+                    shots = [dict(shot=x['shot'], image=_rel(x['image']) if x.get('image') else None,
+                                  seed=pk.get(x['shot'], x.get('seed')), pinned=x['shot'] in pk,
+                                  auto_seed=x.get('auto_seed', 1), made_seed=x.get('seed'))
+                             for x in json.load(open(kj, encoding='utf-8'))]
+                    info['preview'] = dict(info['preview'] or {}, shots=shots)
+                except (ValueError, KeyError, TypeError):
+                    pass
             cq = os.path.join(o, 'cast_qc.json')
             if os.path.isfile(cq):
                 info['preview'] = dict(info['preview'] or {}, cast_qc=_rel(cq))
@@ -288,6 +300,14 @@ def episode(rel):
                 gen=_rel(g) if g else None, steps=steps, busy=[j['id'] for j in _busy(jd)],
                 files=[dict(path=_rel(p), name=os.path.basename(p), mb=round(os.path.getsize(p) / 2 ** 20, 2))
                        for p in _files(d) if os.path.isfile(p)])
+
+
+def _picks(d):
+    try:
+        from ..picks import load
+        return load(d)
+    except Exception:
+        return {}
 
 
 def _not_needed(y):
@@ -550,6 +570,15 @@ class H(BaseHTTPRequestHandler):
                         '--no', str(int(body.get('no') or 0)), '--title', str(body.get('title', '')).strip()]
                 rc, out = _vf(args)
                 return self._json(dict(ok=rc == 0, output=out, error=None if rc == 0 else out.splitlines()[-1]))
+            if p == '/api/pick':
+                d = _episode_dir(body.get('episode', ''))
+                kind = body.get('kind')
+                if kind not in ('take', 'keyframe'):
+                    raise ValueError('kind must be take or keyframe')
+                args = ['pick', _rel(d), kind, str(body.get('key', ''))]
+                args += ['--clear'] if body.get('clear') else [str(body.get('value', ''))]
+                rc, out = _vf(args, timeout=60)
+                return self._json(dict(ok=rc == 0, output=out, error=None if rc == 0 else (out.splitlines() or [''])[-1]))
             if p in ('/api/stop', '/api/restart'):
                 rc, out = _vf([p.rsplit('/', 1)[1], str(body.get('id', ''))], timeout=120)
                 return self._json(dict(ok=rc == 0, output=out, error=None if rc == 0 else (out.splitlines() or [''])[-1]))

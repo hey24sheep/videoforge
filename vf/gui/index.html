@@ -271,6 +271,27 @@ audio { height: 36px; max-width: 260px; }
 .take .who { font-size: 13px; color: var(--text-3); font-weight: 650; }
 .take .say { font: 500 16px/1.4 var(--display); }
 .take .chips { display: flex; flex-wrap: wrap; gap: 6px; grid-column: 1 / -1; }
+.alts { grid-column: 1 / -1; border-top: 1px solid var(--line-soft); padding-top: 8px; }
+.alts summary { cursor: pointer; font-size: 13px; color: var(--text-2); font-weight: 600; padding: 4px 0; }
+.alt-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.alt { display: grid; grid-template-columns: 24px minmax(180px, 260px) minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 10px; border: 1px solid transparent; }
+.alt.on { border-color: var(--accent); background: oklch(from var(--accent) l c h / .08); }
+.alt audio { width: 100%; height: 32px; }
+.alt-meta { display: flex; flex-wrap: wrap; gap: 6px; }
+.alt-n { color: var(--text-3); text-align: right; }
+.chipv.bad b { color: var(--bad, oklch(0.7 0.18 25)); }
+.chipv.ok { color: var(--accent-ink); }
+.kfs { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.kf { position: relative; margin: 0; display: grid; grid-template-rows: auto auto 1fr; align-items: start; gap: 8px; padding: 8px; border-radius: 12px; background: var(--bg-2); border: 1px solid var(--line-soft); }
+.kf.pend { border-color: var(--accent); }
+.kf img, .kf .blank { width: 100%; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 8px; background: var(--bg-3, #111); }
+.kf figcaption { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; }
+.kf .reroll { align-self: end; justify-content: center; width: 100%; }
+.linkbtn { margin-left: auto; background: none; border: 0; padding: 2px 4px; color: var(--text-2); font: inherit; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; border-radius: 4px; }
+.linkbtn:hover { color: var(--text); }
+.linkbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.kf .flag { position: absolute; top: 16px; left: 16px; backdrop-filter: blur(8px); background: oklch(0.2 0.01 270 / .75); color: var(--accent); }
+@media (max-width: 640px) { .alt { grid-template-columns: 24px 1fr; } .alt-meta, .alt > .btn, .alt > .badge { grid-column: 2; } }
 .chipv { font-size: 12.5px; padding: 2px 9px; border-radius: 7px; background: var(--surface-2); color: var(--text-2); }
 .chipv b { color: var(--text); font-weight: 650; }
 
@@ -683,10 +704,24 @@ function panel(s) {
       if (Array.isArray(rows) && rows.length) {
         // out/voices.json rows (vf/voicedir.py): at, who, text, wav, flagged, emotion, naturalness, anchor (voice match), wer, takes, passing
         const chip = (l, v) => v === undefined || v === null || v === '' ? '' : `<span class="chipv">${l} <b>${esc(typeof v === 'number' ? +v.toFixed(2) : v)}</b></span>`;
-        prev = `<div class="takes">${rows.map(r => `<div class="take"><div><div class="who">${esc(r.who || '')}${r.at !== undefined && r.at !== null ? ` · <span class="tc">${tc(r.at)}</span>` : ''}</div><div class="say">${esc(r.text || '')}</div></div>
-          <div class="row">${typeof r.wav === 'string' && /\.(wav|mp3|m4a)$/i.test(r.wav) ? `<audio controls preload="none" src="${media(relPath(r.wav))}" aria-label="Play: ${esc(r.text || '')}"></audio>` : ''}
-          ${r.flagged ? '<span class="badge b-bad">No take passed</span>' : '<span class="badge b-ok">Passed</span>'}</div>
-          <div class="chips">${chip('emotion', r.emotion)}${chip('natural', r.naturalness)}${chip('voice match', r.anchor)}${r.takes ? chip('takes passing', `${r.passing ?? '?'} of ${r.takes}`) : ''}${r.direction ? `<span class="chipv">direction <b>${esc(r.direction)}</b></span>` : ''}</div></div>`).join('')}</div>`;
+        const picks = s.picks || {};
+        const kept = Object.keys(picks).length;
+        prev = `${kept ? `<p class="sub" style="margin:0">${kept} line${kept > 1 ? 's' : ''} with a kept take. The next voices run or build uses ${kept > 1 ? 'them' : 'it'}.</p>` : ''}<div class="takes">${rows.map(r => {
+          const pin = r.key ? picks[r.key] : undefined;
+          const all = Array.isArray(r.all) ? r.all : [];
+          const wav = (pin && all.find(t => t.file === pin)?.wav) || r.wav;   // play what the next build uses
+          return `<div class="take"><div><div class="who">${esc(r.who || '')}${r.at !== undefined && r.at !== null ? ` · <span class="tc">${tc(r.at)}</span>` : ''}</div><div class="say">${esc(r.text || '')}</div></div>
+          <div class="row">${typeof wav === 'string' && /\.(wav|mp3|m4a)$/i.test(wav) ? `<audio controls preload="none" src="${media(relPath(wav))}" aria-label="Play the take in use: ${esc(r.text || '')}"></audio>` : ''}
+          ${pin ? '<span class="badge b-ok">Your pick</span>' : r.flagged ? '<span class="badge b-bad">No take passed</span>' : '<span class="badge b-ok">Passed</span>'}</div>
+          <div class="chips">${chip('emotion', r.emotion)}${chip('natural', r.naturalness)}${chip('voice match', r.anchor)}${r.takes ? chip('takes passing', `${r.passing ?? '?'} of ${r.takes}`) : ''}${r.direction ? `<span class="chipv">direction <b>${esc(r.direction)}</b></span>` : ''}</div>
+          ${all.length > 1 ? `<details class="alts"><summary>All ${all.length} takes${pin ? ' · your pick set' : ''}</summary><ol class="alt-list">${all.map((t, i) => {
+            const isPin = pin === t.file, isAuto = !pin && t.file === r.auto;
+            return `<li class="alt${isPin || isAuto ? ' on' : ''}"><span class="alt-n tc">${i + 1}</span>
+              <audio controls preload="none" src="${media(relPath(t.wav))}" aria-label="Take ${i + 1}: ${esc(t.engine)} seed ${esc(t.seed)}"></audio>
+              <span class="alt-meta">${chip('engine', t.engine)}${chip('emotion', t.emotion)}${chip('natural', t.naturalness)}${chip('voice match', t.anchor)}${t.fails?.length ? `<span class="chipv bad" title="${esc(t.fails.join('; '))}">fails <b>${t.fails.length}</b></span>` : '<span class="chipv ok">passes</span>'}</span>
+              ${isPin ? `<button class="btn ghost" type="button" data-pick="take" data-key="${esc(r.key)}" data-clear="1">Back to automatic</button>`
+                : isAuto ? '<span class="badge">Automatic pick</span>'
+                : `<button class="btn" type="button" data-pick="take" data-key="${esc(r.key)}" data-value="${esc(t.file)}">Use this take</button>`}</li>`; }).join('')}</ol></details>` : ''}</div>`; }).join('')}</div>`;
       } else if (s.lines?.length) {
         prev = `<p class="sub">No acted takes on disk yet. The script's lines:</p><table><thead><tr><th>Who</th><th>At</th><th>Line</th></tr></thead><tbody>${s.lines.map(l => `<tr><td>${esc(l.who)}</td><td class="num">${l.at ?? ''} s</td><td>${esc(l.text)}</td></tr>`).join('')}</tbody></table>`;
       } else prev = `<p class="muted">This episode has no dialogue lines.</p>`;
@@ -694,7 +729,15 @@ function panel(s) {
     }
     case 'keyframes':
       action = `${fmtPicker(s.id, 'Clip shape: which formats?')}<div class="row">${encBox(s.id)}</div>${runBtn('Make keyframes')}`;
-      prev = s.preview?.sheet ? `<p class="sub" style="margin:0">Select the sheet to zoom. Re-roll one frame with <code>keyframe_seed:</code> on its shot, then run again.</p>
+      if (s.preview?.shots?.length) {
+        const changed = s.preview.shots.filter(k => k.seed !== k.made_seed).length;
+        prev = `<p class="sub" style="margin:0">${changed ? `${changed} frame${changed > 1 ? 's' : ''} set to re-roll: <b>Make keyframes</b> draws ${changed > 1 ? 'them' : 'it'} (the others come from the cache).` : 'Not right? Re-roll that one frame; the rest stay.'}</p>
+        <div class="kfs">${s.preview.shots.map(k => { const cur = k.seed ?? k.auto_seed; const pend = k.seed !== k.made_seed;
+          return `<figure class="kf${pend ? ' pend' : ''}">${k.image ? `<img loading="lazy" src="${media(k.image)}&t=${s.mtime}" alt="Keyframe of shot ${esc(k.shot)}">` : '<div class="blank"></div>'}
+          ${pend ? '<span class="badge flag">Re-roll set</span>' : k.pinned ? '<span class="badge b-ok flag">Your pick</span>' : ''}<figcaption><b>${esc(k.shot)}</b><span class="tc">seed ${esc(cur)}</span>${k.pinned ? `<button class="linkbtn" type="button" data-pick="keyframe" data-key="${esc(k.shot)}" data-clear="1" aria-label="Back to the automatic keyframe for ${esc(k.shot)}">Reset</button>` : ''}</figcaption>
+          <button class="btn reroll" type="button" data-pick="keyframe" data-key="${esc(k.shot)}" data-value="${cur + 1}" aria-label="Re-roll the keyframe of ${esc(k.shot)}">${ICON.redo} Re-roll</button></figure>`; }).join('')}</div>`;
+      } else
+      prev = s.preview?.sheet ? `<p class="sub" style="margin:0">Select the sheet to zoom. Make keyframes again to get per-shot re-roll buttons.</p>
         <div class="sheet-wrap"><button type="button" class="btn ghost" id="sheet-btn" aria-pressed="false" style="padding:0;display:block;width:100%"><img class="sheet" id="sheet" src="${media(s.preview.sheet)}&t=${s.mtime}" alt="Keyframe contact sheet: the first frame of every AI shot"></button></div>`
         : `<p class="muted">No keyframe sheet yet. Episodes with no AI shots (gen:) have nothing to make here.</p>`;
       break;
@@ -751,6 +794,14 @@ function wirePanel() {
   m.querySelectorAll('[data-log]').forEach(b => b.onclick = () => showLog(b.dataset.log, $('#log-' + CSS.escape(b.dataset.log))));
   m.querySelectorAll('[data-restart]').forEach(b => b.onclick = () => restartJob(b.dataset.restart));
   const lg = $('#lint-go'); if (lg) lg.onclick = () => runLint(false);
+  m.querySelectorAll('[data-pick]').forEach(b => b.onclick = async () => {
+    b.disabled = true;
+    const r = await api('/api/pick', {episode: EP.path, kind: b.dataset.pick, key: b.dataset.key, value: b.dataset.value, clear: !!b.dataset.clear});
+    if (!r.ok) { b.disabled = false; return toast(r.error || 'The pick was not saved.', 'bad'); }
+    toast(b.dataset.pick === 'take' ? (b.dataset.clear ? 'Back to the automatic take' : 'Take kept') : (b.dataset.clear ? 'Back to the automatic keyframe' : 'Re-roll set'), 'ok',
+      b.dataset.pick === 'take' ? 'Saved in picks.yaml. The next voices run or build uses it.' : 'Saved in picks.yaml. Make keyframes to draw it.');
+    loadEpisode(false);
+  });
   const sb = $('#sheet-btn'); if (sb) sb.onclick = () => { const z = $('#sheet').classList.toggle('zoom'); sb.setAttribute('aria-pressed', z); sb.setAttribute('aria-label', z ? 'Zoom out of the keyframe sheet' : 'Zoom into the keyframe sheet'); };
 }
 

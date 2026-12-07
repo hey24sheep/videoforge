@@ -101,6 +101,8 @@ def load(episode_path):
                     problems.append(f"shot {s['id']} layer {j + 1} ({L.get('type')}): missing file {p}")
     if problems:
         raise ValueError('episode problems:\n  ' + '\n  '.join(problems))
+    from .picks import apply_keyframes
+    apply_keyframes(spec)   # picks.yaml next to episode.yaml (vf pick / the GUI); none = nothing changes
     return spec
 
 

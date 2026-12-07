@@ -9,11 +9,11 @@ def _main():
     if not a:
         from .ui import overview
         overview()
-    elif a[0] in ('status', 'config', 'thermal', 'logs', 'stop', 'restart', 'wait'):
+    elif a[0] in ('status', 'config', 'thermal', 'logs', 'stop', 'restart', 'wait', 'pick'):
         from importlib import import_module
         if a[0] in ('logs', 'stop', 'restart', 'wait'):
             sys.exit(getattr(import_module('.status', 'vf'), a[0] + '_main')(a[1:]))
-        sys.exit(import_module('.' + a[0], 'vf').main(a[1:]))
+        sys.exit(import_module('.' + ('picks' if a[0] == 'pick' else a[0]), 'vf').main(a[1:]))
     elif a[0] == '--version':
         from .ui import version
         print(f'videoforge {version()}')

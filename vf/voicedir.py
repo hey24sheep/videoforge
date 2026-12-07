@@ -214,11 +214,17 @@ def direct(spec, lines, resolve, log=print):
                 raise RuntimeError(f"voicedir: no take was made for line '{meta['text']}'")
             json.dump(dict(text=meta['text'], who=d.get('who'), direction=meta['direction'], takes=scored),
                       open(os.path.join(CACHE, k + '.json'), 'w'), indent=1)
+    from .picks import load as _load_picks
+    pins = _load_picks(spec['root']).get('takes') or {}   # picks.yaml: the owner kept a take ("Use this take")
     for d, k, takes, meta in P:
         r = json.load(open(os.path.join(CACHE, k + '.json')))
         for t in r['takes']:
             t['fails'] = _fails(t, meta)
         r['takes'].sort(key=_rank)
+        pin = pins.get(k)
+        pinned = any(os.path.basename(t['wav']) == pin for t in r['takes'])
+        if pinned:
+            r['takes'].sort(key=lambda t: os.path.basename(t['wav']) != pin)   # stable: the rest keep their rank
         p = r['pick'] = r['takes'][0]
         pick_wav = os.path.join(CACHE, f"{k}_pick_{os.path.basename(p['wav'])}")   # name changes with the pick
         if not os.path.exists(pick_wav):
@@ -230,8 +236,13 @@ def direct(spec, lines, resolve, log=print):
                          matches_direction=p.get('matches_direction'),
                          fails=p['fails'], emotion=p['emotion'], intensity=p['intensity'], naturalness=p['naturalness'],
                          anchor=p['anchor'], wer=p['wer'], takes=len(r['takes']),
-                         passing=sum(1 for t in r['takes'] if not t['fails'])))
-        log(f"    {'FLAG' if flag else 'pass'} {d.get('who', ''):9s} {meta['text'][:44]:44s} {p['emotion']} "
+                         passing=sum(1 for t in r['takes'] if not t['fails']),
+                         key=k, pinned=pinned, auto=os.path.basename(min(r['takes'], key=_rank)['wav']),
+                         all=[dict(file=os.path.basename(t['wav']), wav=t['wav'], engine=t['engine'], seed=t['seed'],
+                                   fails=t['fails'], emotion=t.get('emotion'), naturalness=t.get('naturalness'),
+                                   anchor=t.get('anchor'), matches_direction=t.get('matches_direction'))
+                              for t in r['takes']]))
+        log(f"    {'FLAG' if flag else 'pass'}{' (kept)' if pinned else ''} {d.get('who', ''):9s} {meta['text'][:44]:44s} {p['emotion']} "
             f"nat {p['naturalness']} voice {p['anchor']} ({rows[-1]['passing']}/{len(r['takes'])} takes pass)"
             + (f" -> {'; '.join(p['fails'])}" if flag else ''))
     return rows
