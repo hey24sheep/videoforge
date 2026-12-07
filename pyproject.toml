@@ -9,10 +9,11 @@ description = "Cached local GPU pipeline for AI series episodes (YouTube 16:9 / 
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.11"
-dependencies = ["numpy", "scipy", "pillow", "pyyaml", "opencv-python-headless", "cupy-cuda12x", "rich>=15.0", "rich-argparse>=1.8"]
+dependencies = ["numpy", "scipy", "pillow", "pyyaml", "opencv-python-headless", "rich>=15.0", "rich-argparse>=1.8"]
 
 [project.optional-dependencies]
 mcp = ["mcp>=2.3"]
+gpu = ["cupy-cuda12x"]   # GPU compositor (NVIDIA + CUDA 12); without it renders run on NumPy, ~19x slower
 
 [project.scripts]
 vf = "vf.__main__:cli"

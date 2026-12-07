@@ -176,9 +176,11 @@ def table(a):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog='vf judge', description='\n\n'.join(__doc__.split('\n\n')[:2]),
-                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    sub = ap.add_subparsers(dest='kind', required=True, metavar='<kind>')
+    ap = argparse.ArgumentParser(prog='vf judge', description='Score drafts, voice takes, music, clips and renders with '
+                                 'open models on this machine, or write blind critic prompts for Claude subagents and '
+                                 'average their answers. vf judge <kind> -h shows one kind.',
+                                 epilog='example: vf judge clip out/shot.mp4 --q "Is there a person?=no"')
+    sub = ap.add_subparsers(dest='kind', metavar='<kind>')
     _add = sub.add_parser
     hl = dict(script='rubric model scores script drafts', dialogue='voice takes: words heard, same voice, acting',
               music='rank music takes against a target sound', clip='VLM yes/no answers + description of a clip',
@@ -211,6 +213,9 @@ def main(argv=None):
     cr.add_argument('--seed', type=int, default=0, help='shuffle seed for the blind labels (default 0)')
     t = sub.add_parser('table'); t.add_argument('dir', help='folder with <critic>.answer.md files')
     a = ap.parse_args(argv)
+    if not a.kind:   # bare `vf judge`: the list of kinds, not an argparse error
+        ap.print_help()
+        return 2
     if a.kind == 'critics':
         a.kind = a.kind_
         return critics(a)

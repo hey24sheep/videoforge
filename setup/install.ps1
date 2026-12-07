@@ -23,7 +23,7 @@ foreach ($exe in 'py', 'git', 'ffmpeg') {
     if (-not (Get-Command $exe -ErrorAction SilentlyContinue)) { throw "$exe is not on PATH (README Setup, step 1)" }
 }
 
-Step "render environment: pip install -e . (in $repo)" { py -3.12 -m pip install -e "$repo" }
+Step "render environment: pip install -e .[gpu] (in $repo)" { py -3.12 -m pip install -e "$repo[gpu]" }
 Step "gguf into $repo\.pydeps" { py -3.12 -m pip install --target "$repo\.pydeps" gguf==0.19.0 }
 
 if ($env:VF_AI_ROOT -ne $AiRoot) {

@@ -171,7 +171,13 @@ HINTS = [   # (exception type name, text in the message, hint)
 def run_main(fn):
     """Run a CLI entry point. A failure prints one FAIL line plus a hint (exit 2). Inside a jobwatch job (VF_JOB=1) the
     full traceback comes first, because tools/jobwatch.py classifies failures from it. VF_DEBUG=1: always the traceback."""
-    import traceback
+    import traceback, argparse
+
+    def _arg_error(parser, message):   # argparse's own "usage: ... error:" -> the same FAIL line as every other mistake
+        fail(f'{message}')
+        _line('dim', 'hint', f'{parser.prog} -h shows the options')
+        sys.exit(2)
+    argparse.ArgumentParser.error = _arg_error
     try:
         return fn()
     except UsageError as e:

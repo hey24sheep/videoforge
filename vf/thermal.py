@@ -604,10 +604,11 @@ def main(argv=None):
                                                                        if k == 'ram' else ''))
         if not t and L['on']:
             print('  no sensor reads: jobs started through jobwatch PAUSE until one does (fail closed), and GPU steps\n'
-                  '  wait for a cool reading. Fix: run LibreHardwareMonitor with its web server on (port 8085), or\n'
-                  '  turn the guard off on purpose: vf config set VF_THERMAL 0 --force')
+                  '  wait for a cool reading. Fix: ' + ('run LibreHardwareMonitor with its web server on (port 8085), or\n'
+                  '  turn the guard off on purpose' if os.name == 'nt' else 'no sensor reader on this OS yet; for CPU-only '
+                  'work turn\n  the guard off on purpose') + ': vf config set VF_THERMAL 0 --force')
         if a.watch is None:
-            return 1 if hot(t, L['max']) or (not t and L['on']) else 0
+            return 1 if hot(t, L['max']) else 0   # exit 1 = too hot; no sensor is a warning (as in vf doctor)
         time.sleep(a.watch)
         print()
 

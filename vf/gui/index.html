@@ -114,6 +114,7 @@ label.field { display: grid; gap: 4px; font-size: 12.5px; color: var(--text-2); 
 
 /* badges and dots */
 .badge { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 650; padding: 2px 9px; border-radius: 999px; background: var(--surface-2); color: var(--text-2); white-space: nowrap; }
+.badge[hidden] { display: none; }
 .badge::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .b-ok { background: var(--ok-soft); color: var(--ok); }
 .b-warn { background: var(--warn-soft); color: var(--warn); }
@@ -148,6 +149,8 @@ label.field { display: grid; gap: 4px; font-size: 12.5px; color: var(--text-2); 
 .step.s-done::before, .step.s-stale::before { background: var(--ok); opacity: .5; }
 .step.s-stale .dot { background: var(--warn-soft); border-color: var(--warn); color: var(--warn); }
 .step.s-failed .dot, .step.s-blocked .dot { background: var(--bad-soft); border-color: var(--bad); color: var(--bad); }
+.step.s-na { opacity: .55; }
+.step.s-na .dot { border-style: dashed; }
 .step.s-running .dot { background: var(--run-soft); border-color: var(--run); color: var(--run); }
 .step.s-running .dot::after { content: ""; position: absolute; width: 38px; height: 38px; border-radius: 50%; border: 2px solid transparent; border-top-color: var(--run); animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -394,7 +397,7 @@ function newEpisode() {
 
 /* ---------- Episode (checkpoints) ---------- */
 let EP = null, sel = null, lintRes = null;
-const STATE_LABEL = {todo: 'Not run', done: 'Done', stale: 'Out of date', running: 'Running', failed: 'Failed', blocked: 'Blocked'};
+const STATE_LABEL = {todo: 'Not run', done: 'Done', stale: 'Out of date', running: 'Running', failed: 'Failed', blocked: 'Blocked', na: 'Not needed'};
 const NEXT_TEXT = {
   gen: 'Write episode.yaml from the generator script.',
   lint: 'Check the episode for authoring mistakes before any GPU time.',
@@ -418,7 +421,7 @@ async function loadEpisode(first) {
 }
 
 function stepState(s) { return s.id === 'lint' ? (lintRes ? (lintRes.rc === 0 ? 'done' : 'failed') : (lintRes === null && EP.has_yaml ? 'running' : 'todo')) : s.state; }
-function nextStep() { return EP.steps.find(s => !['done', 'running'].includes(stepState(s))); }
+function nextStep() { return EP.steps.find(s => !['done', 'running', 'na'].includes(stepState(s))); }
 
 function renderEpisode() {
   const m = $('#main');
@@ -461,7 +464,7 @@ function fmtPicker(id, legend) {
     <div class="row">${FMT.map(([f, l, s]) => `<label class="chk"><input type="checkbox" name="fmt-${id}" value="${f}"><span>${l}</span><small>${s}</small></label>`).join('')}</div></fieldset>`;
 }
 const encBox = id => `<label class="chk"><input type="checkbox" name="enc-${id}"><span>Allow text encoders</span><small>needed for new or changed prompts; loads ~20 GB into RAM</small></label>`;
-const wmBox = id => `<label class="chk"><input type="checkbox" name="wm-${id}"><span>Leave out the watermark</span><small>keep it unless the owner says so</small></label>`;
+const wmBox = id => `<label class="chk"><input type="checkbox" name="wm-${id}"><span>Leave out the watermark</span><small>on by default; leave it on unless you mean to remove it</small></label>`;
 
 function jobBlock(s) {
   if (!s.job) return '';
@@ -477,7 +480,8 @@ function panel(s) {
   const st = stepState(s);
   const head = `<div class="hd"><div class="row"><h2>${esc(s.label)}</h2><span class="badge ${({done:'b-ok',stale:'b-warn',failed:'b-bad',blocked:'b-bad',running:'b-run'})[st] || 'b-idle'}">${STATE_LABEL[st]}</span>${s.mtime ? `<span class="muted">${esc(when(s.mtime))}</span>` : ''}</div>
     ${next(s) ? `<button class="btn" type="button" data-sel="${next(s).id}">Continue to ${esc(next(s).label)} →</button>` : ''}</div>`;
-  const stale = st === 'stale' ? `<p class="sub" style="margin:0">The episode changed after this was made. Run it again to bring it up to date.</p>` : '';
+  const stale = st === 'stale' ? `<p class="sub" style="margin:0">The episode changed after this was made. Run it again to bring it up to date.</p>`
+    : st === 'na' ? `<p class="sub" style="margin:0">Not needed: ${esc(s.na)}. You can still run it.</p>` : '';
   let action = '', prev = '';
   const busy = EP.busy.length && st !== 'running';
   const busyNote = busy ? `<p class="sub" style="margin:0">Another job is running. One GPU job at a time: wait for it, or stop it on the <a href="#/jobs">Jobs</a> page.</p>` : '';
@@ -533,7 +537,7 @@ function panel(s) {
       const c = s.preview;
       if (c) {
         const rows = [...(c.playback || []).map(x => ({...x, ok: false})), ...(c.sync || []), ...(c.review || []).map(x => ({...x, warn: true}))];
-        prev = `<div class="row"><span class="badge ${c.pass_ ? 'b-ok' : 'b-bad'}">${c.pass_ ? 'Pass' : 'Blocked'}</span><span class="sub mono">${esc(c.video || '')}</span></div>
+        prev = `<div class="row"><span class="badge ${c.pass_ ? 'b-ok' : 'b-bad'}">${c.pass_ ? 'Pass' : 'Blocked'}${/_preview\.mp4$/.test(c.video || '') ? ' (preview)' : ''}</span>${/_preview\.mp4$/.test(c.video || '') ? '<span class="sub">This checked a preview. Render the final, then check again before release.</span>' : ''}<span class="sub mono">${esc(c.video || '')}</span></div>
           ${rows.length ? `<table><thead><tr><th>Result</th><th>Gate</th><th>Shot</th><th>At</th><th>Detail</th></tr></thead><tbody>${rows.map(r => `<tr>
           <td>${r.ok ? '<span class="badge b-ok">OK</span>' : r.warn ? '<span class="badge b-warn">Review</span>' : '<span class="badge b-bad">Fail</span>'}</td>
           <td>${esc(r.gate)}</td><td>${esc(r.shot)}</td><td class="num">${(+r.t || 0).toFixed(2)} s</td><td>${esc(r.detail)}</td></tr>`).join('')}</tbody></table>` : ''}`;
@@ -555,7 +559,11 @@ function panel(s) {
   return head + `<div class="bd stack">${stale}${done ? result + controls : controls + result}${jobBlock(s)}</div>`;
 }
 function relPath(p) { return p.replace(/\\/g, '/').replace(/^.*?\/(series|examples|cache)\//, '$1/'); }
-function next(s) { const i = EP.steps.indexOf(s); return EP.steps[i + 1]; }
+function next(s) {
+  const fin = EP.steps.find(x => x.id === 'final');
+  if (s.id === 'check' && fin && stepState(fin) !== 'done') return fin;   // a checked preview is not ready to release
+  return EP.steps.slice(EP.steps.indexOf(s) + 1).find(x => stepState(x) !== 'na');
+}
 function videos(s, kind) {
   const v = s.preview?.videos;
   if (!v || !Object.keys(v).length) return `<p class="muted">Nothing rendered here yet.</p>`;

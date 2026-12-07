@@ -319,6 +319,10 @@ video are NOT caveman.
   lines (ui.progress in plain output) and the clip generator's `k6: generating N clip(s)` + `DONE <id> Ns` lines.
 - `vf gui` (vf/gui/): local browser GUI on 127.0.0.1, same jobs underneath; every pipeline step is a checkpoint with its
   preview. It runs the CLI commands, never its own pipeline code.
+- One GPU job at a time everywhere: `status.busy()` (jobwatch jobs + terminal builds in cache/builds/<pid>.json, which now
+  name their episode/formats) is the one answer for `--detach`, `vf run --detach`, doctor, the GUI and MCP.
+- cupy is the `[gpu]` extra (`pip install -e ".[gpu]"`; install.ps1 uses it): plain `pip install -e .` works on CPU/macOS.
+- argparse mistakes print the same `FAIL` line + hint (exit 2) as every other usage error (ui.run_main).
 - `vf config set` refuses unknown names, bad values and thermal limits above the default (`--force`).
 - MCP (30 tools): `formats` required, `allow_encode` off, `run_pipeline` until keyframes, one GPU job at a time; quick
   tools answer `{ok, exit, output[, error]}`, failures `{ok: false, error, hint}`.

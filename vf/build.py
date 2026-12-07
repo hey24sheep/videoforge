@@ -105,11 +105,13 @@ def _record_manifest(spec, results, wav, preview=False):
 BUILDS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'cache', 'builds')
 
 
-def _register_build():
+def _register_build(path=None, formats=None, preview=False):
     """cache/builds/<pid>.json while a build runs: vf/gc.py refuses to collect while any OTHER build is live (its new
-    files are in no manifest yet)."""
+    files are in no manifest yet); vf status / the GUI name a terminal build from its episode and formats."""
     os.makedirs(BUILDS, exist_ok=True)
-    json.dump(dict(pid=os.getpid(), since=time.time()), open(os.path.join(BUILDS, f'{os.getpid()}.json'), 'w'))
+    json.dump(dict(pid=os.getpid(), since=time.time(), episode=os.path.abspath(path) if path else None,
+                   formats=formats, preview=preview, job=bool(os.environ.get('VF_JOB'))),
+              open(os.path.join(BUILDS, f'{os.getpid()}.json'), 'w'))
 
 
 def _unregister_build():
@@ -152,11 +154,22 @@ def _episode_arg(p):
     return q
 
 
+def one_job():
+    """One GPU job at a time on the 8 GB card (the GUI and MCP refuse the same way)."""
+    from .status import busy
+    from .ui import UsageError
+    b = busy()
+    if b:
+        raise UsageError(f"another job is running ({', '.join(b)}): one GPU job at a time. "
+                         'vf wait waits for it; vf stop <id> stops it')
+
+
 def _detach(argv):
     """`vf build|keyframes|voices|cut ... --detach`: the same command as a jobwatch job (survives the terminal, thermal
     guard on, cache-backed so `vf restart` can resume it). Arguments are checked here first, so a typo fails now."""
     rest = [x for x in argv if x != '--detach']
     a = main(rest + ['--check-only'])   # parse only: exits 2 on a bad argument
+    one_job()
     epdir = os.path.dirname(os.path.abspath(a.episode))
     name = '_'.join([rest[0], os.path.basename(os.path.dirname(epdir)), os.path.basename(epdir)])   # cmd_series_ep
     env = ['--env', 'VF_GC=0', '--env', 'PYTHONIOENCODING=utf-8'] + \
@@ -170,8 +183,15 @@ def _detach(argv):
 
 def build(path, formats, preview=False, force=False):
     formats = check_formats(formats)
+    from . import gpu as _gpu
+    if not _gpu.GPU:   # say it before 10+ minutes of silence (measured: demo 60 s preview = 701 s on CPU)
+        print('note: no CuPy/NVIDIA GPU, so the compositor runs on the CPU: ~12 s of work per second of video for a '
+              'preview, more for a final (vf doctor shows why)', flush=True)
     from .proc import job_guard
-    _register_build()
+    _register_build(path, formats, preview)
+    if not os.environ.get('VF_JOB'):
+        from .ui import info
+        info('runs in this terminal: closing it stops the build (--detach runs it as a background job)')
     job_guard()  # every child (ffmpeg, gen steps, the gen worker) dies with this build, even on a crash
     try:
         return _build(path, formats, preview, force)
@@ -206,9 +226,10 @@ def _build(path, formats, preview=False, force=False):
     lerrs = lint_report(spec)  # authoring mistakes that cause artifacts: stop before spending GPU time
     if lerrs and not force:
         sys.exit(f'{len(lerrs)} lint error(s): fix the episode (or rebuild with --force)')
-    _step(1, n_steps, 'voices')
+    _step(1, n_steps, 'voices' + ('' if any(d.get('wav') or voice_of(spec, d) for d in spec['dialogue'])
+                                  else ' (none in this episode: captions only)'))
     dialogue_files(spec)  # before the AI stage: lip-synced shots need the voice takes
-    _step(2, n_steps, 'ai clips')
+    _step(2, n_steps, 'ai clips' + ('' if any(s.get('gen') for s in spec['shots']) else ' (none in this episode)'))
     if any(s.get('gen') for s in spec['shots']):
         from .stages import generate
         g = [s for s in spec['shots'] if s.get('gen')]

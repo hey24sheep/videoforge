@@ -27,10 +27,11 @@
 
 ## ⚡ Quickstart
 
-Five minutes to a first video, no AI models needed (the demo episode uses bundled media):
+A first video in minutes, no AI models needed (the demo episode uses bundled media; the preview renders in ~10 s on an
+NVIDIA GPU, ~12 min on CPU only):
 ```bash
 git clone https://github.com/hey24sheep/videoforge.git && cd videoforge
-pip install -e .                                          # adds the `vf` command
+pip install -e ".[gpu]"                                   # adds the `vf` command; no NVIDIA GPU (or macOS): pip install -e .
 vf doctor                                                 # what is ready, each problem with its fix
 vf build series/demo/ep01 --formats short --preview       # -> series/demo/ep01/out/*_short_preview.mp4
 vf gui                                                    # the same, in the browser, step by step
@@ -134,7 +135,7 @@ CPU-encoded segments get their own cache key, so they never mix with NVENC ones.
 ```bash
 git clone https://github.com/hey24sheep/videoforge.git
 cd videoforge
-py -3.12 -m pip install -e .            # numpy, scipy, pillow, pyyaml, opencv, cupy-cuda12x; adds the `vf` command
+py -3.12 -m pip install -e ".[gpu]"    # numpy, scipy, pillow, pyyaml, opencv, cupy-cuda12x; adds the `vf` command
 ```
 `vf.cmd` in the repo root also runs `python -m vf` from any folder.
 
@@ -376,7 +377,7 @@ py -3.12 -m pip install -e ".[mcp]"      # adds the MCP SDK and the `vf-mcp` com
 ```json
 { "mcpServers": { "videoforge": { "command": "vf-mcp" } } }
 ```
-**Remote agent:** `python -m vf.mcp_server --http 8765` serves streamable HTTP on 127.0.0.1 (expose it through your
+**Remote agent:** `python -m vf.mcp_server --http 8766` serves streamable HTTP on 127.0.0.1 (expose it through your
 own tunnel and auth).
 
 | Group | Tools |
@@ -472,7 +473,7 @@ A cloud machine without the NVIDIA GPU and the model weights can still do a lot:
 | `vf build`, `vf check --no-sync`, `vf cut` from finished clips: CPU only, slow (see [CPU only?](#cpu-only)) | lip-sync checks (`vf check` without `--no-sync`) |
 | `vf gui` (local browser GUI; GPU steps fail with their reason) | |
 | title sequences with `vf.mograph` (`pip install numpy opencv-python-headless pillow pyyaml`, ffmpeg) | |
-| a cloud agent driving the GPU machine through the MCP server (`python -m vf.mcp_server --http 8765` on the GPU machine, behind your own tunnel and auth) | |
+| a cloud agent driving the GPU machine through the MCP server (`python -m vf.mcp_server --http 8766` on the GPU machine, behind your own tunnel and auth) | |
 
 Work in the cloud, push, pull on the GPU machine, run the build there.
 

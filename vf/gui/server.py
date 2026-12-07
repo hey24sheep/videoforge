@@ -98,7 +98,7 @@ def _jobs(hours=48):
         if p and fmt_eta:
             p['eta_text'] = fmt_eta(p.get('eta'))
         rec = recs.get(r['id'], {})
-        r['argv'] = rec.get('argv') or []
+        r['argv'] = rec.get('argv') or r.get('argv') or []
         r['started'] = rec.get('started')
         r['ended'] = rec.get('ended')
         r['rc'] = rec.get('rc')
@@ -195,7 +195,8 @@ def _step_jobs(d, jobs):
     for j in jobs:      # newest first
         name = j.get('name') or ''
         argv = j.get('argv') or []
-        if not (name.endswith(f'_{s}_{e}') or name.endswith(f'_{e}')):
+        mine = j.get('episode') and os.path.normpath(os.path.dirname(j['episode'])) == os.path.normpath(d)
+        if not (mine or name.endswith(f'_{s}_{e}') or name.endswith(f'_{e}')):
             continue
         cmd = name.split('_', 1)[0]
         if cmd == 'build':
@@ -224,6 +225,7 @@ def episode(rel):
             return 'todo'
         return 'stale' if mt < src - 1 else 'done'
 
+    na = _not_needed(y)
     steps = []
     for key, label, _, needs_fmt in STEPS:
         if key == 'gen' and not g:
@@ -269,6 +271,8 @@ def episode(rel):
             info['state'] = 'blocked'
         if key == 'gen' and info['mtime'] is not None and g and info['mtime'] >= os.path.getmtime(g) - 1:
             info['state'] = 'done'
+        if key in na and info['state'] == 'todo':
+            info['state'], info['na'] = 'na', na[key]
         j = sj.get(key)
         if j:
             info['job'] = dict(id=j['id'], status=j['status'], progress=j.get('progress'), step=j.get('step'),
@@ -283,6 +287,22 @@ def episode(rel):
                 gen=_rel(g) if g else None, steps=steps, busy=[j['id'] for j in _busy(jd)],
                 files=[dict(path=_rel(p), name=os.path.basename(p), mb=round(os.path.getsize(p) / 2 ** 20, 2))
                        for p in _files(d) if os.path.isfile(p)])
+
+
+def _not_needed(y):
+    """{step: why} for checkpoints this episode does not use: no voiced line -> voices, no `gen:` shot -> keyframes."""
+    try:
+        from .. import spec as S
+        from ..build import voice_of
+        sp = S.load(y)
+    except Exception:
+        return {}
+    na = {}
+    if not any(d.get('wav') or voice_of(sp, d) for d in sp['dialogue']):
+        na['voices'] = 'no voiced lines in this episode (captions only)'
+    if not any(s.get('gen') for s in sp['shots']):
+        na['keyframes'] = 'no AI shots (gen:) in this episode'
+    return na
 
 
 def _dialogue(y):

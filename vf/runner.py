@@ -51,6 +51,9 @@ def run(target, until='keyframes', preview=False, detach=False, log=print, forma
         log(f'--until {until} needs --formats (e.g. short or yt,short)')
         return 2
     if detach:
+        if STAGES.index(until) > STAGES.index('lint'):
+            from .build import one_job
+            one_job()
         epdir = os.path.dirname(os.path.abspath(target))
         name = '_'.join(['run', os.path.basename(os.path.dirname(epdir)), os.path.basename(epdir)])
         args = [_py(), os.path.join(ROOT, 'tools', 'jobwatch.py'), 'run', '--name', name, '--resumable', '--env', 'VF_GC=0',
@@ -152,7 +155,7 @@ def doctor(log=print, as_json=False):
             item(need, True, f'import {mod}')
         except Exception as e:
             item(need, False, f'import {mod}', str(e)[:70],
-                 pip if mod != 'cupy' else 'pip install cupy-cuda12x (without it the compositor uses NumPy: ~19x slower)')
+                 pip if mod != 'cupy' else 'pip install -e ".[gpu]" (cupy-cuda12x; without it the compositor uses NumPy: ~19x slower)')
     for exe in ('ffmpeg', 'ffprobe'):
         item('core', shutil.which(exe), exe, shutil.which(exe) or 'not on PATH', 'install ffmpeg 7+ and put it on PATH')
     free = shutil.disk_usage(ROOT).free / 2 ** 30
@@ -182,8 +185,9 @@ def doctor(log=print, as_json=False):
     except Exception:
         GEN_PY = os.path.join(_AI, 'tools', 'envs', 'gen', 'Scripts', 'python.exe')
     from .checks import TALK_PY
-    venv = lambda k: (f'py -3.12 -m venv {os.path.join(_AI, "tools", "envs", k)} + pip install -r '
-                      f'setup/requirements-{k}.txt (README step 3; or setup/install.ps1)')
+    venv = lambda k: ((f'py -3.12 -m venv {os.path.join(_AI, "tools", "envs", k)} + pip install -r '
+                       f'setup/requirements-{k}.txt (README step 3; or setup/install.ps1)') if os.name == 'nt' else
+                      '')   # the OS row above already says why
     item('ai', os.name == 'nt', 'Windows 10/11', f'{sys.platform}', 'the AI venvs, NVENC paths and tools are Windows '
          'builds: on Linux/macOS vf lints, renders (CPU) and runs the GUI, but not the AI stages')
     for k, p_, opt in (('gen', GEN_PY, False),
@@ -207,12 +211,13 @@ def doctor(log=print, as_json=False):
         ok_t = bool(t) or not L['on']
         item('jobs', ok_t, 'temperature sensors', ', '.join(f'{k} {v[0]:.0f} C' for k, v in t.items()) or
              'none readable: guarded jobs will PAUSE (fail closed)',
-             'run LibreHardwareMonitor with its web server on (port 8085), or vf config set VF_THERMAL 0 --force')
+             ('run LibreHardwareMonitor with its web server on (port 8085), or vf config set VF_THERMAL 0 --force'
+              if os.name == 'nt' else 'no sensor reader on this OS yet: for CPU-only work, '
+              'vf config set VF_THERMAL 0 --force'))
     except Exception as e:
         item('jobs', False, 'temperature sensors', str(e)[:70], 'see vf thermal')
-    jw = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'jobwatch.py'), 'check'], capture_output=True,
-                        text=True, encoding='utf-8', errors='replace')
-    running = [l for l in jw.stdout.splitlines() if l.startswith('[running]')]
+    from .status import busy
+    running = busy()
     core_ok = all(r['status'] != 'FAIL' for r in rows if r['tier'] == 'core')
     gpu_ok = all(r['status'] == 'ok' for r in rows if r['tier'] == 'gpu')
     ai_ok = all(r['status'] in ('ok', 'opt') for r in rows if r['tier'] == 'ai')
@@ -284,22 +289,37 @@ if __name__ == '__main__':
 '''
 
 
+SERIES_TEMPLATE = """# Series-wide settings: every episode in this folder inherits these (README: Series and episode files).
+name: {name}
+style: realistic          # vf styles lists the profiles
+captions:
+  yt: subtitle
+  short: shorts
+voices: {{}}
+# Give each speaker a voice, or their lines stay captions without audio (vf lint warns). Needs the tts venv (vf doctor):
+# voices:
+#   narrator: default     # the built-in voice; or {{ref: refs/narrator.wav, exaggeration: 0.6}}
+"""
+
+
 def new(series, ep, no, title, log=print, force=False):
+    from .ui import UsageError
     for what, v in (('series', series), ('episode', ep)):
         if not re.fullmatch(r'[A-Za-z0-9][\w-]*', v or ''):
-            log(f'{what} name {v!r}: use letters, digits, - and _ only (one folder name, no / or spaces)')
-            return 2
+            raise UsageError(f'{what} name {v!r}: use letters, digits, - and _ only (one folder name, no / or spaces)')
     d = os.path.join(ROOT, 'series', series, ep)
     p = os.path.join(d, f'{ep}_gen.py')
     if os.path.exists(p):
-        log(f'exists: {p}')
-        return 1
+        raise UsageError(f'{os.path.relpath(p, ROOT)} exists: pick another episode name, or edit that file')
     y = os.path.join(d, 'episode.yaml')
     if os.path.exists(y) and not force and not open(y, encoding='utf-8').readline().startswith('# GENERATED'):
-        log(f'{os.path.relpath(y, ROOT)} is hand-written: the generator would overwrite it on its first run.\n'
-            f'Pick a new episode folder, or pass --force to scaffold anyway.')
-        return 1
+        raise UsageError(f'{os.path.relpath(y, ROOT)} is hand-written: the generator would overwrite it on its first '
+                         'run. Pick a new episode folder, or pass --force to scaffold anyway.')
+    sy = os.path.join(ROOT, 'series', series, 'series.yaml')
     os.makedirs(d, exist_ok=True)
+    if not os.path.exists(sy):
+        open(sy, 'w', encoding='utf-8').write(SERIES_TEMPLATE.format(name=series.replace('_', ' ').replace('-', ' ').title()))
+        log(f'wrote {sy} (series-wide style, captions, voices)')
     open(p, 'w', encoding='utf-8').write(TEMPLATE.format(series=series, ep=ep, title=title, no=no))
     log(f'wrote {p}\nnext: write the beats, then  vf run {os.path.relpath(p, ROOT)} --formats short')
     return 0

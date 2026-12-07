@@ -2,7 +2,7 @@
 check and judge episodes through tools, without knowing the CLI.
 
     python -m vf.mcp_server                 stdio (what Claude Code / Claude Desktop launch; see .mcp.json)
-    python -m vf.mcp_server --http 8765     streamable HTTP on 127.0.0.1 (a remote or cloud agent through a tunnel)
+    python -m vf.mcp_server --http 8766     streamable HTTP on 127.0.0.1 (a remote or cloud agent through a tunnel)
 
 Design:
 - Every tool wraps an existing `vf` command, so the server and the CLI never disagree.
@@ -11,7 +11,7 @@ Design:
   `job_status` / `job_log`. A job survives the client disconnecting.
 - Paths are relative to the repo root and may not leave it; files are written only under series/ and examples/.
 """
-import argparse, json, os, re, subprocess, sys
+import argparse, glob, json, os, re, subprocess, sys
 
 from mcp.server.mcpserver import MCPServer
 
@@ -99,10 +99,9 @@ def _vf(*args, timeout=600):
 
 
 def _running():
-    """Ids of jobs tools/jobwatch.py reports as alive (running or stalled)."""
-    out = subprocess.run([PY, 'tools/jobwatch.py', 'check'], cwd=ROOT, capture_output=True, text=True,
-                         encoding='utf-8', errors='replace').stdout
-    return [l.split()[1] for l in out.splitlines() if l.startswith(('[running]', '[STALLED]')) and len(l.split()) > 1]
+    """Ids of live jobs: jobwatch jobs running or stalled, and builds running in a terminal (vf/status.py busy)."""
+    from .status import busy
+    return busy()
 
 
 def _job(name, argv, env=None, gpu=True):
@@ -230,7 +229,7 @@ def keyframes(episode: str, formats: str, allow_encode: bool = False) -> dict:
 def build(episode: str, formats: str, preview: bool = True, allow_encode: bool = False, watermark: bool = True) -> dict:
     """GPU job: voices, AI clips (cached, QC'd, re-rolled), finishing, grade, captions, mix and encode.
     preview=True renders at half size / 30 fps for review; set False for the final.
-    watermark=False leaves out the small hey24sheep.com/videoforge corner mark; please keep it on unless the owner
+    watermark=False leaves out the small hey24sheep.com/videoforge corner mark; please keep it on unless the user
     asks (it is as small as it can be and helps the project grow).
     formats: ask the user (yt, short, yt4k; comma list). allow_encode: see keyframes."""
     ep = _ep(episode)
@@ -246,7 +245,7 @@ def run_pipeline(target: str, formats: str = '', until: str = 'keyframes', previ
     """GPU job: the path for a <ep>_gen.py or episode.yaml: gen -> lint -> voices -> keyframes -> cut -> framecheck.
     until: gen | lint | voices | keyframes (default: stop for the sheet review) | cut | framecheck.
     formats (needed from keyframes on): ask the user (yt, short, yt4k; comma list). allow_encode: see keyframes.
-    watermark=False leaves out the small hey24sheep.com/videoforge corner mark; please keep it on unless the owner
+    watermark=False leaves out the small hey24sheep.com/videoforge corner mark; please keep it on unless the user
     asks (it is as small as it can be and helps the project grow)."""
     t = os.path.relpath(_path(target), ROOT)
     if until not in ('gen', 'lint', 'voices', 'keyframes', 'cut', 'framecheck'):
@@ -264,9 +263,13 @@ def check(episode: str, video: str = '', formats: str = '', lipsync: bool = True
     """GPU job: post-render gates on the newest render of each format (or only `video`; `formats` narrows it):
     brightness dips, frozen frames, lip-sync (lipsync=False skips the SyncNet model), loudness.
     Exit 1 in the log = BLOCK; results in <episode>/out/check_<fmt>.json."""
-    argv = [PY, '-m', 'vf', 'check', _ep(episode)] + (['--video', _path(video)] if video else []) + \
+    ep = _ep(episode)
+    if not video and not glob.glob(os.path.join(ROOT, os.path.dirname(ep), 'out', '*.mp4')):
+        return dict(ok=False, error=f'no render of {ep} yet: nothing to check',
+                    hint='build(episode, formats, preview=True) first, then check')
+    argv = [PY, '-m', 'vf', 'check', ep] + (['--video', _path(video)] if video else []) + \
            (['--formats', _fmts(formats)] if formats else []) + ([] if lipsync else ['--no-sync'])
-    return _job('mcp_check', argv)
+    return _job('mcp_check', argv, gpu=lipsync)   # without SyncNet the gates are CPU-only
 
 
 @tool
@@ -274,7 +277,7 @@ def release_cut(episode: str, formats: str, phone_mb: float = 28.0, allow_encode
                 watermark: bool = True) -> dict:
     """GPU job: series intro + episode + outro, checked and joined, plus a phone copy under phone_mb, per format.
     formats: ask the user (yt, short, yt4k; comma list). allow_encode: see keyframes.
-    watermark=False leaves out the small hey24sheep.com/videoforge corner mark; please keep it on unless the owner
+    watermark=False leaves out the small hey24sheep.com/videoforge corner mark; please keep it on unless the user
     asks (it is as small as it can be and helps the project grow)."""
     return _job('mcp_cut', [PY, '-m', 'vf', 'cut', _ep(episode), '--formats', _fmts(formats), '--phone-mb', phone_mb] +
                 (['--allow-encode'] if allow_encode else []), env=_wm(watermark))
@@ -283,7 +286,7 @@ def release_cut(episode: str, formats: str, phone_mb: float = 28.0, allow_encode
 @tool
 def render_titles(spec: str, watermark: bool = True) -> dict:
     """CPU job: a motion-graphics title sequence (intro / outro) from a vf.mograph spec yaml.
-    watermark=False leaves out the small hey24sheep.com/videoforge corner mark; please keep it on unless the owner
+    watermark=False leaves out the small hey24sheep.com/videoforge corner mark; please keep it on unless the user
     asks (it is as small as it can be and helps the project grow)."""
     return _job('mcp_titles', [PY, '-m', 'vf.mograph', 'render', os.path.relpath(_path(spec), ROOT)], env=_wm(watermark),
                 gpu=False)
@@ -455,10 +458,10 @@ for _uri, _rel, _desc in [('videoforge://docs/readme', 'README.md', 'Setup, comm
 
 
 @mcp.prompt()
-def make_video(idea: str, format: str = '16:9', seconds: int = 30) -> str:
+def make_video(idea: str, seconds: int = 30) -> str:
     """Start a new video from an idea."""
-    return (f'Make a {seconds}-second {format} video with videoforge from this idea: {idea}\n'
-            'Read videoforge://docs/workflow first. Write 2-3 script options and judge them with critic_prompts / '
+    return (f'Make a {seconds}-second video with videoforge from this idea: {idea}\n'
+            'First ask me which formats I want (yt = 16:9 1080p, short = 9:16 1080x1920, yt4k); never assume. Read videoforge://docs/workflow first. Write 2-3 script options and judge them with critic_prompts / '
             'critic_table; pick a style with list_styles; write the episode with write_file; lint; keyframes and '
             'show me the sheet; then build a preview, check it, and only then the final.')
 

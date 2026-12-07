@@ -316,7 +316,8 @@ def cmd_restart(a):
         c = classify(j, 10 ** 9)
         return j.get('resumable') and (c['status'] == 'KILLED' or (c['status'] == 'FAILED' and c['cause'] and c['cause']['transient']))
     if not any(_due(j) for j in jobs if not a.id or j['id'] == a.id):
-        sys.exit('nothing to restart: no killed or transient-failed resumable job' + (f' {a.id}' if a.id else ''))
+        print('nothing to restart: no killed or transient-failed resumable job' + (f' {a.id}' if a.id else ''))
+        return   # a no-op, not a failure (exit 0)
     gpu = _gpu_used_mib()
     if gpu is None or gpu > 600:
         sys.exit(f'GPU not clear ({gpu if gpu is not None else "no nvidia-smi"} MiB used): not restarting')

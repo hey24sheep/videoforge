@@ -29,6 +29,11 @@ def cli():
     if cwd and os.path.abspath(cwd) != os.getcwd():
         sys.argv[1:] = [os.path.join(cwd, x) if x and not x.startswith('-') and not os.path.isabs(x)
                         and os.path.exists(os.path.join(cwd, x)) else x for x in sys.argv[1:]]
+    for f in (sys.stdout, sys.stderr):   # piped output (| tail, a GUI, MCP) shows each line as it happens
+        try:
+            f.reconfigure(line_buffering=True)
+        except (AttributeError, ValueError):
+            pass
     run_main(_main)
 
 

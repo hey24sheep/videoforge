@@ -10,4 +10,6 @@ def main(argv=None):
     ap.add_argument('--port', type=int, default=8765, help='port on 127.0.0.1 (default 8765)')
     ap.add_argument('--no-open', action='store_true', help="don't open a browser tab")
     a = ap.parse_args(argv)
+    if not 1024 <= a.port <= 65535:
+        ap.error(f'--port {a.port}: use a free port from 1024 to 65535')
     return serve(a.port, not a.no_open)

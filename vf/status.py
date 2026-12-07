@@ -56,11 +56,27 @@ def _shell_builds():
             b = json.load(open(os.path.join(d, f)))
         except (OSError, ValueError):
             continue
+        if b.get('job'):   # a jobwatch job: listed under its own id
+            continue
         if b.get('pid') != os.getpid() and _pid_alive(b.get('pid')):
-            out.append(dict(id=f'pid {b["pid"]}', name='build (terminal)', status='running', stage=None,
+            ep = b.get('episode')
+            name = ('build_' + '_'.join(os.path.normpath(ep).split(os.sep)[-3:-1])) if ep else 'build'
+            fm = b.get('formats')
+            what = (f" {','.join(fm) if isinstance(fm, list) else fm}" if fm else '') + (' preview' if b.get('preview') else '')
+            out.append(dict(id=f'pid {b["pid"]}', name=f'{name}{what} (terminal)', status='running', stage=None,
+                            argv=['--preview'] if b.get('preview') else [], episode=ep,
                             elapsed=time.time() - b.get('since', time.time()), log_age_min=None,
-                            last='started in a terminal: it stops if that terminal closes', cause=None, log=None))
+                            last='in a terminal: Ctrl+C there or vf stop ' + str(b['pid']) + '; --detach next time '
+                                 'survives closing the terminal', cause=None, log=None, pid=b['pid']))
     return out
+
+
+def busy(hours=48):
+    """Ids of every live job (terminal builds and jobwatch jobs running or stalled): the one answer to "is the GPU in
+    use" for --detach, doctor, the GUI and MCP."""
+    jw = _jobwatch()
+    return [b['id'] for b in _shell_builds()] + \
+        [j['id'] for j in jw._recent(hours) if jw.classify(j, 12)['status'] in ('running', 'STALLED')]
 
 
 def collect(hours=48, show_all=False):
@@ -111,7 +127,7 @@ def render(d):
             if p:
                 from .progress import fmt_eta
                 s += f" / {p['i']}/{p['n']} {p['stage']}" + (f" eta {fmt_eta(p['eta'])}" if p['eta'] is not None else '')
-            print(f"[{r['status']}] {r['id']}  stage {s}  {_ago(r['elapsed'])}  {r['cause'] or r['last'][:100]}")
+            print(f"[{r['status']}] {r['id']}" + (f"  {r['name']}" if r['id'].startswith('pid ') else '') + f"  stage {s}  {_ago(r['elapsed'])}  {r['cause'] or r['last'][:100]}")
         if not d['jobs']:
             print('no jobs in this window')
         return
@@ -197,8 +213,18 @@ def main(argv):
     return 0
 
 
+def _shell(key):
+    """A terminal build (vf status shows `pid N`) named by its pid, or None."""
+    k = key.replace('pid', '').strip()
+    return next((b for b in _shell_builds() if k.isdigit() and str(b['pid']) == k), None)
+
+
 def _find(jw, key, hours=48, need_alive=False):
     """The job whose id contains `key` (newest when key is empty); SystemExit with the choices otherwise."""
+    if key and _shell(key):
+        from .ui import UsageError
+        raise UsageError(f'{key} is a build running in a terminal (no job log): watch that terminal; '
+                         f'vf stop {_shell(key)["pid"]} stops it')
     jobs = list(reversed(jw._recent(hours)))
     if key and not any(key in j['id'] for j in jobs):   # a named job older than the window: look through all of jobs/
         jobs, hours = list(reversed(jw._recent(24 * 365 * 10))), 24 * 365 * 10
@@ -288,6 +314,16 @@ def stop_main(argv):
     ap = argparse.ArgumentParser(prog='vf stop', description='stop a running job; cached work is kept')
     ap.add_argument('job', help='job id or a unique part of it (vf status lists them)')
     a = ap.parse_args(argv)
+    sh = _shell(a.job)
+    if sh:   # a build started in a terminal: stop its process tree like Ctrl+C would
+        from . import ui
+        if os.name == 'nt':
+            subprocess.run(['taskkill', '/PID', str(sh['pid']), '/T'], capture_output=True)
+        else:
+            import signal
+            os.kill(int(sh['pid']), signal.SIGINT)
+        ui.ok(f"asked the terminal build (pid {sh['pid']}) to stop; cached work is kept")
+        return 0
     j = _find(_jobwatch(), a.job, need_alive=True)
     return subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'jobwatch.py'), 'stop', '--id', j['id']]).returncode
 
