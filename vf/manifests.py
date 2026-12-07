@@ -13,7 +13,7 @@ import atexit, hashlib, json, os, threading, time, uuid
 from . import fhash
 
 FLUSH_S = 20.0
-VERSION = 4   # v4 (2026-12-07): entries relative to the cache root ('@cache/...') or the episode ('@ep/...')
+VERSION = 4   # v4: entries relative to the cache root ('@cache/...') or the episode ('@ep/...')
 _L = threading.RLock()
 _RUN = dict(root=None, id=None, paths=set(), started=0.0, last=0.0, dirty=False)
 
@@ -69,23 +69,11 @@ def to_entry(p, root):
     return a
 
 
-def _map(x, m):
-    """An absolute path of an older manifest -> where that file is now: under the manifest's own cache_root -> the
-    current cache root; under the recorded pre-move cache root / repo (vf/fhash.recorded_roots) -> the current ones."""
-    cr = m.get('cache_root')
-    if cr:
-        y = fhash._swap_prefix(x, ((cr, fhash.CACHE_ROOT),))
-        if y != x:
-            return y
-    return fhash.to_current(x)
-
-
 def entries(m):
-    """-> (absolute paths, unknown entries) of a manifest. v4: '@cache/' resolves against the CURRENT cache root,
-    '@ep/' against the manifest's episode; an absolute v4 entry was outside both when written (not a cache file).
-    Older manifests hold absolute paths only: they are mapped through the recorded old repo/cache folders (a moved
-    repo or cache). One still outside the current cache root, its episode folder and the old cache roots
-    (fhash.legacy_roots, never collected) is UNKNOWN: gc can't tell which current file it protects."""
+    """-> (absolute paths, unknown entries) of a manifest. '@cache/' resolves against the CURRENT cache root, '@ep/'
+    against the manifest's episode; an absolute v4 entry was outside both when written (not a cache file). A manifest
+    older than v4 holds absolute paths only: one outside the current cache root and its episode folder is UNKNOWN (gc
+    can't tell which current file it protects)."""
     ep = m.get('episode') or ''
     out, unknown = [], []
     v4 = (m.get('_v') or 0) >= 4
@@ -96,13 +84,10 @@ def entries(m):
             out.append(os.path.join(fhash.CACHE_ROOT, *x[7:].split('/')))
         elif x.startswith('@ep/'):
             out.append(os.path.join(ep, *x[4:].split('/')))
-        elif v4:
-            out.append(x)
         else:
-            y = _map(x, m)
-            out.append(y)
-            a = os.path.normpath(os.path.abspath(y))
-            if all(_under(a, b) is None for b in [fhash.CACHE_ROOT, ep] + fhash.legacy_roots()):
+            out.append(x)
+            a = os.path.normpath(os.path.abspath(x))
+            if not v4 and all(_under(a, b) is None for b in (fhash.CACHE_ROOT, ep)):
                 unknown.append(x)
     return out, unknown
 
@@ -159,8 +144,6 @@ def load_all():
                 continue
             try:
                 m = json.load(open(f.path, encoding='utf-8'))
-                if isinstance(m.get('episode'), str):   # an episode of a moved repo: where it is now
-                    m['episode'] = fhash.to_current(m['episode'])
                 m['_file'] = f.path
                 m.setdefault('written', os.path.getmtime(f.path))
                 out.append(m)

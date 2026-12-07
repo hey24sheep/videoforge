@@ -127,7 +127,6 @@ def _k6_fakes(monkeypatch, tmp, engine_ok=True, k6_exc=None):
     monkeypatch.setattr(gpulock, 'gpu_lock', lambda *a, **k: contextlib.nullcontext())
     monkeypatch.setattr(k6, 'ROOT', str(tmp))
     monkeypatch.setattr(k6, '_fhash', lambda p: f'H({p})')
-    monkeypatch.setattr(k6, '_fhash_legacy', lambda p: f'H({p})')
     monkeypatch.setattr(bridge, 'stop_gen', lambda: order.append('stop'))
 
     def eng(E, jobs, log, errors):
@@ -559,7 +558,6 @@ def test_k6_failed_line_reason_reaches_reroll_decision(monkeypatch, tmp_path):
     from vf import gpulock
     monkeypatch.setattr(gpulock, 'gpu_lock', lambda *a, **k: contextlib.nullcontext())
     monkeypatch.setattr(k6, '_fhash', lambda p: f'H({p})')
-    monkeypatch.setattr(k6, '_fhash_legacy', lambda p: f'H({p})')
     monkeypatch.setattr(bridge, 'stop_gen', lambda: None)
 
     def run(cmd, name, log, on_line, env=None):
@@ -591,14 +589,14 @@ def test_k6_env_settings_key_only_when_changed(monkeypatch):
     for v in ('K6_DECODE', 'K6_PRELIFT', 'K6_ATTN', 'K6_STEPS'):
         monkeypatch.delenv(v, raising=False)
     monkeypatch.setattr(k6, '_fhash', lambda p: 'H')
-    base = k6._clip_key_new(dict(JOB), 'bf16')
+    base = k6._clip_key(dict(JOB), 'bf16')
     monkeypatch.setenv('K6_DECODE', 'vae')
-    assert k6._clip_key_new(dict(JOB), 'bf16') == base
+    assert k6._clip_key(dict(JOB), 'bf16') == base
     monkeypatch.setenv('K6_DECODE', 'tae')
-    assert k6._clip_key_new(dict(JOB), 'bf16') != base
+    assert k6._clip_key(dict(JOB), 'bf16') != base
     monkeypatch.delenv('K6_DECODE')
     monkeypatch.setenv('K6_STEPS', '8')
-    assert k6._clip_key_new(dict(JOB), 'bf16') == k6._clip_key_new(dict(JOB, steps=8), 'bf16') != base
+    assert k6._clip_key(dict(JOB), 'bf16') == k6._clip_key(dict(JOB, steps=8), 'bf16') != base
 
 
 def test_bool_engine_env(monkeypatch):

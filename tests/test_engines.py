@@ -9,18 +9,18 @@ sys.path.insert(0, ROOT)
 
 from vf import engines, k6, lint, stages  # noqa: E402
 
-# Computed from the code BEFORE the registry refactor (same fake _fhash, same jobs). Since the content-hash keys
-# (2026-12-07) these are the LEGACY keys: _clip_key_legacy must still produce them so approved clips stay reachable.
+# Clip keys of these jobs (fake _fhash, K6 precision bf16): a change here regenerates every cached clip, so it must be
+# deliberate (bump CLIP_KEY or an engine version instead of changing the formula silently).
 BASE = dict(image='/x/kf1.png', prompt='rain on glass, steady camera', seed=3, frames=121, width=384, height=672)
 KEY_TABLE = [
-    (dict(BASE), 'a2c1f54b4cc2bc0026cd214f'),
-    (dict(BASE, steps=8), 'f1eb9bec995bc45e50d679ac'),
-    (dict(BASE, engine='wan', width=480, height=832), '52f7250275de54da1e5acbfd'),
-    (dict(BASE, engine='ltx', width=384, height=704, frames=97), 'f4b2b212bb2427a42fae8e63'),
-    (dict(BASE, engine='wan22', width=480, height=832, frames=81), '679d65b1976ad6530756c9ce'),
-    (dict(BASE, engine='wan22', width=480, height=832, frames=81, last_image='/x/kf2.png'), 'f841cf29faf8d4f3663b8328'),
+    (dict(BASE), 'ab3d901ce5ffe180e99a0103'),
+    (dict(BASE, steps=8), 'fbb438f7a3c2e047ea62321e'),
+    (dict(BASE, engine='wan', width=480, height=832), '5670d8953d57762dbe8c79b4'),
+    (dict(BASE, engine='ltx', width=384, height=704, frames=97), '516771a2bd1a35b34d3f5c12'),
+    (dict(BASE, engine='wan22', width=480, height=832, frames=81), 'fdc0be2a9b90af3b5655ebab'),
+    (dict(BASE, engine='wan22', width=480, height=832, frames=81, last_image='/x/kf2.png'), '32351b0244dc18a0c3bf9a6d'),
 ]
-# The runner payloads (jobs.json minus `out`) the same jobs produced before the refactor.
+# The runner payloads (jobs.json minus `out`) of the same jobs.
 WGP = {'activated_loras': ['wan22_i2v_lightning_seko_v1_high.safetensors',
                            'wan22_i2v_lightning_seko_v1_low.safetensors'],
        'flow_shift': 5, 'guidance2_scale': 1, 'guidance_phases': 2, 'guidance_scale': 1, 'loras_multipliers': '1;0 0;1',
@@ -32,8 +32,8 @@ PAYLOADS = [
     ('vf.gen.ltx_batch', [dict(_P, fps=16, frames=54, height=832, width=480, model='i2v_2_2', round=4, wgp=WGP),
                           dict(_P, fps=16, frames=54, height=832, width=480, model='i2v_2_2', round=4, wgp=WGP,
                                last_image='/x/kf2.png')]),
-    ('vf.gen.k6_batch', [dict(_P, frames=121, height=672, width=384, id='a2c1f54b4cc2bc0026cd214f', profile='k6'),
-                         dict(_P, frames=121, height=672, width=384, id='f1eb9bec995bc45e50d679ac', profile='k6',
+    ('vf.gen.k6_batch', [dict(_P, frames=121, height=672, width=384, id='ab3d901ce5ffe180e99a0103', profile='k6'),
+                         dict(_P, frames=121, height=672, width=384, id='fbb438f7a3c2e047ea62321e', profile='k6',
                               steps=8)]),
 ]
 
@@ -47,7 +47,6 @@ def eng_fakes(monkeypatch, tmp_path):
     monkeypatch.setattr(k6, 'K6_PREC', 'bf16')
     monkeypatch.setattr(k6, 'ROOT', str(tmp_path))
     monkeypatch.setattr(k6, '_fhash', lambda p: f'H({os.path.basename(p)})')
-    monkeypatch.setattr(k6, '_fhash_legacy', lambda p: f'H({os.path.basename(p)})')
     monkeypatch.setattr(gpulock, 'gpu_lock', lambda *a, **k: contextlib.nullcontext())
     monkeypatch.setattr(bridge, 'stop_gen', lambda: None)
     monkeypatch.setattr(bridge, 'park_gen', lambda: None)
@@ -56,34 +55,16 @@ def eng_fakes(monkeypatch, tmp_path):
 
 def test_clip_keys_unchanged(eng_fakes):
     for job, key in KEY_TABLE:
-        assert k6._clip_key_legacy(dict(job, profile='k6'), 'bf16') == key, job
+        assert k6._clip_key(dict(job, profile='k6'), 'bf16') == key, job
 
 
-def test_legacy_clip_adopted_under_new_key(eng_fakes):
-    """A clip cached under an old key is reused (hard-linked under the new key), never regenerated."""
+def test_clip_out_uses_the_k6_precision(eng_fakes, monkeypatch):
     d = os.path.join(str(eng_fakes), 'k6')
-    os.makedirs(d)
-    for job, key in KEY_TABLE:
-        j = dict(job, profile='k6')
-        with open(os.path.join(d, key + '.mp4'), 'w') as f:
-            f.write(key)
-        k = k6._clip_key(j, d)
-        assert k != key
-        assert open(os.path.join(d, k + '.mp4')).read() == key, job
-
-
-def test_k6_fp8_key_still_preferred_when_cached(eng_fakes):
-    """An approved clip cached under the old fp8 key keeps being used (K6_PREC bf16 falls back only when absent)."""
-    d = os.path.join(str(eng_fakes), 'cache', 'k6')
-    os.makedirs(d)
-    fp8 = k6._key(k6.K6_VERSION, 'H(kf1.png)', BASE['prompt'], 3, 121, 384, 672, 6)
-    assert fp8 != 'a2c1f54b4cc2bc0026cd214f'
-    with open(os.path.join(d, fp8 + '.mp4'), 'w') as f:
-        f.write('fp8 take')
-    with open(os.path.join(d, 'a2c1f54b4cc2bc0026cd214f.mp4'), 'w') as f:
-        f.write('bf16 take')
-    k = k6._clip_key(dict(BASE, profile='k6'), d)
-    assert open(os.path.join(d, k + '.mp4')).read() == 'fp8 take'
+    j = dict(BASE, profile='k6')
+    assert k6._clip_out(j, d) == os.path.join(d, KEY_TABLE[0][1] + '.mp4')
+    monkeypatch.setattr(k6, 'K6_PREC', 'int8')
+    assert k6._clip_out(j, d) == os.path.join(d, k6._clip_key(j, 'int8') + '.mp4') != \
+        os.path.join(d, KEY_TABLE[0][1] + '.mp4')
 
 
 def test_runner_payloads_unchanged(eng_fakes, monkeypatch):
@@ -105,10 +86,7 @@ def test_runner_payloads_unchanged(eng_fakes, monkeypatch):
     res = k6.clips([dict(j, profile='k6') for j, _ in KEY_TABLE], log=lambda *a: None)
     for _, js in cap:
         for j in js:
-            j.pop('out')
-            if 'id' in j:  # the k6 job id is the clip key: now the new key of the same job
-                j['id'] = [old for job, old in KEY_TABLE
-                           if k6._clip_key_new(dict(job, profile='k6'), 'bf16') == j['id']][0]
+            j.pop('out')   # the k6 job id is the clip key
     assert cap == PAYLOADS
     assert [f for _, f in res] == [24, 24, 24, 24, 16, 16]
     assert all(p is None for p, _ in res)  # nothing was written: failures, not crashes
@@ -234,25 +212,24 @@ def test_every_engine_in_use_is_registered():
 
 
 def test_new_engine_gets_its_own_key(eng_fakes, monkeypatch):
-    """An engine added only to vf/engines.py (no k6.py change) never shares K6's cache keys, and has no legacy keys."""
+    """An engine added only to vf/engines.py (no k6.py change) never shares K6's cache keys."""
     new = engines.Engine('foo', 'Foo', 'foo|v1', 'batch', 'gen', 'vf.gen.foo', 24, size=(384, 672))
     monkeypatch.setitem(engines.ENGINES, 'foo', new)
     j = dict(BASE, profile='k6')
     jf = dict(j, engine='foo')
-    assert k6._clip_key_new(jf) != k6._clip_key_new(j, 'bf16')
-    assert k6._clip_key_legacy(jf) is None
+    assert k6._clip_key(jf) != k6._clip_key(j, 'bf16')
     d = os.path.join(str(eng_fakes), 'k6')
-    k1 = k6._clip_key(jf, d)
-    assert k1 == k6._clip_key_new(jf)
+    k1 = k6._clip_key(jf)
+    assert k6._clip_out(jf, d) == os.path.join(d, k1 + '.mp4')
     bumped = engines.Engine('foo', 'Foo', 'foo|v2', 'batch', 'gen', 'vf.gen.foo', 24, size=(384, 672))
     monkeypatch.setitem(engines.ENGINES, 'foo', bumped)
-    assert k6._clip_key_new(jf) != k1   # a version bump is a new key
+    assert k6._clip_key(jf) != k1   # a version bump is a new key
 
 
 def test_engine_env_settings_in_key(eng_fakes, monkeypatch):
     jl = dict(BASE, profile='k6', engine='ltx')
-    a = k6._clip_key_new(jl)
+    a = k6._clip_key(jl)
     monkeypatch.setenv('VF_LTX_STEPS', '12')
-    assert k6._clip_key_new(jl) != a
+    assert k6._clip_key(jl) != a
     monkeypatch.setenv('VF_LTX_STEPS', '8')
-    assert k6._clip_key_new(jl) == a
+    assert k6._clip_key(jl) == a

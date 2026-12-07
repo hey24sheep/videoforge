@@ -1,7 +1,7 @@
-"""Talking shots: real audio-driven acting (InfiniteTalk) with the owner's sync rule built in (2026-11-07).
+"""Talking shots: real audio-driven acting (InfiniteTalk) with a sync rule built in: no open mouth without voice.
 
 A shot opts in with `gen: {talk: {line: <dialogue text prefix> | [prefixes], prompt?, seed?, audio_cfg?, steps?}}`.
-It replaces the old K6 clip + LatentSync paste for that shot (the owner: "still pictures with lips on top").
+It replaces the K6 clip + LatentSync paste for that shot (which reads as a still picture with lips on top).
 
 Per talking shot (runs after keyframes, BEFORE the K6 clips, because it moves shot boundaries):
   1. the line's take gets its interior pauses removed (InfiniteTalk never closes the mouth in a short pause) and is
@@ -52,12 +52,6 @@ def _fh(p):
     return content_hash(p)
 
 
-def _fh_legacy(p):
-    """FROZEN (keys made before 2026-12-07): absolute path | size | whole-second mtime."""
-    from .fhash import legacy_fh
-    return legacy_fh(p)
-
-
 def _key(*parts):
     return hashlib.sha1(json.dumps(parts, sort_keys=True, default=str).encode()).hexdigest()[:24]
 
@@ -69,42 +63,18 @@ def _num(x):
     return x
 
 
-def _cached(new, legacy_fn, what):
-    """new: the path under the content key. If it is missing, legacy_fn() -> the path the old key (before 2026-12-07)
-    used; an entry there is adopted under the new path (hard link + alias + sidecars), nothing is regenerated."""
-    if not os.path.exists(new):
-        from .fhash import adopt_or_old, legacy_candidates, legacy_try
-
-        def look():   # run twice when an old path had a drive letter (D: vs d:)
-            try:
-                old = legacy_fn()
-            except OSError:
-                return None
-            if old and old != new:
-                for o in legacy_candidates(old):   # this cache root, then <repo>/cache (talk lived there before)
-                    if os.path.exists(o):
-                        return adopt_or_old(o, new, what=what)   # the old path itself if it can't be adopted
-            return None
-        return legacy_try(look) or new
-    return new
+def _tight_path(wav):
+    return os.path.join(_C(), 'tight_' + _key('tight|v1', _fh(wav)) + '.wav')
 
 
-def _tight_path(wav, legacy=False):
-    return os.path.join(_C(), 'tight_' + _key('tight|v1', (_fh_legacy if legacy else _fh)(wav)) + '.wav')
-
-
-def _track_path(w0, w1, lines, legacy=False):
-    if legacy:
-        return os.path.join(_C(), 'gen_' + _key(VERSION, w0, w1, [(_fh_legacy(d['_wav']), d['at']) for d in lines]) + '.wav')
+def _track_path(w0, w1, lines):
     return os.path.join(_C(), 'gen_' + _key('talktrack|v2', VERSION, _num(w0), _num(w1),
                                               [(_fh(d['_wav']), _num(float(d['at']))) for d in lines]) + '.wav')
 
 
-def _clip_path(image, track, prompt, seed, steps, cfg, sc, mult, legacy=False):
-    f = _fh_legacy if legacy else _fh
-    extra = [sc, mult] if sc else []
-    if legacy:
-        return os.path.join(_C(), _key(VERSION, f(image), f(track), prompt, seed, steps, cfg, *extra) + '.mp4')
+def _clip_path(image, track, prompt, seed, steps, cfg, sc, mult):
+    f = _fh
+    extra = [sc, mult] if sc else []   # the opt-in step cache is only keyed when set
     return os.path.join(_C(), _key('talkclip|v2', VERSION, f(image), f(track), prompt, seed, steps, _num(cfg),
                                     *[_num(x) for x in extra]) + '.mp4')
 
@@ -122,7 +92,7 @@ def _dur(p):
 def tighten(wav):
     """Interior pauses out, loudness -18 LUFS. Cached by the source take."""
     os.makedirs(_C(), exist_ok=True)
-    out = _cached(_tight_path(wav), lambda: _tight_path(wav, legacy=True), 'talk tight take')
+    out = _tight_path(wav)
     if not os.path.exists(out):
         from .fhash import key_lock
         with key_lock(out):   # two builds at once: one writes <out>.part.wav, the other waits and reuses it
@@ -231,18 +201,18 @@ def _generate(spec, s, g, lines, log, w0_max=None, seed_add=0, plan_only=False):
     w1 = min(spec['duration'], t1 + MARGIN, last + 0.6)
     tk = g['talk']
     prompt = tk.get('prompt') or g.get('motion') or 'a person speaking'
-    gen_track = _cached(_track_path(w0, w1, lines), lambda: _track_path(w0, w1, lines, legacy=True), 'talk track')
-    if not os.path.exists(gen_track):   # written once (old keys hashed its mtime; new ones its content)
+    gen_track = _track_path(w0, w1, lines)
+    if not os.path.exists(gen_track):   # written once
         from .fhash import key_lock
         with key_lock(gen_track):
             if not os.path.exists(gen_track):
                 _track([(d['_wav'], float(d['at'])) for d in lines], w0, w1, SHIFT, gen_track + '.part.wav')
                 os.replace(gen_track + '.part.wav', gen_track)
     seed = int(tk.get('seed', g.get('seed', 7))) + seed_add
-    sc = tk.get('step_cache') or ''   # opt-in WanGP step cache (mag/tea): only keyed when set (old keys unchanged)
+    sc = tk.get('step_cache') or ''   # opt-in WanGP step cache (mag/tea): only keyed when set
     ca = (g['_image'], gen_track, prompt, seed, int(tk.get('steps', 4)), float(tk.get('audio_cfg', 2.0)), sc,
           float(tk.get('step_cache_mult', 1.5)))
-    clip = _cached(_clip_path(*ca), lambda: _clip_path(*ca, legacy=True), 'talk clip')
+    clip = _clip_path(*ca)
     if plan_only:   # batch prefetch: what the run below would generate
         return dict(image=os.path.abspath(g['_image']), audio=gen_track, prompt=prompt, out=clip + '.part.mp4',
                     seed=seed, steps=int(tk.get('steps', 4)), audio_cfg=float(tk.get('audio_cfg', 2.0)), clip=clip,
@@ -348,7 +318,7 @@ def stage(spec, shots, formats, log=print):
     info = {}
     ids = [s['id'] for s in spec['shots']]
     talk_ids = {s['id'] for s in talk}
-    # 2a. batch prefetch (2026-11-09): every first take whose window does not depend on another talking shot (the shot
+    # 2a. batch prefetch: every first take whose window does not depend on another talking shot (the shot
     # before it is not a talk shot) is generated in ONE talk_video.py process, so the 14B model loads once instead of
     # once per shot (~90 s each; 16 talk shots in one test episode). The loop below then finds them cached.
     plans = []
@@ -395,8 +365,8 @@ def stage(spec, shots, formats, log=print):
             if Bs in info:
                 LB = info[Bs]['lim']
                 lo, hi = max(lo, info[Bs]['w0']), min(hi, LB['onset'] - 1.0 / FPS)
-            if hi + 1e-6 < lo <= hi + 2.0 / FPS + 1e-6:   # a 1-2 frame gap: cut where the next clip starts (2026-11-08:
-                hi = lo                                       # it fell back to the planned cut, 2 s past the left clip's end)
+            if hi + 1e-6 < lo <= hi + 2.0 / FPS + 1e-6:   # a 1-2 frame gap: cut where the next clip starts (the
+                hi = lo                                       # planned cut may lie 2 s past the left clip's end)
             if lo > hi + 1e-6:
                 flags.setdefault(A if A in info else Bs, []).append(
                     f'cut {A}|{Bs}: no frame covers the gap ({lo:.2f} > {hi:.2f}); kept {B[bi]:.2f}s')
@@ -422,7 +392,7 @@ def stage(spec, shots, formats, log=print):
     B, flags, badcuts = solve()
     # re-roll the shot that shows most of a bad cut (new seed, same window); keep the take only if the whole edit
     # shows fewer open-mouth-without-voice frames. gen.talk.rerolls / episode gen.talk_rerolls (default 1).
-    # each shot may re-roll up to its own `rerolls` times (a `tried` set capped it at one per build, 2026-11-08)
+    # each shot may re-roll up to its own `rerolls` times
     for _ in range(6):
         todo = []
         for tot, ca, cb, A, Bs in sorted(badcuts, reverse=True):
@@ -480,7 +450,7 @@ def stage(spec, shots, formats, log=print):
         s.setdefault('layers', []).insert(0, layer)
         if spec.get('talk_look') and not s.get('look'):
             # InfiniteTalk clips come out already exposed (the K6 exposure lift adds ~0), so the episode look's black
-            # point crushed the faces to silhouettes (2026-11-08): talking shots get their own look overrides
+            # point would crush the faces to silhouettes: talking shots get their own look overrides
             s['look'] = dict(spec['talk_look'])
         fl = flags.get(s['id'], []) + ([f'mouth open without voice for {worst} frames ({worst * 40} ms)'] if worst > TOL else []) \
             + [f'open mouth in a pause inside the line at {t}s ({n} frames)' for t, n in I['lim']['inner']]

@@ -1,6 +1,6 @@
 """Text written INTO a prop (a page, a note, a label) instead of a text layer pasted over the frame.
 
-Owner, 2026-11-09 ("the text should be part of the journal, not pasted on top of it, a huge bug"): the words are
+Text on a prop must be part of it, not pasted on top of it: the words are
 drawn onto the shot's keyframe as ink (multiply blend, so the paper's light and grain stay), then carried onto the
 finished clip by `platelock.stamp(ink=True)`, which tracks the page through the clip's motion.
 
@@ -65,26 +65,10 @@ def _relief(im, items):
 
 
 def _out_path(key, notes):
-    """Inked keyframe of (keyframe CONTENT, notes) in <cache>/ink. One made before 2026-12-07 (key: the keyframe's path
-    + mtime, always in <repo>/cache/ink) is adopted under the new name with its .json (hard link keeps the mtime, an
-    alias keeps the old path), so the clip or stamp keyed on it downstream is found too: nothing is redone."""
-    from .fhash import adopt_or_old, cache_dir, content_hash, find_legacy, legacy_abspath, legacy_try
+    """Inked keyframe of (keyframe CONTENT, notes) in <cache>/ink."""
+    from .fhash import cache_dir, content_hash
     h = hashlib.sha1(json.dumps(['ink|v2', content_hash(key), notes], sort_keys=True).encode()).hexdigest()[:20]
-    out = cache_dir('ink', h + '.png')
-    if os.path.exists(out) and os.path.exists(out + '.json'):
-        return out
-    def look():   # FROZEN old key (twice when the keyframe's old path had a drive letter: D: vs d:)
-        ho = hashlib.sha1(json.dumps([legacy_abspath(key), os.path.getmtime(key), notes],
-                                     sort_keys=True).encode()).hexdigest()[:20]
-        old = find_legacy('ink', ho + '.png')
-        if old and os.path.exists(old + '.json'):
-            os.makedirs(os.path.dirname(out), exist_ok=True)
-            return adopt_or_old(old, out, what='ink')
-        return None
-    try:
-        return legacy_try(look) or out
-    except OSError:
-        return out
+    return cache_dir('ink', h + '.png')
 
 
 def ink(key, notes):
@@ -132,8 +116,8 @@ def ink(key, notes):
            round(min(1, diff[2] / W + pad), 3), round(min(1, diff[3] / H + pad), 3)]
     os.makedirs(os.path.dirname(out), exist_ok=True)
     from .fhash import atomic_write_json, tmp_name
-    tmp = tmp_name(out) + '.png'   # a new file, then a rename: never written in place (it may be a hard link of an
-    res.save(tmp)                  # adopted old entry, whose bytes and mtime old keys depend on)
+    tmp = tmp_name(out) + '.png'   # a new file, then a rename: a crash never leaves a half-written entry
+    res.save(tmp)
     os.replace(tmp, out)
     atomic_write_json(meta, dict(box=box, key=os.path.abspath(key), notes=notes), indent=None)
     return out, box

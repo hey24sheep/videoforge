@@ -1,4 +1,4 @@
-"""Owner picks for an episode: which voice take a line uses, which seed a keyframe is drawn with.
+"""Hand-made picks for an episode: which voice take a line uses, which seed a keyframe is drawn with.
 
 Stored next to episode.yaml in picks.yaml (a generated episode.yaml is rewritten by its _gen.py; this file is not):
 
@@ -39,22 +39,6 @@ def _save(root, d):
     with open(p + '.tmp', 'w', encoding='utf-8') as f:
         yaml.safe_dump(d, f, sort_keys=True)
     os.replace(p + '.tmp', p)
-
-
-def rekey_take(root, old, new, take):
-    """A voice line's cache key changed (2026-12-07: content keys) and its old take was adopted under the new key:
-    move the owner's pin with it, so a kept take stays kept. Best effort (the pin is still honoured in memory)."""
-    try:
-        d = load(root)
-        m = dict(d.get('takes') or {})
-        if m.get(old) is None or m.get(new) is not None:
-            return
-        m.pop(old)
-        m[new] = take
-        d['takes'] = m
-        _save(root, d)
-    except (OSError, ValueError):
-        pass
 
 
 def apply_keyframes(spec):
