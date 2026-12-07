@@ -17,6 +17,8 @@ the next episode's build):
     intro/outro episodes); old <episode>/.vfcache/manifest.json files still count;
   - any path written in an episode's or series' yaml files is kept (absolute Windows or POSIX paths, and relative ones
     resolved against the yaml's folder, its series folder and the repo);
+  - manifests (v4) name cache files relative to the cache root, so a moved repo or cache keeps its protection; an
+    older (absolute) manifest naming a path outside the current cache root and its episode blocks the whole run;
   - an episode with AI shots but no manifest at all blocks the whole run (its files would look unused); nothing runs
     while another build is live or another process holds the GPU lock;
   - removal = Recycle Bin, after checking the bin has room (Windows deletes over-quota files for good). If it hasn't,
@@ -165,7 +167,7 @@ def plan(log=print, now=None):
             eps.setdefault(n, []).append(lm)
         if n not in eps and _has_gen(y):
             return [], f'{_rel(ep)} has AI shots but no manifest yet: build it once first'
-    keep, newest = set(), 0.0
+    keep, newest, foreign = set(), 0.0, []
     for n, lst in eps.items():
         finals = [m for m in lst if m.get('final')]
         last_final = max((m['written'] for m in finals), default=0.0)
@@ -177,9 +179,19 @@ def plan(log=print, now=None):
             newest = max(newest, m['written'])
             if (m['written'] >= now - grace or any(m is x for x in latest.values())
                     or (not m.get('final') and m['written'] >= last_final)):
-                keep |= {_norm(x) for x in m.get('paths', [])}
+                paths, unknown = manifests.entries(m)
+                if unknown:
+                    foreign.append((m, unknown))
+                keep |= {_norm(x) for x in paths}
             elif m.get('_file'):
                 plan.stale.append(m['_file'])
+    if foreign:   # absolute paths outside the current cache root: what they protect here is unknown -> do nothing
+        m, unknown = foreign[0]
+        where = _rel(m['_file']) if m.get('_file') else os.path.join(_rel(m['episode']), '.vfcache', 'manifest.json')
+        return [], (f'{len(foreign)} manifest(s) name cache files outside the current cache root {CACHE} (e.g. '
+                    f'{unknown[0]} in {where}): the repo or the cache moved, or VF_GLOBAL_CACHE changed, so gc '
+                    f'cannot tell which files they protect. Rebuild those episodes (every format), then remove the old '
+                    f'manifests named here, or point VF_GLOBAL_CACHE back')
     yamls = set(glob.glob(os.path.join(ROOT, 'series', '**', '*.yaml'), recursive=True))
     for ep in roots.values():
         yamls |= set(glob.glob(os.path.join(glob.escape(ep), '**', '*.yaml'), recursive=True))

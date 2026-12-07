@@ -55,9 +55,13 @@ Generic pipeline for the user's YouTube / Instagram series. Read README.md first
     structures (SSIM 0.825 vs 0.851): OFF by default (quality first). Own cache keys when on.
   - Over 8 GB VRAM Windows silently pages to system RAM and steps get 4-15x slower: keep the resident set < 8 GB.
 - Cache keys (2026-12-07, vf/fhash.py): files are keyed by CONTENT (sqlite stat cache `cache/_fhash.sqlite3`; keep it until
-  every episode has rebuilt once: it holds the old-key aliases), arguments are bound by name with defaults filled in. Old
-  path+mtime keys are tried second and adopted (hard link, `cache/_adopted.log`), never regenerated. Editing
-  vf/gen/video.py, taehv.py or fetch_models.py invalidates every cached clip.
+  every episode has rebuilt once: it holds the old-key aliases), arguments are bound by name and an argument equal to its
+  default is left out (a new optional parameter keeps every key); module constants holding absolute paths are not in
+  code hashes. Old path+mtime keys (memo, k6/k6fin, cast Klein frames + ref crops, ink, voicedir, talk) are tried
+  second, also in the old roots (`<repo>/cache`, the old VF_GLOBAL_CACHE), and adopted (hard link or copy, alias stored
+  first, `cache/_adopted.log`), never regenerated; if adoption fails the old file is used where it is. K6 int8 adopts
+  clips the old code wrote under the fp8 key. Editing vf/gen/video.py, taehv.py or fetch_models.py invalidates every
+  cached clip.
 - Shots use `gen:` blocks (vf/stages.py): keyframe/image -> i2v -> Real-ESRGAN upscale -> video layer.
   Episode/series `gen:` = defaults for every shot (e.g. `size: [1024, 576]`, `upscale: 0`). The only upscaler is
   anime-tuned: use `upscale: 0` + a bigger `size` for photographic styles.
@@ -228,7 +232,9 @@ sensor without LibreHardwareMonitor (needs admin). Always start long jobs throug
 - RAM: platelock, k6 expo/grade and RTX VSR stream frames (no whole-clip lists).
 - Disk: final VSR output is near-lossless cq13 (was lossless 135 MB/clip). Every build writes a v2 manifest of all
   cache paths it touched; `vf gc` (auto after each successful build, VF_GC=0 to skip) moves cache files no latest
-  build uses to the Recycle Bin. It refuses on old manifests, other live builds or a held GPU lock. GC_DIRS lists
+  build uses to the Recycle Bin. Manifests (v4) store paths relative to the cache root / episode; gc refuses when an
+  older manifest names a path outside the current cache root (moved repo/cache), on old manifests, other live builds or
+  a held GPU lock. GC_DIRS lists
   what it may touch (never t2i/keyframes, models, embeddings, i2v, say, depth).
 - Don't keep manual per-build copies of outputs; keep the current build plus the last approved snapshot only.
 

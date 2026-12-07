@@ -122,10 +122,36 @@ def _num(x):
     return x
 
 
+def _legacy_src(d, old_k):
+    """The old key's file: in folder d, else in the same-named folder of an old cache root (before 2026-12-07 k6 and
+    k6fin always lived in <repo>/cache, whatever VF_GLOBAL_CACHE said: vf/fhash.legacy_roots). None when absent."""
+    from .fhash import legacy_roots
+    p = os.path.join(d, old_k + '.mp4')
+    if os.path.exists(p):
+        return p
+    for r in legacy_roots():
+        q = os.path.join(r, os.path.basename(d), old_k + '.mp4')
+        if os.path.exists(q):
+            return q
+    return None
+
+
 def _adopt(d, old_k, new_k, what):
-    from .fhash import adopt
-    adopt(os.path.join(d, old_k + '.mp4'), os.path.join(d, new_k + '.mp4'), what=what)
-    return new_k
+    """Old entry -> the key to use in folder d: new_k once it is adopted (hard link or copy + alias); old_k when the
+    entry is in d but could not be adopted (an I/O error: it is used where it is, nothing regenerated); None when
+    there is no old entry (or it is in another root and could not be brought over)."""
+    from .fhash import adopt_or_old
+    src = _legacy_src(d, old_k)
+    if src is None:
+        return None
+    try:
+        got = adopt_or_old(src, os.path.join(d, new_k + '.mp4'), what=what)
+    except Exception:   # never let the legacy layer break a build
+        got = src
+    if got != src:
+        return new_k
+    same = os.path.normcase(os.path.abspath(os.path.dirname(src))) == os.path.normcase(os.path.abspath(d))
+    return old_k if same else None
 
 
 ENGINE_IDLE_S = int(os.environ.get('VF_ENGINE_IDLE', 2700))  # engine runner silent this long = hung
@@ -187,25 +213,27 @@ def _clip_key_legacy(j, prec=None):
 def _clip_key(j, d):
     """Cache key of one raw clip in folder d. New key first; then the old key, adopted under the new one (hard link,
     nothing regenerated). K6 precision: bf16 reuses a clip made in fp8store first (as before 2026-12-07, so approved
-    episodes stay identical); int8 (and any other) has its own keys only (it used to write under the fp8 key)."""
+    episodes stay identical); new clips of int8 (and any other) get their own keys."""
     has = lambda k: os.path.exists(os.path.join(d, k + '.mp4'))
     if _batch_engine(j) is not None:
         k = _clip_key_new(j)
         if not has(k):
             lk = _clip_key_legacy(j)
-            if lk and has(lk):
-                _adopt(d, lk, k, f"clip {j['engine']}")
+            if lk:
+                k = _adopt(d, lk, k, f"clip {j['engine']}") or k
         return k
     order = {'bf16': ['fp8store', 'bf16'], 'fp8store': ['fp8store']}.get(K6_PREC, [K6_PREC])
     for p in order:
         k = _clip_key_new(j, p)
         if has(k):
             return k
-    for p in order:
-        if p in ('fp8store', 'bf16'):
-            lk = _clip_key_legacy(j, p)
-            if has(lk):
-                return _adopt(d, lk, _clip_key_new(j, p), f'clip k6 {p}')
+    # Old keys. Before 2026-12-07 bf16 read the fp8 key, then its own; every OTHER precision (int8, the default since
+    # 2026-11-10) read and WROTE the fp8 key. So an int8 clip made then sits under the fp8 key: it is adopted under
+    # the int8 key, as the old code would have used it. (Such a file can't be told apart from an fp8store clip.)
+    for p in {'bf16': ['fp8store', 'bf16'], 'fp8store': ['fp8store']}.get(K6_PREC, ['fp8store']):
+        got = _adopt(d, _clip_key_legacy(j, p), _clip_key_new(j, p if p in order else K6_PREC), f'clip k6 {p}')
+        if got:
+            return got
     return _clip_key_new(j, K6_PREC)
 
 
@@ -506,8 +534,8 @@ def finish(raw, fps_in, fps_out, portrait=True, lipsync=None, expo=0.36, grade=N
     out = os.path.join(d, k + '.mp4')
     if not os.path.exists(out):   # made before 2026-12-07: adopt the old key's finish (nothing is re-finished)
         lk = _fin_key(raw, fps_in, fps_out, portrait, lipsync, expo, grade, legacy=True)
-        if os.path.exists(os.path.join(d, lk + '.mp4')):
-            _adopt(d, lk, k, 'finish')
+        k = _adopt(d, lk, k, 'finish') or k
+        out = os.path.join(d, k + '.mp4')
     from .memo import touch
     touch(out)
     if os.path.exists(out):
