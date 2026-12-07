@@ -96,11 +96,22 @@ def _shell_builds():
         if b.get('job'):   # a jobwatch job: listed under its own id
             continue
         if not _pid_alive(b.get('pid'), b.get('since')):   # ended without cleaning up (killed): keep its log as a job
+            # claimed by an atomic rename first: two vf status calls (the GUI polls) both adopted one dead record
+            src = os.path.join(d, f)
+            claim = f'{src}.{os.getpid()}.claim'
+            try:
+                os.rename(src, claim)
+            except OSError:
+                continue   # another process took it
             try:
                 _keep_evidence(b)
             except OSError:
                 pass
             _drop(d, b.get('pid'))
+            try:
+                os.remove(claim)
+            except OSError:
+                pass
             continue
         recs.append(b)
     out = []
@@ -423,7 +434,12 @@ def stop_main(argv):
         _drop(builds_dir(), sh['pid'])
         ui.ok(f"stopped the terminal {sh['cmd']} (pid {sh['pid']}); cached work is kept")
         return 0
-    j = _find(_jobwatch(), a.job, need_alive=True)
+    jw = _jobwatch()
+    try:
+        j = _find(jw, a.job, need_alive=True)
+    except ui.UsageError:
+        # not running: a KILLED / FAILED job (or one just launching) is still cancelled, so it is never restarted
+        j = _find(jw, a.job)
     return subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'jobwatch.py'), 'stop', '--id', j['id'],
                            '--grace', str(a.grace), '--hours', str(24 * 365 * 10)]).returncode   # any age
 

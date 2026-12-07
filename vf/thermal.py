@@ -67,24 +67,34 @@ def limits():
     def cap(x, default):   # slower polls, longer holds, more blind polls loosen the guard too: same --force rule
         return x if forced else min(x, default)
 
+    def floor(x, default):   # here a LOWER value loosens the guard (a cooler CPU estimate, a shorter recovery)
+        return x if forced else max(x, default)
+
     def safe(name, lo, hi):
         return cap(_num(name, SAFE[name], lo, hi), SAFE[name])
     mx = safe('VF_TEMP_MAX', 30, 110)
     soft = min(safe('VF_TEMP_SOFT', 25, 110), mx - 1)
     cores = os.cpu_count() or 2
+    quarter = max(2, cores // 4)   # the default: a quarter of the logical cores, at least 2
+    want_cores = _num('VF_CPU_CORES', 0, 0, 4096, int) or quarter
+    pri = e('VF_JOB_PRIORITY', 'below_normal')
+    if pri not in PRIORITY or (pri == 'normal' and not forced):
+        pri = 'below_normal'
     return dict(on=e('VF_THERMAL', '1') != '0', max=mx, soft=soft,
                 resume=min(safe('VF_TEMP_RESUME', 20, 110), soft - 1),
                 crit=max(safe('VF_TEMP_CRIT', 30, 120), mx + 1), hot_min=safe('VF_TEMP_HOT_MIN', 0.5, 240),
                 poll=max(2.0, cap(_num('VF_TEMP_POLL', 10.0, 0, 600), 10.0)),
                 fast_poll=max(0.5, cap(_num('VF_TEMP_FAST_POLL', 2.0, 0, 600), 2.0)),   # a bad value once killed the guard
                 blind=cap(_num('VF_TEMP_BLIND', 3, 1, 1000, int), 3),
-                cpu_offset=_num('VF_TEMP_CPU_OFFSET', 8.0, 0, 40),
-                cores=max(2, min(cores, _num('VF_CPU_CORES', 0, 0, 4096, int) or cores // 4)),
-                recover=_num('VF_TEMP_RECOVER', 60.0, 0, 3600),
+                # a smaller CPU margin, more cores, a shorter half-speed recovery or normal priority also loosen the
+                # guard: the same --force rule (2026-12-07 review: an env value or a hand-edited file got past them)
+                cpu_offset=floor(_num('VF_TEMP_CPU_OFFSET', 8.0, 0, 40), 8.0),
+                cores=max(2, min(cores, want_cores if forced else min(want_cores, quarter))),
+                recover=floor(_num('VF_TEMP_RECOVER', 60.0, 0, 3600), 60.0),
                 hold=cap(_num('VF_TEMP_HOLD', 10.0, 0, 600), 10.0),
                 crit_hold=cap(_num('VF_TEMP_CRIT_HOLD', 3.0, 0, 600), 3.0),
                 zone=e('VF_TEMP_ZONE', 'limit') if forced else 'limit',
-                priority=e('VF_JOB_PRIORITY', 'below_normal'))
+                priority=pri)
 
 
 def _run(argv, timeout=15):
@@ -307,15 +317,18 @@ def _posix_children():
 
 
 def _tree(root):
-    """root pid and all its descendants, never this process."""
+    """root pid and all its descendants, never this process. root = this process (a terminal command's guard): its
+    descendants only."""
     if POSIX:
-        kids, me = _posix_children(), os.getpid()
-        out, todo = [], [int(root)]
+        kids, me, root = _posix_children(), os.getpid(), int(root)
+        out, seen, todo = [], set(), [root]
         while todo:
             p = todo.pop()
-            if p in out or p == me:
+            if p in seen or (p == me and p != root):
                 continue
-            out.append(p)
+            seen.add(p)
+            if p != me:
+                out.append(p)
             todo.extend(kids.get(p, []))
         return out
     return _tree_nt(root)
@@ -348,13 +361,15 @@ def _tree_nt(root):
     # Windows reuses pids and keeps a dead parent's pid in its children's records: a new process can get the pid an
     # unrelated older process names as its parent (2026-11-14: the guard counted its own jobwatch runner as a child
     # and suspended itself, freezing the whole job). A real child starts after its parent, and never is this process.
-    me = os.getpid()
-    out, todo = [], [root]
+    me, root = os.getpid(), int(root)
+    out, seen, todo = [], set(), [root]
     while todo:
         p = todo.pop()
-        if p in out or p == me:
+        if p in seen or (p == me and p != root):
             continue
-        out.append(p)
+        seen.add(p)
+        if p != me:
+            out.append(p)
         born = _born(p)
         todo.extend(c for c in kids.get(p, []) if born is None or (_born(c) or 0) >= born)
     return out
@@ -591,9 +606,10 @@ class Guard:
     Windows and POSIX (SIGSTOP / SIGCONT). Fail closed everywhere: no sensor, a sensor that was there at the start
     and is gone, or an error inside the guard pauses the job; the runner stops a job whose guard thread died."""
 
-    def __init__(self, pid, log, sensors=None):
+    def __init__(self, pid, log, sensors=None, on_end=None):
         import threading
         self.pid, self.log, self.stop = pid, log, threading.Event()
+        self.on_end = on_end        # called from the guard thread when it ends on its own (a kill, or a crash)
         self.paused = None          # (since, pids, reason)
         self.over_since = None      # first time over the hard limit in this pause
         self.blind = 0
@@ -645,15 +661,19 @@ class Guard:
 
     def _loop(self):
         st = dict(last_note=0.0, throttle_s=0.0, since={})
-        while not self.stop.is_set():
-            try:
-                wait = self._tick(st)
-                self.errors = 0
-            except Exception as e:   # fail closed: an error in the guard pauses the job, it never runs unguarded
-                wait = self._failed(e)
-            if wait is None:
-                return
-            self.stop.wait(wait)
+        try:
+            while not self.stop.is_set():
+                try:
+                    wait = self._tick(st)
+                    self.errors = 0
+                except Exception as e:   # fail closed: an error in the guard pauses the job, it never runs unguarded
+                    wait = self._failed(e)
+                if wait is None:
+                    return
+                self.stop.wait(wait)
+        finally:
+            if self.on_end is not None and not self.stop.is_set():
+                self.on_end(self)
 
     def _failed(self, e):
         """An exception inside the guard: pause the job (kill it if even that fails). Seconds to wait, or None."""
@@ -767,6 +787,53 @@ class Guard:
         if self.paused:
             resume_tree(self.paused[1])
             self.paused = None
+
+
+def guard_children(what='this command', log=None, exit=None):
+    """Thermal guard for a GPU command run straight in a terminal (vf build / cut / run / voices / keyframes / check /
+    judge without --detach), started when it takes the GPU job slot. Returns the Guard, or None when VF_THERMAL=0.
+
+    Design: jobwatch guards a job's whole tree from its runner, a separate process. A terminal command has no runner,
+    and it cannot suspend itself (it holds the slot, its records and the guard thread), so the Guard watches this
+    process's CHILDREN: the heavy work runs there (the gen worker, the clip/talk/engine runners, voice takes, ffmpeg).
+    They get the load caps, the throttle, the pause and, at the kill limit, the kill; then this process exits 1 with a
+    `=== THERMAL KILL` line, as the work it waits for is gone. Work in this process itself (the compositor) is covered
+    between steps only (gpu_lock waits for a cool machine before each GPU step). Fail closed as in jobwatch: no
+    sensor at the start = refused (UsageError); a guard that cannot start = refused; a guard thread that dies stops
+    the children and exits 1."""
+    L = limits()
+    if not L['on']:
+        return None
+    from .ui import UsageError
+    log = log or (lambda s: print(s, file=sys.stderr, flush=True))
+    try:
+        t = read()
+    except Exception:
+        t = {}
+    if not t:
+        raise UsageError('no temperature sensor reads on this machine, so a guarded GPU command would wait for ever '
+                         '(fail closed). Check: vf thermal. On a machine without sensors run it with VF_THERMAL=0 '
+                         '(or vf config set VF_THERMAL 0 --force)')
+    wait_cool(log=log, what=f'{what} start')
+    me = os.getpid()
+
+    def end(g):
+        try:
+            if g.killed:
+                log(f'=== THERMAL KILL: {what} stops: its child processes were killed ({g.killed}). Let the machine '
+                    'cool (vf thermal), then rerun: finished work is cached')
+            else:
+                g.killed = 'guard thread died'
+                kill_tree(me, worker=True)
+                log(f'=== THERMAL KILL: the thermal guard stopped working, so {what} stops (fail closed); its child '
+                    'processes were killed. Finished work is cached: rerun it')
+        finally:
+            (exit or os._exit)(1)
+    try:
+        return Guard(me, log, sensors=set(t), on_end=end).start()
+    except Exception as e:
+        raise UsageError(f'the thermal guard could not start ({type(e).__name__}: {e}), so nothing was started (fail '
+                         'closed). VF_THERMAL=0 runs unguarded on purpose')
 
 
 def main(argv=None):

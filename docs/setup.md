@@ -138,12 +138,17 @@ relative to the repo folder, never the folder a command runs from.
 | `VF_TEMP_ZONE` | `limit` | `watch` = the ACPI zone no longer pauses or stops jobs |
 
 Thermal settings may always be made stricter. A looser value (a higher limit, slower reads, longer holds, more blind
-polls, `VF_TEMP_ZONE watch`, `VF_THERMAL 0`) needs `vf config set ... --force`, which also saves `VF_TEMP_FORCE 1`;
-without it the guard caps every value at its default, whatever the file or environment says.
+polls, a smaller `VF_TEMP_CPU_OFFSET`, more `VF_CPU_CORES`, a shorter `VF_TEMP_RECOVER`, `VF_JOB_PRIORITY normal`,
+`VF_TEMP_ZONE watch`, `VF_THERMAL 0`) needs `vf config set ... --force`, which also saves `VF_TEMP_FORCE 1`;
+without it the guard caps every value at its default, whatever the file or environment says. `vf config unset` (or a
+set back to a safe value) removes `VF_TEMP_FORCE` again once no loosened value is left in the file.
 
 ## Thermal guard
 `vf thermal` shows the CPU, GPU and RAM temperatures. Every job started with `tools/jobwatch.py run` runs under six
-layers, tuned so a laptop in a 45 °C room stays under 80 °C:
+layers, tuned so a laptop in a 45 °C room stays under 80 °C. A GPU command run straight in a terminal (`vf build`,
+`cut`, `run`, `voices`, `keyframes`, `check`, `judge clip|image|script|dialogue` without `--detach`) gets the same
+guard over its child processes, where the heavy work runs; at the kill limit it stops them and exits 1
+(`=== THERMAL KILL`). Work inside the command's own process (the compositor) is covered between GPU steps only.
 
 1. **Load caps**: the whole job (every child process) runs at below-normal priority on a quarter of the CPU cores, at least 2 (`VF_CPU_CORES`).
 2. **Cool start**: a job starts only when every sensor is at or below `VF_TEMP_RESUME` (70 °C).
@@ -154,6 +159,10 @@ layers, tuned so a laptop in a 45 °C room stays under 80 °C:
 6. **Fail closed**: no readable sensor for 3 polls pauses the job, and so does losing any sensor that read when the
    job started (e.g. the CPU reader gone while the GPU still reads). An error inside the guard pauses the job; a guard
    that cannot load means the job does not start, and a job whose guard thread dies is stopped.
+   The guard lives in the job's runner, so the job never outlives it: on Windows the runner holds a Job Object that
+   kills the whole tree when the runner ends for any reason (even `taskkill /F`); on Linux the job gets
+   `PR_SET_PDEATHSIG`; and every vf process of a job (or of a terminal command's tree) stops its children and exits
+   when the process guarding it is gone. `vf status` shows such a job as KILLED, never running.
 
 The guard runs on Windows and on Linux/macOS (SIGSTOP / SIGCONT, nice, CPU affinity on Linux). Off Windows it reads
 only nvidia-smi (GPU) and LibreHardwareMonitor; with no readable sensor a job starts only with `VF_THERMAL=0`.

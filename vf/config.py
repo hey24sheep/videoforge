@@ -146,6 +146,8 @@ def _looser(name, value):
     try:
         if name == 'VF_TEMP_CPU_OFFSET':   # a smaller offset makes the ACPI-based CPU estimate read cooler
             return float(value) < 8
+        if name == 'VF_TEMP_RECOVER':      # a shorter half-speed spell after a pause: back to full heat sooner
+            return float(value) < 60
         if name == 'VF_CPU_CORES':         # more cores than the default quarter (at least 2): more heat
             return int(float(value)) > max(2, (os.cpu_count() or 4) // 4)
     except ValueError:
@@ -156,6 +158,18 @@ def _looser(name, value):
         return float(value) > float({s[0]: s[1] for s in SETTINGS}[name])
     except ValueError:
         return False
+
+
+def _drop_stale_force(d):
+    """Remove VF_TEMP_FORCE from the settings dict `d` when no value left in it loosens the guard: the flag stayed 1
+    after the loosened setting was unset, so a later env value above a limit was honoured (2026-12-07 review).
+    True when it was removed."""
+    if d.get('VF_TEMP_FORCE') != '1':
+        return False
+    if any(_looser(k, v) for k, v in d.items() if k != 'VF_TEMP_FORCE'):
+        return False
+    d.pop('VF_TEMP_FORCE')
+    return True
 
 
 def _order(name, value):
@@ -351,6 +365,8 @@ def main(argv):
             forced = _looser(name, a.value)
             if forced:   # vf/thermal.py caps every thermal limit at its default unless this says it was meant
                 d['VF_TEMP_FORCE'] = '1'
+            elif name != 'VF_TEMP_FORCE':
+                _drop_stale_force(d)
             _save(d)
             ui.ok(f'{name} = {a.value}  (saved to {os.path.basename(path())})')
             if forced:
@@ -361,6 +377,9 @@ def main(argv):
             if d.pop(name, None) is None:
                 ui.fail(f'{name} was not in {os.path.basename(path())}')
                 return 2
+            if name != 'VF_TEMP_FORCE' and _drop_stale_force(d):
+                ui.info('VF_TEMP_FORCE removed too: no loosened thermal setting is left in the file, so the safe '
+                        'defaults cap every thermal limit again')
             _save(d)
             ui.ok(f'{name} removed: back to the default')
         return 0

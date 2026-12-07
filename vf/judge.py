@@ -175,6 +175,9 @@ def table(a):
         print(f'{name:24s} {cells} {mean:9.2f} {min(v[1] for v in d.values()):10.0f}')
 
 
+GPU_KINDS = ('script', 'dialogue', 'clip', 'image')   # model runs on the card; music (CLAP, CPU) and the rest do not
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog='vf judge', description='Score drafts, voice takes, music, clips and renders with '
                                  'open models on this machine, or write blind critic prompts for Claude subagents and '
@@ -219,6 +222,9 @@ def main(argv=None):
     if a.kind == 'critics':
         a.kind = a.kind_
         return critics(a)
+    if a.kind in GPU_KINDS:   # model judges hold the one GPU job slot, as the MCP judge tools do (video: vf check takes it)
+        from .build import gpu_slot
+        gpu_slot('judge')
     dict(script=script, dialogue=dialogue, music=music, clip=clip, image=image, video=video, table=table)[a.kind](a)
 
 

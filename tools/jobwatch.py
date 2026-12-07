@@ -44,7 +44,28 @@ def _repo_path(v, default):
     return os.path.normpath(os.path.join(ROOT, v))
 
 
-JOBS = _repo_path(os.environ.get('VF_JOBS_DIR'), 'jobs')   # VF_JOBS_DIR: tests, other checkouts
+_CFG = []
+
+
+def jobs_dir():
+    """Job records and logs: VF_JOBS_DIR (tests, other checkouts), read AFTER vf.config.json is applied. It used to be
+    computed at import, before the settings file: a VF_JOBS_DIR set there made the launcher write repo/jobs while the
+    runner read the configured folder, so the job never ran and stayed 'starting', invisible (2026-12-07 review)."""
+    if not _CFG:
+        _CFG.append(True)
+        try:   # a real environment variable still wins (config.apply only fills what is unset)
+            _vf_module('config').apply()
+        except Exception:
+            pass
+    return _repo_path(os.environ.get('VF_JOBS_DIR'), 'jobs')
+
+
+def __getattr__(name):   # jobwatch.JOBS (vf/status.py, the GUI, tests): the folder as configured now
+    if name == 'JOBS':
+        return jobs_dir()
+    raise AttributeError(name)
+
+
 MAX_RESTARTS = 3   # automatic restarts of one job; past it (or the same cause twice) a person looks at the log
 DETACHED_PROCESS = 0x00000008
 CREATE_NEW_PROCESS_GROUP = 0x00000200
@@ -103,22 +124,30 @@ def _load(path):
 
 
 def _save(job):
-    os.makedirs(JOBS, exist_ok=True)
-    tmp = os.path.join(JOBS, f"{job['id']}.json.{os.getpid()}.tmp")   # runner and launcher may save at once
+    os.makedirs(jobs_dir(), exist_ok=True)
+    tmp = os.path.join(jobs_dir(), f"{job['id']}.json.{os.getpid()}.tmp")   # runner and launcher may save at once
     with open(tmp, 'w', encoding='utf-8') as f:
         json.dump(job, f, indent=1)
-    os.replace(tmp, os.path.join(JOBS, job['id'] + '.json'))
+    dst = os.path.join(jobs_dir(), job['id'] + '.json')
+    for i in range(20):   # Windows: PermissionError while another process (the GUI polling) has the record open
+        try:
+            os.replace(tmp, dst)
+            return
+        except PermissionError:
+            if i == 19:
+                raise
+            time.sleep(0.05)
 
 
 def _create(job):
     """Write a new job record under a unique id (O_EXCL: two launches in the same second never share one)."""
     import secrets
-    os.makedirs(JOBS, exist_ok=True)
+    os.makedirs(jobs_dir(), exist_ok=True)
     base = job['id']
     while True:
         job['id'] = f'{base}_{secrets.token_hex(2)}'
         try:
-            fd = os.open(os.path.join(JOBS, job['id'] + '.json'), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            fd = os.open(os.path.join(jobs_dir(), job['id'] + '.json'), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
         except FileExistsError:
             continue
         with os.fdopen(fd, 'w', encoding='utf-8') as f:
@@ -151,7 +180,7 @@ def _spawn(argv, log=None):
 
 
 # per-process names a restart must not freeze; thermal limits always come from the current settings
-_NO_SNAPSHOT = {'VF_JOB', 'VF_JOB_ID', 'VF_SLOT_PID', 'VF_CWD'}
+_NO_SNAPSHOT = {'VF_JOB', 'VF_JOB_ID', 'VF_SLOT_PID', 'VF_RUNNER_PID', 'VF_CWD'}
 
 
 def _snapshot(extra):
@@ -193,7 +222,8 @@ def busy(exclude=None, hours=48):
     if o is not None and o.get('pid') != os.getpid():
         ids.append(o.get('job') or (f"pid {o['pid']}" if o.get('pid') else 'a job that is starting'))
     for j in _recent(hours):
-        if j['id'] != exclude and j.get('slot', True) and classify(j, 10 ** 9)['alive']:
+        c = classify(j, 10 ** 9) if j['id'] != exclude and j.get('slot', True) else None
+        if c and (c['alive'] or c['orphan']):
             ids.append(j['id'])
     d = P.builds_dir()
     for f in sorted(os.listdir(d)) if os.path.isdir(d) else []:
@@ -222,9 +252,9 @@ def _launch(job, fresh):
                      'vf stop <id> stops it')
         if fresh:
             _create(job)
-            job['log'] = job['log'] or os.path.join(JOBS, job['id'] + '.log')
+            job['log'] = job['log'] or os.path.join(jobs_dir(), job['id'] + '.log')
         _save(job)
-        p = _spawn([sys.executable, os.path.abspath(__file__), '_runner', job['id']])
+        p = _spawn([sys.executable, os.path.abspath(__file__), '_runner', job['id']], _runner_err(job['id']))
         job.update(runner_pid=p.pid, runner_since=time.time())
         _save(job)
         t = time.time() + 120
@@ -233,15 +263,43 @@ def _launch(job, fresh):
             if o and o.get('pid') == p.pid:
                 break
             time.sleep(0.05)
+        t = time.time() + 5
+        while not slot and time.time() < t and p.poll() is None and _picked_up(job) is None:
+            time.sleep(0.05)
+        if p.poll() is not None and not _picked_up(job):   # the runner ended without taking the job: say so
+            j = _load(os.path.join(jobs_dir(), job['id'] + '.json')) or job
+            if j.get('rc') is None and j.get('status') != 'stopped':
+                j.update(status='failed', rc=96, ended=time.time())
+                _save(j)
+            err = _tail(_runner_err(job['id']), 2000).strip()
+            _die(f"the job runner exited (rc {p.returncode}) without starting {job['id']}"
+                 + (f': {err.splitlines()[-1]}' if err else '') + f" (runner log: {_runner_err(job['id'])})", 1)
         return p
     finally:
         P.unlock(gate)
+
+
+def _runner_err(jid):
+    """The runner's own stderr (a record it cannot read, a crash before the job's log is open)."""
+    return os.path.join(jobs_dir(), jid + '.runner.log')
+
+
+def _picked_up(job):
+    """True once the runner has taken the job (its record left 'starting' / 'restarting'), None while not yet, False
+    when the record is gone."""
+    j = _load(os.path.join(jobs_dir(), job['id'] + '.json'))
+    if not isinstance(j, dict):
+        return False
+    return True if j.get('status') not in ('starting', 'restarting') or j.get('rc') is not None else None
 
 
 def cmd_run(a):
     argv = a.argv[1:] if a.argv and a.argv[0] == '--' else a.argv
     if not argv:
         _die('nothing to run')
+    bad = [e for e in a.env if '=' not in e or not e.split('=', 1)[0].strip()]
+    if bad:
+        _die(f"--env {bad[0]!r}: give KEY=VALUE (e.g. --env VF_GC=0)")
     env = {k: v for k, v in (e.split('=', 1) for e in a.env)}
     job = dict(id=time.strftime('%Y%m%d_%H%M%S') + '_' + re.sub(r'[^A-Za-z0-9_-]', '_', a.name), name=a.name,
                argv=argv, cwd=ROOT, log=os.path.abspath(a.log) if a.log else None, env=_snapshot(env),
@@ -264,8 +322,15 @@ def _vf_module(name):
 
 def cmd_runner(a):
     """Detached supervisor: run the job, wait, record the exit code (a killed runner leaves rc None = KILLED)."""
-    path = os.path.join(JOBS, a.id + '.json')
+    path = os.path.join(jobs_dir(), a.id + '.json')
     job = _load(path)
+    if not isinstance(job, dict) or not job.get('log') or not job.get('argv'):
+        # the launcher checks for this line (stderr goes to <id>.runner.log) and reports the job as not started
+        print(f'FAIL jobwatch runner: no readable job record at {path} (VF_JOBS_DIR {jobs_dir()}); job not started',
+              file=sys.stderr, flush=True)
+        sys.exit(1)
+    if job.get('status') == 'stopped':   # `vf stop` right after the launch, before the runner got here
+        return
     if job.get('slot', True):   # the launcher holds the gate: take the slot it hands over, keep it for life
         held = _p().take_slot(dict(job=job['id'], name=job.get('name'), cmd='job'), successor=True)
         if held:
@@ -278,6 +343,7 @@ def cmd_runner(a):
     env['PYTHONUNBUFFERED'] = '1'
     env['VF_JOB'] = '1'   # vf keeps full tracebacks in job logs: check/watch classify failures from them
     env['VF_JOB_ID'] = job['id']
+    env['VF_RUNNER_PID'] = str(os.getpid())   # vf processes of the job stop when this runner is gone (vf/procid.py)
     try:   # thread pools match the thermal guard's core cap (torch/numpy default to every core and spin on fewer)
         n = str(_vf_module('thermal').limits()['cores'])
         for k in ('OMP_NUM_THREADS', 'MKL_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'NUMEXPR_NUM_THREADS'):
@@ -309,10 +375,18 @@ def cmd_runner(a):
                 _save(job)
                 return
             thermal.wait_cool(log=note, what='job start')   # 2. start only on a cool machine
+        if (_load(path) or {}).get('status') == 'stopped':   # stopped while it waited
+            note('=== jobwatch: stopped before it started')
+            return
+        # the job's tree must never outlive this runner (it carries the thermal guard): Windows Job Object with
+        # KILL_ON_JOB_CLOSE around the runner (children inherit it); Linux PR_SET_PDEATHSIG on the child in a session
+        # of its own; every vf process of the job also watches VF_RUNNER_PID (vf/procid.py watch_parent)
+        kw = _contain(note)
         p = subprocess.Popen(job['argv'], cwd=job['cwd'], env=env, stdin=subprocess.DEVNULL, stdout=out,
-                             stderr=subprocess.STDOUT)
+                             stderr=subprocess.STDOUT, **kw)
         job = _load(path) or job   # keep fields the launcher wrote meanwhile
-        job.update(pid=p.pid, pid_since=time.time(), runner_pid=os.getpid(), status='running',
+        job.update(pid=p.pid, pid_since=time.time(), runner_pid=os.getpid(), session=os.name != 'nt',
+                   status='stopped' if job.get('status') == 'stopped' else 'running',
                    runner_since=job.get('runner_since') or time.time())
         _save(job)
         guard = None
@@ -332,6 +406,20 @@ def cmd_runner(a):
     job.update(rc=rc, ended=time.time(), status='stopped' if job.get('status') == 'stopped' else
                'ok' if rc == 0 else 'failed')
     _save(job)
+
+
+def _contain(note, nt=None):
+    """Popen arguments (and, on Windows, this runner's Job Object) so the job's tree dies with this runner."""
+    nt = os.name == 'nt' if nt is None else nt
+    if not nt:
+        return dict(start_new_session=True, preexec_fn=_p().child_preexec(os.getpid()))
+    try:   # KILL_ON_JOB_CLOSE: children started from now on are in it; the OS kills them all when the runner ends
+        if not _vf_module('proc').job_guard():
+            note("[jobwatch] no Windows Job Object (a parent job forbids it): the job's vf processes still stop "
+                 'when this runner is gone (they watch it)')
+    except Exception as e:
+        note(f"[jobwatch] Job Object failed ({e}); the job's vf processes still watch this runner")
+    return {}
 
 
 def _wait_guarded(p, guard, thermal, note, every=5.0):
@@ -387,8 +475,18 @@ def classify(job, stall_min):
     # processes (2026-11-08: audiodg/svchost made two dead jobs look 'running' and blocked the restart)
     # a recorded exit code + end time is final: Windows reuses pids, so a new process could make it look alive
     finished = job.get('rc') is not None and job.get('ended')
-    alive = not finished and job.get('started', 0) > _boot_time() and (
-        _alive(job.get('pid'), job.get('pid_since')) or _alive(job.get('runner_pid'), job.get('runner_since')))
+    alive = orphan = False
+    if not finished and job.get('started', 0) > _boot_time():
+        child = _alive(job.get('pid'), job.get('pid_since'))
+        if not child and job.get('session') and job.get('pid') and not _p()._exists(job['pid']):
+            child = _p().group_alive(job['pid'])   # its direct child ended, others of its session still run
+        runner = _alive(job.get('runner_pid'), job.get('runner_since'))
+        if child and job.get('runner_pid') and not runner and not job.get('terminal'):
+            # its runner (and with it the thermal guard) is gone: the job must not run on unguarded. Stopped here;
+            # shown as KILLED. `orphan` stays True only if a process survived (busy() still counts it then).
+            orphan = not _reap(job)
+        else:
+            alive = child or runner
     tail = _tail(job['log'])
     age = (time.time() - os.path.getmtime(job['log'])) / 60 if os.path.exists(job['log']) else None
     cause = None
@@ -405,16 +503,42 @@ def classify(job, stall_min):
     else:
         st = 'FAILED'
     last = [ln for ln in tail.splitlines() if ln.strip() and 'it/s]' not in ln][-3:]
-    return dict(status=st, alive=alive, log_age_min=round(age, 1) if age is not None else None, cause=cause, last=last)
+    return dict(status=st, alive=alive, orphan=orphan, log_age_min=round(age, 1) if age is not None else None,
+                cause=cause, last=last)
+
+
+def _reap(job):
+    """Stop a job whose runner died (killed, crashed) while the job itself still runs: nothing guards its temperature
+    any more (owner rule: fail closed). True when every process of it has ended."""
+    try:
+        with open(job['log'], 'ab') as out:
+            out.write(f"\n=== THERMAL KILL: the jobwatch runner (pid {job.get('runner_pid')}) is gone, so the job (pid "
+                      f"{job.get('pid')}) ran without its thermal guard: stopped (fail closed). Cached work is kept: "
+                      f"vf restart\n".encode())
+    except OSError:
+        pass
+    ok = _p().kill_tree(job['pid'], grace=3.0, interrupt=False)
+    if job.get('session') and os.name != 'nt':   # the rest of its session (children whose parent died first)
+        import signal
+        try:
+            os.killpg(int(job['pid']), signal.SIGKILL)
+        except OSError:
+            pass
+        t = time.time() + 3
+        while _p().group_alive(job['pid']) and time.time() < t:
+            time.sleep(0.05)
+        ok = ok and not _p().group_alive(job['pid'])
+    return ok
 
 
 def _recent(hours):
-    if not os.path.isdir(JOBS):
+    d = jobs_dir()
+    if not os.path.isdir(d):
         return []
     out = []
-    for f in sorted(os.listdir(JOBS)):
+    for f in sorted(os.listdir(d)):
         if f.endswith('.json'):
-            j = _load(os.path.join(JOBS, f))
+            j = _load(os.path.join(d, f))
             # a half-written record (a crash mid-start) is skipped, so one bad file cannot break status/stop/restart
             if isinstance(j, dict) and j.get('id') and j.get('log') and time.time() - j.get('started', 0) < hours * 3600:
                 out.append(j)
@@ -541,7 +665,7 @@ def cmd_stop(a):
     """Stop a job on purpose: the job's tree first, gracefully (Ctrl+C), by force after --grace s, then the runner (it
     holds the GPU slot until the tree is gone). Cached work is kept; the job is marked stopped and `restart` leaves it
     alone. Exit 1 when a process survived."""
-    exact = _load(os.path.join(JOBS, os.path.basename(a.id) + '.json'))   # an exact id: found at any age (vf stop)
+    exact = _load(os.path.join(jobs_dir(), os.path.basename(a.id) + '.json'))   # an exact id: found at any age (vf stop)
     if isinstance(exact, dict) and exact.get('id') == a.id and exact.get('log'):
         jobs = [exact]
     else:
@@ -550,14 +674,30 @@ def cmd_stop(a):
         _die(f"{'no job' if not jobs else 'several jobs'} matching {a.id!r} in the last {a.hours:g} h"
              + (': ' + ', '.join(j['id'] for j in jobs) if jobs else ''))
     j = jobs[0]
+    path = os.path.join(jobs_dir(), j['id'] + '.json')
     c = classify(j, 10 ** 9)
+    t = time.time() + 5
+    while not c['alive'] and j.get('status') in ('starting', 'restarting') and j.get('rc') is None \
+            and time.time() < t and time.time() - j.get('started', 0) < 120:
+        time.sleep(0.1)   # just launched: the runner may not be recorded yet
+        j = _load(path) or j
+        c = classify(j, 10 ** 9)
     if not c['alive']:
-        print(f"{j['id']} is not running ({c['status']}): nothing to stop")
+        if c['status'] in ('ok', 'STOPPED'):
+            print(f"{j['id']} is not running ({c['status']}): nothing to stop")
+            return
+        # KILLED / FAILED (or a launch whose runner has not started): cancel it, so check stops asking for a restart and
+        # a runner that starts late exits at once
+        j = _load(path) or j
+        j.update(status='stopped', resumable=False, rc=j.get('rc') if j.get('rc') is not None else 130,
+                 ended=j.get('ended') or time.time())
+        _save(j)
+        print(f"{j['id']} was not running ({c['status']}): marked stopped, so it will not be restarted")
         return
     P = _p()
     # marked stopped BEFORE anything is killed: if a process survives (exit 1 below), the record still says stopped,
     # so the job never shows KILLED and is never restarted automatically
-    j = _load(os.path.join(JOBS, j['id'] + '.json')) or j
+    j = _load(os.path.join(jobs_dir(), j['id'] + '.json')) or j
     j.update(status='stopped', resumable=False)
     _save(j)
     gone = True
@@ -568,7 +708,7 @@ def cmd_stop(a):
     if not gone:
         _die(f"{j['id']}: some of its processes are still running (pid {j.get('pid')}, runner {j.get('runner_pid')}); "
              'end them in the task manager', 1)
-    j = _load(os.path.join(JOBS, j['id'] + '.json')) or j   # the runner may have recorded the exit meanwhile
+    j = _load(os.path.join(jobs_dir(), j['id'] + '.json')) or j   # the runner may have recorded the exit meanwhile
     j.update(status='stopped', rc=130, ended=time.time(), resumable=False)
     _save(j)
     with open(j['log'], 'ab') as out:
@@ -615,8 +755,10 @@ def cmd_watch(a):
     """Block until something needs the session: job ended, error/abort/flag/QC line, a stage milestone, a deadlock
     (waiting for a GPU lock held by its own ancestor), a stall (log quiet AND GPU idle), or the heartbeat. Prints one
     'EVENT <kind>: ...' line and exits. Added 2026-11-07: the owner had to tell me twice that the build was stuck."""
-    path = os.path.join(JOBS, a.id + '.json')
+    path = os.path.join(jobs_dir(), os.path.basename(a.id) + '.json')
     j = _load(path)
+    if not isinstance(j, dict) or not j.get('log'):
+        _die(f'no job {a.id!r} in {jobs_dir()} (give the exact id: vf status lists them)')
     off = j.get('watch_offset', 0) if not a.from_start else 0
     t0 = time.time()
     lock_seen = None
@@ -682,8 +824,12 @@ def main():
         sys.stdout.reconfigure(encoding='utf-8', errors='replace')
     except Exception:
         pass
-    ap = argparse.ArgumentParser(prog='jobwatch')
-    sub = ap.add_subparsers(dest='cmd', required=True, metavar='{run,check,restart,watch,stop}')
+    class Parser(argparse.ArgumentParser):   # a usage mistake: one FAIL line + hint, exit 2 (the vf CLI contract)
+        def error(self, message):
+            _die(f'{self.prog}: {message} (python tools/jobwatch.py {{run,check,restart,watch,stop}} -h)')
+    ap = Parser(prog='jobwatch')
+    sub = ap.add_subparsers(dest='cmd', required=True, metavar='{run,check,restart,watch,stop}',
+                            parser_class=Parser)
     r = sub.add_parser('run')
     r.add_argument('--name', required=True)
     r.add_argument('--log', default=None)
@@ -710,6 +856,14 @@ def main():
     sp.add_argument('--hours', type=float, default=48)
     sp.add_argument('--grace', type=float, default=10.0, help='seconds for a clean stop before the tree is killed')
     a = ap.parse_args()
+    if a.cmd == '_runner':   # the detached runner: anything unexpected goes to <id>.runner.log with a FAIL line
+        try:
+            return cmd_runner(a)
+        except SystemExit:
+            raise
+        except BaseException as e:
+            print(f'FAIL jobwatch runner: {type(e).__name__}: {e}', file=sys.stderr, flush=True)
+            raise
     dict(run=cmd_run, _runner=cmd_runner, check=cmd_check, restart=cmd_restart, watch=cmd_watch, stop=cmd_stop)[a.cmd](a)
 
 

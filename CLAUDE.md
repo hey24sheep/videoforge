@@ -213,6 +213,10 @@ cool, throttle from 72, pause at 80 (resume 70), are killed at 88 or after 20 mi
 separate `zone` sensor with the same limits (owner 2026-11-15: VF_TEMP_ZONE=limit; `watch` ignores it; it reads 10-17 C above the die under load); without the AMD
 sensor the old ACPI + 8 C estimate is used. gpu_lock waits for a cool machine. `vf thermal` reads the sensors. No RAM
 sensor without LibreHardwareMonitor (needs admin). Always start long jobs through jobwatch so the guard covers them.
+Since 2026-12-07 a terminal GPU command (build/cut/run/voices/keyframes/check/judge) also guards its CHILD processes
+(thermal.guard_children; kill limit = children killed + exit 1), and a job never outlives its runner (Windows Job Object,
+Linux PDEATHSIG, every vf process watches VF_RUNNER_PID / VF_SLOT_PID): status shows it KILLED. Offset, cores, recover
+and priority are capped like the limits unless VF_TEMP_FORCE=1; `vf config unset` drops a stale VF_TEMP_FORCE.
 
 ## Long-process watchdog (user rule, 2026-11-02)
 - Any process running 30+ min gets rechecked (newest output/cache file times, GPU/VRAM, competing processes, log);
@@ -327,7 +331,8 @@ video are NOT caveman.
   `--until cut`; text encoders load only with `--allow-encode` (run and cut used to force both short and encoders on).
 - Exit codes: 0 ok, 1 a gate failed (lint errors, check BLOCK, job failed) or an internal error, 2 a usage problem (`ui.UsageError`: one
   `FAIL` line + hint). Tracebacks only inside jobwatch jobs (`VF_JOB=1`, jobwatch classifies from them) or `VF_DEBUG=1`.
-- Jobs: `vf status`, `vf logs [JOB] [-f]`, `vf wait [JOB]`, `vf stop JOB` (marks STOPPED, never auto-restarted),
+- Jobs: `vf status`, `vf logs [JOB] [-f]`, `vf wait [JOB]`, `vf stop JOB` (marks STOPPED, never auto-restarted; also
+  cancels a KILLED/FAILED job or one still starting),
   `vf restart [JOB]` (newest that needs it). Job names are `<cmd>_<series>_<ep>`. jobwatch also runs on Linux (tests, cloud).
 - Progress: `vf/progress.py` is the one parser (status, wait, MCP job_status, GUI). Sources: `progress <stage> i/n eta Ns`
   lines (ui.progress in plain output) and the clip generator's `k6: generating N clip(s)` + `DONE <id> Ns` lines.
