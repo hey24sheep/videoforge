@@ -244,7 +244,8 @@ HINTS = [   # (exception type name, text in the message, hint)
 
 
 def run_main(fn):
-    """Run a CLI entry point. A failure prints one FAIL line plus a hint (exit 2). Inside a jobwatch job (VF_JOB=1) the
+    """Run a CLI entry point. A usage mistake (UsageError, argparse) prints one FAIL line plus a hint and exits 2; an
+    unexpected exception (an internal error) prints the same and exits 1, so scripts can tell them apart. Inside a jobwatch job (VF_JOB=1) the
     full traceback comes first, because tools/jobwatch.py classifies failures from it. VF_DEBUG=1: always the traceback."""
     import traceback, argparse
 
@@ -280,7 +281,7 @@ def run_main(fn):
             _line('dim', 'hint', hint)
         if os.environ.get('VF_DEBUG') != '1' and os.environ.get('VF_JOB') != '1':
             _line('dim', '    ', 'VF_DEBUG=1 shows the full traceback')
-        sys.exit(2)
+        sys.exit(1)   # an internal error, not a usage mistake (2)
 
 
 def version():

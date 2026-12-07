@@ -217,3 +217,121 @@ def test_gpulock_never_breaks_a_live_lock(iso, monkeypatch):
     finally:
         p.kill()
         p.wait()
+
+
+def _record(jw, jid, pid, started=None, **kw):
+    os.makedirs(jw.JOBS, exist_ok=True)
+    log = os.path.join(jw.JOBS, jid + '.log')
+    open(log, 'w').write('=== jobwatch start\n')
+    j = dict(id=jid, name=jid, log=log, argv=['x'], cwd=ROOT, resumable=True, started=started or time.time(),
+             status='running', pid=pid, pid_since=time.time(), runner_pid=None, rc=None, ended=None, restarts=0, env={})
+    j.update(kw)
+    jw._save(j)
+    return j
+
+
+def test_job_ids_match_by_whole_parts_never_by_digits(iso):
+    """`vf stop 1234` (no such terminal pid) once stopped a job whose id merely contained 1234."""
+    from vf import status, ui
+    jw = jobwatch()
+    p = sleeper()
+    try:
+        jid = '20261207_101234_build_demo_ep01_ab12'
+        _record(jw, jid, p.pid)
+        for key in ('1234', 'pid 1234', '101234'):
+            assert not jw.match_id(key, jid)
+            with pytest.raises(ui.UsageError, match='terminal command'):
+                status._find(jw, key, need_alive=True)
+            with pytest.raises(ui.UsageError):
+                status.stop_main([key, '--grace', '1'])
+        assert p.poll() is None   # still running
+        for key in ('build_demo', 'demo_ep01', 'ep01', jid, '20261207_1012', 'ab12'):
+            assert jw.match_id(key, jid), key
+        for key in ('uild', 'demo_ep0', 'emo'):
+            assert not jw.match_id(key, jid), key
+        assert status._find(jw, 'demo_ep01', need_alive=True)['id'] == jid
+    finally:
+        p.kill()
+        p.wait()
+
+
+def test_stop_marks_stopped_before_killing(iso, monkeypatch):
+    """A survivor (exit 1) must not leave the record looking KILLED: it would be restarted automatically."""
+    from types import SimpleNamespace
+    from vf import procid
+    jw = jobwatch()
+    p = sleeper()
+    try:
+        j = _record(jw, '20261207_090000_build_demo_ep01_cd34', p.pid)
+        jw._PROCID[:] = [SimpleNamespace(alive=procid.alive, kill_tree=lambda *a, **k: False)]   # a survivor
+        with pytest.raises(SystemExit) as e:
+            jw.cmd_stop(SimpleNamespace(id='demo_ep01', hours=48, grace=1))
+        assert e.value.code == 1
+        rec = jw._load(os.path.join(jw.JOBS, j['id'] + '.json'))
+        assert rec['status'] == 'stopped' and rec['resumable'] is False
+        p.kill()
+        p.wait()
+        c = jw.classify(rec, 10 ** 9)
+        assert c['status'] == 'STOPPED' and not jw._due(rec, c)
+    finally:
+        if p.poll() is None:
+            p.kill()
+            p.wait()
+
+
+def test_stop_finds_a_job_older_than_48h(iso, monkeypatch):
+    from types import SimpleNamespace
+    from vf import status
+    jw = jobwatch()
+    monkeypatch.setattr(jw, '_boot_time', lambda: 0.0)   # the record predates this container's boot
+    p = sleeper()
+    try:
+        j = _record(jw, '20261201_080000_build_demo_ep02_ef56', p.pid, started=time.time() - 100 * 3600)
+        jw.cmd_stop(SimpleNamespace(id=j['id'], hours=48, grace=1))   # the exact id, default window
+        p.wait(10)
+        assert jw._load(os.path.join(jw.JOBS, j['id'] + '.json'))['status'] == 'stopped'
+    finally:
+        if p.poll() is None:
+            p.kill()
+            p.wait()
+    seen = []
+    monkeypatch.setattr(status, '_find', lambda *a, **k: dict(id='old_job'))
+    monkeypatch.setattr(subprocess, 'run', lambda args, **k: seen.append(args) or SimpleNamespace(returncode=0))
+    assert status.stop_main(['old_job']) == 0
+    assert '--hours' in seen[0] and float(seen[0][seen[0].index('--hours') + 1]) > 10 ** 4
+
+
+def test_run_detach_until_lint_takes_no_gpu_slot(iso, monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    from vf import runner
+    ep = tmp_path / 'series' / 'demo' / 'ep01'
+    ep.mkdir(parents=True)
+    (ep / 'episode.yaml').write_text('shots: []\n')
+    seen = []
+    monkeypatch.setattr(runner.subprocess, 'run', lambda args, **k: seen.append(args) or SimpleNamespace(returncode=0))
+    for until in ('lint', 'gen'):
+        assert runner.run(str(ep / 'episode.yaml'), until=until, detach=True) == 0
+        assert '--no-slot' in seen[-1][:seen[-1].index('--')]
+    assert runner.run(str(ep / 'episode.yaml'), until='voices', detach=True) == 0
+    assert '--no-slot' not in seen[-1]
+
+
+def test_runner_keeps_stopped_status(iso):
+    """A job stopped on purpose stays STOPPED when its runner records the exit afterwards."""
+    jw = jobwatch()
+    import threading
+    from types import SimpleNamespace
+    j = _record(jw, '20261207_070000_cut_demo_ep01_aa11', None, status='starting', slot=False,
+                argv=[sys.executable, '-c', 'import time; time.sleep(1.5); raise SystemExit(3)'])
+    path = os.path.join(jw.JOBS, j['id'] + '.json')
+    th = threading.Thread(target=jw.cmd_runner, args=(SimpleNamespace(id=j['id']),))
+    th.start()
+    t = time.time() + 10
+    while jw._load(path)['status'] != 'running' and time.time() < t:
+        time.sleep(0.05)
+    rec = jw._load(path)
+    rec.update(status='stopped', resumable=False)   # what `jobwatch stop` writes first
+    jw._save(rec)
+    th.join(20)
+    rec = jw._load(path)
+    assert rec['rc'] == 3 and rec['status'] == 'stopped'

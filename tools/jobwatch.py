@@ -34,7 +34,17 @@ import sys
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-JOBS = os.environ.get('VF_JOBS_DIR') or os.path.join(ROOT, 'jobs')   # VF_JOBS_DIR: tests, other checkouts
+
+
+def _repo_path(v, default):
+    """Relative VF_JOBS_DIR = relative to the repo folder, not the cwd (as vf/procid.py repo_path)."""
+    v = os.path.expanduser(v or default)
+    if os.sep == '/' and '\\' in v and not os.path.isabs(v):
+        v = v.replace('\\', '/')
+    return os.path.normpath(os.path.join(ROOT, v))
+
+
+JOBS = _repo_path(os.environ.get('VF_JOBS_DIR'), 'jobs')   # VF_JOBS_DIR: tests, other checkouts
 MAX_RESTARTS = 3   # automatic restarts of one job; past it (or the same cause twice) a person looks at the log
 DETACHED_PROCESS = 0x00000008
 CREATE_NEW_PROCESS_GROUP = 0x00000200
@@ -313,14 +323,37 @@ def cmd_runner(a):
                 note(f'=== THERMAL KILL: guard failed to start ({e}); job stopped')
                 p.kill()
         try:
-            rc = p.wait()
+            rc = _wait_guarded(p, guard, thermal, note)
         finally:
             if guard:
                 guard.close()
         out.write(f"\n=== jobwatch end {time.strftime('%Y-%m-%d %H:%M:%S')} rc={rc}\n".encode())
     job = _load(path) or job
-    job.update(rc=rc, ended=time.time(), status='ok' if rc == 0 else 'failed')
+    job.update(rc=rc, ended=time.time(), status='stopped' if job.get('status') == 'stopped' else
+               'ok' if rc == 0 else 'failed')
     _save(job)
+
+
+def _wait_guarded(p, guard, thermal, note, every=5.0):
+    """Wait for the job; if its thermal guard thread dies (it never returns but after a thermal kill), the job is
+    unguarded: stop it (fail closed) instead of letting it run on."""
+    while True:
+        try:
+            return p.wait(timeout=every)
+        except subprocess.TimeoutExpired:
+            pass
+        if guard is not None and not guard.alive() and not guard.killed:
+            note('=== THERMAL KILL: the thermal guard stopped working; job stopped (fail closed). Cached work is kept: '
+                 'rerun it (vf restart)')
+            guard.killed = 'guard thread died'
+            try:
+                thermal.kill_tree(p.pid)
+            except Exception:
+                pass
+            try:
+                p.kill()
+            except OSError:
+                pass
 
 
 def _boot_time():
@@ -386,6 +419,19 @@ def _recent(hours):
             if isinstance(j, dict) and j.get('id') and j.get('log') and time.time() - j.get('started', 0) < hours * 3600:
                 out.append(j)
     return out
+
+
+def match_id(key, jid):
+    """Does `key` name job `jid`? The exact id, a prefix of it, or whole underscore-separated parts in a row
+    (`build_demo_ep01`, `ep01`), never an arbitrary substring: `vf stop 1234` once stopped a job whose id held
+    those digits. An all-digit key never names a job (it is a terminal build's pid)."""
+    key = (key or '').strip()
+    if not key or key.isdigit():
+        return False
+    if jid == key or jid.startswith(key):
+        return True
+    k, parts = key.strip('_').split('_'), jid.split('_')
+    return any(parts[i:i + len(k)] == k for i in range(len(parts) - len(k) + 1))
 
 
 def _orphan_builds():
@@ -464,7 +510,7 @@ def cmd_restart(a):
     jobs = _recent(a.hours if not a.id else 24 * 365 * 10)
     due = []
     for j in reversed(jobs):   # newest first: a restart without an id takes the most recent job that needs it
-        if a.id and a.id not in j['id']:
+        if a.id and not match_id(a.id, j['id']):
             continue
         c = classify(j, 10 ** 9)
         if not _due(j, c):
@@ -495,7 +541,11 @@ def cmd_stop(a):
     """Stop a job on purpose: the job's tree first, gracefully (Ctrl+C), by force after --grace s, then the runner (it
     holds the GPU slot until the tree is gone). Cached work is kept; the job is marked stopped and `restart` leaves it
     alone. Exit 1 when a process survived."""
-    jobs = [j for j in _recent(a.hours) if a.id in j['id']]
+    exact = _load(os.path.join(JOBS, os.path.basename(a.id) + '.json'))   # an exact id: found at any age (vf stop)
+    if isinstance(exact, dict) and exact.get('id') == a.id and exact.get('log'):
+        jobs = [exact]
+    else:
+        jobs = [j for j in _recent(a.hours) if match_id(a.id, j['id'])]
     if len(jobs) != 1:
         _die(f"{'no job' if not jobs else 'several jobs'} matching {a.id!r} in the last {a.hours:g} h"
              + (': ' + ', '.join(j['id'] for j in jobs) if jobs else ''))
@@ -505,6 +555,11 @@ def cmd_stop(a):
         print(f"{j['id']} is not running ({c['status']}): nothing to stop")
         return
     P = _p()
+    # marked stopped BEFORE anything is killed: if a process survives (exit 1 below), the record still says stopped,
+    # so the job never shows KILLED and is never restarted automatically
+    j = _load(os.path.join(JOBS, j['id'] + '.json')) or j
+    j.update(status='stopped', resumable=False)
+    _save(j)
     gone = True
     if _alive(j.get('pid'), j.get('pid_since')):
         gone = P.kill_tree(j['pid'], grace=a.grace)

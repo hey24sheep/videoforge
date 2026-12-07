@@ -107,7 +107,9 @@ The demo series uses only bundled images, a video loop and a music pad, so it te
 
 ## Configuration
 `vf config` lists every setting with its value and where it came from. `vf config set VF_ENCODER cpu` saves a value
-to `vf.config.json` (not committed); an environment variable wins over the file.
+to `vf.config.json` (not committed); an environment variable wins over the file. `VF_CONFIG_FILE` (environment only)
+points at another settings file. Relative folder settings (`VF_GLOBAL_CACHE`, `VF_JOBS_DIR`, `VF_STATE_DIR`) are
+relative to the repo folder, never the folder a command runs from.
 
 | Variable | Default | What it sets |
 |---|---|---|
@@ -130,6 +132,14 @@ to `vf.config.json` (not committed); an environment variable wins over the file.
 | `VF_TEMP_MAX` | `80` | °C: a job pauses when the CPU, GPU or RAM sensor reaches this ([thermal guard](#thermal-guard)) |
 | `VF_TEMP_RESUME` | `70` | °C: a paused job resumes when every sensor is at or below this |
 | `VF_THERMAL` | `1` | `0` = no thermal guard |
+| `VF_TEMP_POLL`, `VF_TEMP_FAST_POLL` | `10`, `2` | seconds between reads while cool / once warm (fast poll at least 0.5) |
+| `VF_TEMP_HOLD`, `VF_TEMP_CRIT_HOLD` | `10`, `3` | seconds a reading stays at a limit before the guard acts |
+| `VF_TEMP_BLIND` | `3` | polls without a sensor (or with one lost) before a job is paused |
+| `VF_TEMP_ZONE` | `limit` | `watch` = the ACPI zone no longer pauses or stops jobs |
+
+Thermal settings may always be made stricter. A looser value (a higher limit, slower reads, longer holds, more blind
+polls, `VF_TEMP_ZONE watch`, `VF_THERMAL 0`) needs `vf config set ... --force`, which also saves `VF_TEMP_FORCE 1`;
+without it the guard caps every value at its default, whatever the file or environment says.
 
 ## Thermal guard
 `vf thermal` shows the CPU, GPU and RAM temperatures. Every job started with `tools/jobwatch.py run` runs under six
@@ -141,7 +151,12 @@ layers, tuned so a laptop in a 45 °C room stays under 80 °C:
 4. **Pause**: reads every 2 s once warm; at `VF_TEMP_MAX` (80 °C) the job is suspended until every sensor is back at 70 °C (`=== THERMAL pause`).
 5. **Emergency stop**: at `VF_TEMP_CRIT` (88 °C), or 20 min over 80 °C while paused, the job is killed
    (`=== THERMAL KILL`; cached work survives, rerun when cool).
-6. **Fail closed**: no readable sensor for 3 polls pauses the job; a guard that cannot load means the job does not start.
+6. **Fail closed**: no readable sensor for 3 polls pauses the job, and so does losing any sensor that read when the
+   job started (e.g. the CPU reader gone while the GPU still reads). An error inside the guard pauses the job; a guard
+   that cannot load means the job does not start, and a job whose guard thread dies is stopped.
+
+The guard runs on Windows and on Linux/macOS (SIGSTOP / SIGCONT, nice, CPU affinity on Linux). Off Windows it reads
+only nvidia-smi (GPU) and LibreHardwareMonitor; with no readable sensor a job starts only with `VF_THERMAL=0`.
 
 Every limit acts only after the reading stays there for `VF_TEMP_HOLD` seconds (10; emergency stop 3), so a 1-2 s sensor
 spike does not stop a build.

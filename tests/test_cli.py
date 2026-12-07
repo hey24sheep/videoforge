@@ -49,6 +49,33 @@ def test_cwd_rewrites_only_paths(tmp_path):
     assert _cwd_args(['logs', 'short'], c, r) == ['logs', 'short']   # a job name
 
 
+def _boom():
+    raise RuntimeError('internal')
+
+
+def _usage():
+    raise ui.UsageError('bad argument')
+
+
+def _argparse():
+    import argparse
+    argparse.ArgumentParser(prog='vf x').parse_args(['--nope'])
+
+
+@pytest.mark.parametrize('fn,code', [(_boom, 1), (lambda: {}['k'], 1), (_usage, 2), (_argparse, 2)])
+def test_exit_codes_internal_error_vs_usage(fn, code, monkeypatch, capsys):
+    """0 ok, 1 a gate failed or an internal error, 2 a usage mistake: an unexpected exception is not a usage error."""
+    monkeypatch.delenv('VF_JOB', raising=False)
+    monkeypatch.delenv('VF_DEBUG', raising=False)
+    import argparse
+    monkeypatch.setattr(argparse.ArgumentParser, 'error', argparse.ArgumentParser.error)   # run_main patches it
+    with pytest.raises(SystemExit) as e:
+        ui.run_main(fn)
+    assert e.value.code == code
+    out = capsys.readouterr()
+    assert 'FAIL' in out.err + out.out
+
+
 @pytest.mark.parametrize('n', ['0', '-3'])
 def test_logs_n_must_be_positive(n):
     from vf.status import logs_main

@@ -57,13 +57,15 @@ def run(target, until='keyframes', preview=False, detach=False, log=print, forma
         log(f'--until {until} needs --formats (e.g. short or yt,short)')
         return 2
     if detach:
-        if STAGES.index(until) > STAGES.index('lint'):
+        gpu = STAGES.index(until) > STAGES.index('lint')   # gen + lint only: CPU work, no GPU job slot (as MCP does)
+        if gpu:
             from .build import one_job
             one_job()
         epdir = os.path.dirname(os.path.abspath(target))
         name = '_'.join(['run', os.path.basename(os.path.dirname(epdir)), os.path.basename(epdir)])
         args = [_py(), os.path.join(ROOT, 'tools', 'jobwatch.py'), 'run', '--name', name, '--resumable', '--env', 'VF_GC=0',
-                '--env', 'PYTHONIOENCODING=utf-8', '--', _py(), '-m', 'vf', 'run', target, '--until', until] + \
+                '--env', 'PYTHONIOENCODING=utf-8'] + ([] if gpu else ['--no-slot']) + \
+               ['--', _py(), '-m', 'vf', 'run', target, '--until', until] + \
                (['--formats', fmts] if fmts else []) + (['--preview'] if preview else []) + \
                (['--allow-encode'] if os.environ.get('VF_ALLOW_ENCODE') == '1' else [])
         return subprocess.run(args, cwd=ROOT).returncode
