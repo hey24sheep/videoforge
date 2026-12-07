@@ -37,56 +37,92 @@ def _ago(sec):
     return f'{sec // 3600}h{sec % 3600 // 60:02d}m' if sec >= 3600 else f'{sec // 60}m{sec % 60:02d}s'
 
 
-def _pid_alive(pid):
-    if os.name == 'nt':
-        return _jobwatch()._alive(pid)
+def _pid_alive(pid, since=None):
+    from .procid import alive
+    return alive(pid, since)
+
+
+def _term_name(b):
+    """`<cmd>_<series>_<ep>` of a terminal process record (the same names jobs get)."""
+    ep = b.get('episode')
+    parts = os.path.normpath(ep).split(os.sep)[-3:-1] if ep else []
+    return '_'.join([b.get('cmd') or 'build'] + parts)
+
+
+def _keep_evidence(b, status='killed'):
+    """A terminal process that ended without cleaning up (killed, or stopped by vf stop): its log moves to jobs/ with a
+    record, so vf status lists it as KILLED / STOPPED and vf logs still shows what happened (it used to be deleted)."""
+    if not b.get('log') or not os.path.isfile(b['log']):
+        return None
+    jw = _jobwatch()
+    since = b.get('since') or os.path.getmtime(b['log'])
+    job = dict(id=time.strftime('%Y%m%d_%H%M%S', time.localtime(since)) + f"_{_term_name(b)}_pid{b.get('pid')}",
+               name=_term_name(b) + ' (terminal)', argv=[b.get('cmd') or 'build'] + ([b['episode']] if b.get('episode') else []),
+               cwd=ROOT, log=None, env={}, resumable=False, slot=False, terminal=True, started=since,
+               status=status, runner_pid=None, pid=b.get('pid'), pid_since=since, restarts=0,
+               rc=130 if status == 'stopped' else None, ended=time.time() if status == 'stopped' else None)
+    jw._create(job)
+    job['log'] = os.path.join(jw.JOBS, job['id'] + '.log')
     try:
-        os.kill(int(pid), 0)
-    except (OSError, ValueError):
-        return False
-    try:   # a zombie (ended, not yet reaped) still answers kill 0
-        return 'Z' not in open(f'/proc/{int(pid)}/stat').read().rsplit(')', 1)[1].split()[0]
-    except (OSError, IndexError):
-        return True
+        import shutil
+        shutil.move(b['log'], job['log'])
+    except OSError:
+        job['log'] = b['log']
+    jw._save(job)
+    return job['id']
+
+
+def _drop(d, pid):
+    for ext in ('json', 'term', 'log'):
+        try:
+            os.remove(os.path.join(d, f'{pid}.{ext}'))
+        except OSError:
+            pass
 
 
 def _shell_builds():
-    """vf builds running in a terminal (not under jobwatch): cache/builds/<pid>.json while they run."""
-    d = os.path.join(ROOT, 'cache', 'builds')
-    out = []
+    """vf GPU commands running in a terminal (not under jobwatch): cache/builds/<pid>.json while they run (<pid>.term
+    for vf cut / vf run, whose child builds register themselves)."""
+    from . import procid
+    d = procid.builds_dir()
+    recs = []
     for f in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+        if not f.endswith(('.json', '.term')):
+            continue
         try:
             b = json.load(open(os.path.join(d, f)))
         except (OSError, ValueError):
             continue
         if b.get('job'):   # a jobwatch job: listed under its own id
             continue
-        if not _pid_alive(b.get('pid')):   # ended without cleaning up (killed): drop its record and log
-            for ext in ('json', 'log'):
-                try:
-                    os.remove(os.path.join(d, f"{b.get('pid')}.{ext}"))
-                except OSError:
-                    pass
+        if not _pid_alive(b.get('pid'), b.get('since')):   # ended without cleaning up (killed): keep its log as a job
+            try:
+                _keep_evidence(b)
+            except OSError:
+                pass
+            _drop(d, b.get('pid'))
             continue
-        if b.get('pid') != os.getpid() and _pid_alive(b.get('pid')):
-            ep = b.get('episode')
-            name = ('build_' + '_'.join(os.path.normpath(ep).split(os.sep)[-3:-1])) if ep else 'build'
-            fm = b.get('formats')
-            what = (f" {','.join(fm) if isinstance(fm, list) else fm}" if fm else '') + (' preview' if b.get('preview') else '')
-            out.append(dict(id=f'pid {b["pid"]}', name=f'{name}{what} (terminal)', status='running', stage=None,
-                            argv=['--preview'] if b.get('preview') else [], episode=ep,
-                            elapsed=time.time() - b.get('since', time.time()), log_age_min=None,
-                            last='in a terminal: Ctrl+C there or vf stop ' + str(b['pid']) + '; --detach next time '
-                                 'survives closing the terminal', cause=None, log=b.get('log'), pid=b['pid']))
+        recs.append(b)
+    out = []
+    for b in recs:
+        if b.get('pid') == os.getpid():
+            continue
+        fm = b.get('formats')
+        what = (f" {','.join(fm) if isinstance(fm, list) else fm}" if fm else '') + (' preview' if b.get('preview') else '')
+        out.append(dict(id=f'pid {b["pid"]}', name=f'{_term_name(b)}{what} (terminal)', status='running', stage=None,
+                        argv=['--preview'] if b.get('preview') else [], episode=b.get('episode'),
+                        elapsed=time.time() - b.get('since', time.time()), log_age_min=None,
+                        last='in a terminal: Ctrl+C there or vf stop ' + str(b['pid']) + '; --detach next time '
+                             'survives closing the terminal', cause=None, log=b.get('log'), pid=b['pid'],
+                        since=b.get('since'), cmd=b.get('cmd') or 'build'))
     return out
 
 
 def busy(hours=48):
-    """Ids of every live job (terminal builds and jobwatch jobs running or stalled): the one answer to "is the GPU in
-    use" for --detach, doctor, the GUI and MCP."""
-    jw = _jobwatch()
-    return [b['id'] for b in _shell_builds()] + \
-        [j['id'] for j in jw._recent(hours) if jw.classify(j, 12)['status'] in ('running', 'STALLED')]
+    """Ids of every live GPU job: the GPU job slot's holder (vf/procid.py), jobwatch jobs running or stalled, terminal
+    builds: the one answer to "is the GPU in use" for --detach, doctor, the GUI and MCP."""
+    sh = [b['id'] for b in _shell_builds()]
+    return list(dict.fromkeys(sh + _jobwatch().busy(exclude=os.environ.get('VF_JOB_ID'), hours=hours)))
 
 
 def collect(hours=48, show_all=False):
@@ -253,8 +289,11 @@ def logs_main(argv):
     ap = argparse.ArgumentParser(prog='vf logs', description="a job's log: the newest job unless you name one")
     ap.add_argument('job', nargs='?', default='', help='job id or a unique part of it (default: newest job)')
     ap.add_argument('-f', '--follow', action='store_true', help='keep printing new lines until Ctrl+C')
-    ap.add_argument('-n', '--lines', type=int, default=40, help='lines from the end (default 40)')
+    ap.add_argument('-n', '--lines', type=int, default=40, help='lines from the end (default 40, at least 1)')
     a = ap.parse_args(argv)
+    if a.lines < 1:
+        from .ui import UsageError
+        raise UsageError(f'-n {a.lines}: give the number of lines from the end, 1 or more')
     sh = _shell(a.job) if a.job else None
     if sh:
         return _shell_log(sh, a.lines, a.follow)
@@ -298,7 +337,7 @@ def _shell_log(b, n=40, follow=False, quiet=False):
             return 0
         last = None
         try:
-            while _pid_alive(b['pid']):
+            while _pid_alive(b['pid'], b.get('since')):
                 chunk = f.read().decode('utf-8', 'replace')
                 if chunk and not quiet:
                     sys.stdout.write(chunk)
@@ -361,26 +400,28 @@ def stop_main(argv):
     import argparse, subprocess
     ap = argparse.ArgumentParser(prog='vf stop', description='stop a running job; cached work is kept')
     ap.add_argument('job', help='job id or a unique part of it (vf status lists them)')
+    ap.add_argument('--grace', type=float, default=10.0, metavar='SECONDS',
+                    help='time for a clean stop (like Ctrl+C) before the whole process tree is killed (default 10)')
     a = ap.parse_args(argv)
     sh = _shell(a.job)
-    if sh:   # a build started in a terminal: stop its process tree like Ctrl+C would
-        from . import ui
-        if os.name == 'nt':
-            subprocess.run(['taskkill', '/PID', str(sh['pid']), '/T'], capture_output=True)
-        else:
-            import signal
-            pid = int(sh['pid'])
-            os.kill(pid, signal.SIGINT)   # like Ctrl+C: the build cleans up
-            for _ in range(20):
-                time.sleep(0.5)
-                if not _pid_alive(pid):
-                    break
-            else:   # SIGINT is ignored by a build started with `&`: end it the hard way
-                os.kill(pid, signal.SIGTERM)
-        ui.ok(f"stopped the terminal build (pid {sh['pid']}); cached work is kept")
+    from . import ui
+    if sh:   # a command started in a terminal: Ctrl+C first, then its whole tree by force
+        from .procid import kill_tree
+        if not kill_tree(sh['pid'], grace=a.grace):
+            ui.fail(f"pid {sh['pid']} (or one of its children) is still running: end it in the task manager")
+            return 1
+        from .procid import builds_dir
+        b = dict(sh, log=sh.get('log'), episode=sh.get('episode'))
+        try:
+            _keep_evidence(b, 'stopped')
+        except OSError:
+            pass
+        _drop(builds_dir(), sh['pid'])
+        ui.ok(f"stopped the terminal {sh['cmd']} (pid {sh['pid']}); cached work is kept")
         return 0
     j = _find(_jobwatch(), a.job, need_alive=True)
-    return subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'jobwatch.py'), 'stop', '--id', j['id']]).returncode
+    return subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'jobwatch.py'), 'stop', '--id', j['id'],
+                           '--grace', str(a.grace)]).returncode
 
 
 def restart_main(argv):

@@ -5,43 +5,16 @@
         ...
 
 Command line (for ad-hoc scripts): python -m vf.gpulock status
-A lock older than `stale` seconds whose owner process is gone is broken automatically.
+A lock whose owner process is gone (or whose pid now names a newer process) is broken automatically. Creating and
+breaking the lock happen under a short OS mutex (gpu.lock.mutex), so a waiter can never delete the fresh lock another
+process has just taken in place of the stale one.
 """
-import json, os, sys, threading, time
+import contextlib, json, os, sys, threading, time
+
+from .procid import alive as _alive   # noqa: F401  (vf/gc.py imports _alive from here)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PATH = os.path.join(ROOT, 'cache', 'gpu.lock')
-
-
-def _ctime(pid):
-    """Process creation time (Windows reuses pids: a live pid alone doesn't prove the lock owner is alive)."""
-    try:
-        import psutil
-        return psutil.Process(pid).create_time()
-    except Exception:
-        return None
-
-
-def _alive(pid, since=None):
-    try:
-        import psutil
-        if not psutil.pid_exists(pid):
-            return False
-        c = _ctime(pid)
-        return c is None or since is None or c <= since + 1.0  # a process born after the lock was taken is a reused pid
-    except ImportError:
-        if os.name == 'nt':
-            import ctypes
-            h = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)
-            if h:
-                ctypes.windll.kernel32.CloseHandle(h)
-                return True
-            return False
-        try:
-            os.kill(pid, 0)
-            return True
-        except OSError:
-            return False
 
 
 def owner():
@@ -58,6 +31,17 @@ def owner():
 # lock is taken by the outermost holder only.
 _tlock = threading.RLock()
 _depth = [0]
+
+
+@contextlib.contextmanager
+def _mutex():
+    """Short OS lock around reading, breaking and creating gpu.lock (released by the OS if this process dies)."""
+    from .procid import wait_lock, unlock
+    fd = wait_lock(PATH + '.mutex', 30)
+    try:
+        yield
+    finally:
+        unlock(fd)
 
 
 class gpu_lock:
@@ -86,38 +70,40 @@ class gpu_lock:
         t0 = time.time()
         said = False
         while True:
-            try:
-                fd = os.open(PATH, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-                with os.fdopen(fd, 'w', encoding='utf-8') as f:
-                    json.dump(dict(pid=os.getpid(), what=self.what, since=time.time()), f)
-                return
-            except FileExistsError:
-                o = owner()
-                if o is None or not _alive(int(o.get('pid', -1)), o.get('since')):
-                    try:
-                        os.remove(PATH)  # owner died without releasing (or its pid was reused)
-                    except OSError:
-                        pass
-                    continue
-                if int(o.get('pid', -1)) == os.getpid():
-                    os.remove(PATH)  # our own stale entry (an earlier holder in this process crashed mid-release)
-                    continue
-                if not said:
-                    print(f'[gpu-lock] waiting for pid {o.get("pid")} ({o.get("what")})', file=sys.stderr, flush=True)
-                    said = True
-                if time.time() - t0 > self.wait:
-                    raise TimeoutError(f'GPU busy: {o}')
-                time.sleep(self.poll)
+            with _mutex():
+                try:
+                    fd = os.open(PATH, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                    with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                        json.dump(dict(pid=os.getpid(), what=self.what, since=time.time()), f)
+                    return
+                except FileExistsError:
+                    o = owner()
+                    # owner died without releasing, its pid was reused, or our own stale entry (an earlier holder in
+                    # this process crashed mid-release): break it. Under the mutex nobody can have replaced it since.
+                    if o is None or not _alive(int(o.get('pid', -1)), o.get('since')) or \
+                            int(o.get('pid', -1)) == os.getpid():
+                        try:
+                            os.remove(PATH)
+                        except OSError:
+                            pass
+                        continue
+            if not said:
+                print(f'[gpu-lock] waiting for pid {o.get("pid")} ({o.get("what")})', file=sys.stderr, flush=True)
+                said = True
+            if time.time() - t0 > self.wait:
+                raise TimeoutError(f'GPU busy: {o}')
+            time.sleep(self.poll)
 
     def __exit__(self, *exc):
         _depth[0] -= 1
         try:
             if _depth[0] == 0:
-                o = owner()
-                if o and int(o.get('pid', -1)) == os.getpid():
-                    try:
-                        os.remove(PATH)
-                    except OSError:
-                        pass
+                with _mutex():
+                    o = owner()
+                    if o and int(o.get('pid', -1)) == os.getpid():
+                        try:
+                            os.remove(PATH)
+                        except OSError:
+                            pass
         finally:
             _tlock.release()

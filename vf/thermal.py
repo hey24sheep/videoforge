@@ -32,24 +32,47 @@ Sensors (Windows, no admin rights):
 Nothing here changes system, power or driver settings: it only slows, pauses or stops videoforge's own processes.
 Standard library only: the runner and the gen venvs import it.
 """
-import json, os, re, subprocess, sys, time, urllib.request
+import json, math, os, re, subprocess, sys, time, urllib.request
 
 NO_WINDOW = 0x08000000 if os.name == 'nt' else 0
 
 
+# Owner defaults (C, and minutes for HOT_MIN). limits() never goes above them unless VF_TEMP_FORCE=1 (what
+# `vf config set ... --force` stores): an env value or a hand-edited file cannot quietly loosen the guard.
+SAFE = dict(VF_TEMP_MAX=80.0, VF_TEMP_SOFT=72.0, VF_TEMP_RESUME=70.0, VF_TEMP_CRIT=88.0, VF_TEMP_HOT_MIN=20.0)
+
+
+def _num(name, default, lo=None, hi=None, cast=float):
+    """A finite setting within [lo, hi]; anything else (NaN, inf, text, out of range) is the default. NaN once
+    disabled every comparison: no pause, no kill."""
+    try:
+        x = cast(float(os.environ.get(name, default)))
+    except (TypeError, ValueError, OverflowError):
+        return default
+    if not math.isfinite(x) or (lo is not None and x < lo) or (hi is not None and x > hi):
+        return default
+    return x
+
+
 def limits():
+    """The guard's limits from the settings, sanitised at run time whatever their source: resume < soft < max < crit."""
     e = os.environ.get
-    mx = float(e('VF_TEMP_MAX', 80))
-    soft = min(float(e('VF_TEMP_SOFT', 72)), mx - 1)
+    forced = e('VF_TEMP_FORCE') == '1'
+
+    def safe(name, lo, hi):
+        x = _num(name, SAFE[name], lo, hi)
+        return x if forced else min(x, SAFE[name])
+    mx = safe('VF_TEMP_MAX', 30, 110)
+    soft = min(safe('VF_TEMP_SOFT', 25, 110), mx - 1)
     cores = os.cpu_count() or 2
     return dict(on=e('VF_THERMAL', '1') != '0', max=mx, soft=soft,
-                resume=min(float(e('VF_TEMP_RESUME', 70)), soft),
-                crit=max(float(e('VF_TEMP_CRIT', 88)), mx + 1), hot_min=float(e('VF_TEMP_HOT_MIN', 20)),
-                poll=max(2.0, float(e('VF_TEMP_POLL', 10))), blind=int(e('VF_TEMP_BLIND', 3)),
-                cpu_offset=float(e('VF_TEMP_CPU_OFFSET', 8)),
-                cores=max(2, min(cores, int(e('VF_CPU_CORES', 0)) or cores // 4)),
-                recover=float(e('VF_TEMP_RECOVER', 60)),
-                hold=max(0.0, float(e('VF_TEMP_HOLD', 10))), crit_hold=max(0.0, float(e('VF_TEMP_CRIT_HOLD', 3))),
+                resume=min(safe('VF_TEMP_RESUME', 20, 110), soft - 1),
+                crit=max(safe('VF_TEMP_CRIT', 30, 120), mx + 1), hot_min=safe('VF_TEMP_HOT_MIN', 0.5, 240),
+                poll=max(2.0, _num('VF_TEMP_POLL', 10.0, 0, 600)), blind=_num('VF_TEMP_BLIND', 3, 1, 1000, int),
+                cpu_offset=_num('VF_TEMP_CPU_OFFSET', 8.0, 0, 40),
+                cores=max(2, min(cores, _num('VF_CPU_CORES', 0, 0, 4096, int) or cores // 4)),
+                recover=_num('VF_TEMP_RECOVER', 60.0, 0, 3600),
+                hold=_num('VF_TEMP_HOLD', 10.0, 0, 600), crit_hold=_num('VF_TEMP_CRIT_HOLD', 3.0, 0, 600),
                 priority=e('VF_JOB_PRIORITY', 'below_normal'))
 
 

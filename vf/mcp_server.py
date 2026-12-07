@@ -112,7 +112,8 @@ def _job(name, argv, env=None, gpu=True):
         if busy:
             return dict(ok=False, busy=busy, error='another job is running: one GPU job at a time',
                         hint='poll job_status until it ends, or job_stop(<id>) if the user wants it stopped')
-    cmd = [PY, 'tools/jobwatch.py', 'run', '--name', re.sub(r'[^\w-]', '_', name), '--resumable']
+    cmd = [PY, 'tools/jobwatch.py', 'run', '--name', re.sub(r'[^\w-]', '_', name), '--resumable'] + \
+          ([] if gpu else ['--no-slot'])   # a CPU job may run beside a GPU job
     for k, v in (env or {}).items():
         cmd += ['--env', f'{k}={v}']
     p = subprocess.run(cmd + ['--'] + argv, cwd=ROOT, capture_output=True, text=True)
@@ -123,6 +124,19 @@ def _job(name, argv, env=None, gpu=True):
                     hint='run doctor(); the output above says what jobwatch refused')
     return dict(ok=True, job=m.group(1), log=f'jobs/{m.group(1)}.log',
                 next='poll job_status(job) until it is ok / FAILED; job_log(job) shows the tail')
+
+
+def _name(cmd, ep):
+    """Job name `<cmd>_<series>_<ep>`, as the CLI's --detach names it (vf wait ep02 finds both)."""
+    p = os.path.join(ROOT, ep)
+    d = p if os.path.isdir(p) else os.path.dirname(p)   # an episode folder, or a file in it
+    return '_'.join([cmd, os.path.basename(os.path.dirname(d)), os.path.basename(d)])
+
+
+def _env(allow_encode=False, watermark=True):
+    """Job environment as the CLI's --detach sets it: no cache clean-up inside a job (VF_GC=0), text encoders only when
+    asked (VF_ALLOW_ENCODE=0 also overrides a vf.config.json that turns them on), the watermark switch."""
+    return dict(VF_GC='0', VF_ALLOW_ENCODE='1' if allow_encode else '0', **_wm(watermark))
 
 
 def _fmts(formats):
@@ -221,8 +235,8 @@ def keyframes(episode: str, formats: str, allow_encode: bool = False) -> dict:
     prompts are not all cached stops early and says so: ask the user, then rerun with allow_encode=True."""
     ep = _ep(episode)
     formats = _fmts(formats)
-    return _job('mcp_kf', [PY, '-m', 'vf', 'keyframes', ep, '--formats', formats] +
-                (['--allow-encode'] if allow_encode else []), env=dict(VF_GC='0'))
+    return _job(_name('keyframes', ep), [PY, '-m', 'vf', 'keyframes', ep, '--formats', formats] +
+                (['--allow-encode'] if allow_encode else []), env=_env(allow_encode))
 
 
 @tool
@@ -236,7 +250,7 @@ def build(episode: str, formats: str, preview: bool = True, allow_encode: bool =
     formats = _fmts(formats)
     argv = [PY, '-m', 'vf', 'build', ep, '--formats', formats] + (['--preview'] if preview else []) + \
            (['--allow-encode'] if allow_encode else [])
-    return _job('mcp_build', argv, env=dict(VF_GC='0', **_wm(watermark)))
+    return _job(_name('build', ep), argv, env=_env(allow_encode, watermark))
 
 
 @tool
@@ -250,12 +264,14 @@ def run_pipeline(target: str, formats: str = '', until: str = 'keyframes', previ
     t = os.path.relpath(_path(target), ROOT)
     if until not in ('gen', 'lint', 'voices', 'keyframes', 'cut', 'framecheck'):
         return dict(ok=False, error=f'unknown stage {until!r}', hint='gen, lint, voices, keyframes, cut, framecheck')
-    if until not in ('gen', 'lint', 'voices'):
-        if not formats:
-            return dict(ok=False, error=f'until={until} needs formats', hint='ask the user: yt, short or yt,short')
+    if until not in ('gen', 'lint', 'voices') and not formats:
+        return dict(ok=False, error=f'until={until} needs formats', hint='ask the user: yt, short or yt,short')
+    if formats:   # checked whatever the stage (a typo must fail now, not at the next run)
         formats = _fmts(formats)
-    return _job('mcp_run', [PY, '-m', 'vf', 'run', t, '--until', until] + (['--formats', formats] if formats else []) +
-                (['--preview'] if preview else []) + (['--allow-encode'] if allow_encode else []), env=_wm(watermark))
+    return _job(_name('run', t), [PY, '-m', 'vf', 'run', t, '--until', until] +
+                (['--formats', formats] if formats else []) + (['--preview'] if preview else []) +
+                (['--allow-encode'] if allow_encode else []), env=_env(allow_encode, watermark),
+                gpu=until not in ('gen', 'lint'))
 
 
 @tool
@@ -269,7 +285,7 @@ def check(episode: str, video: str = '', formats: str = '', lipsync: bool = True
                     hint='build(episode, formats, preview=True) first, then check')
     argv = [PY, '-m', 'vf', 'check', ep] + (['--video', _path(video)] if video else []) + \
            (['--formats', _fmts(formats)] if formats else []) + ([] if lipsync else ['--no-sync'])
-    return _job('mcp_check', argv, gpu=lipsync)   # without SyncNet the gates are CPU-only
+    return _job(_name('check', ep), argv, gpu=lipsync)   # without SyncNet the gates are CPU-only
 
 
 @tool
@@ -279,8 +295,9 @@ def release_cut(episode: str, formats: str, phone_mb: float = 28.0, allow_encode
     formats: ask the user (yt, short, yt4k; comma list). allow_encode: see keyframes.
     watermark=False leaves out the small hey24sheep.com/videoforge corner mark; please keep it on unless the user
     asks (it is as small as it can be and helps the project grow)."""
-    return _job('mcp_cut', [PY, '-m', 'vf', 'cut', _ep(episode), '--formats', _fmts(formats), '--phone-mb', phone_mb] +
-                (['--allow-encode'] if allow_encode else []), env=_wm(watermark))
+    ep = _ep(episode)
+    return _job(_name('cut', ep), [PY, '-m', 'vf', 'cut', ep, '--formats', _fmts(formats), '--phone-mb', phone_mb] +
+                (['--allow-encode'] if allow_encode else []), env=_env(allow_encode, watermark))
 
 
 @tool
@@ -311,11 +328,13 @@ def job_status(job: str = '') -> dict:
 def job_log(job: str, lines: int = 60) -> str:
     """Last lines of a job's log (progress bars and the CuPy import warning dropped; lint/QC warnings kept).
     job: the id, or a unique part of it."""
-    from .status import _find, _jobwatch
+    from .status import _find, _jobwatch, _shell
     try:
-        j = _find(_jobwatch(), job)
+        j = _shell(job) or _find(_jobwatch(), job)   # `pid N`: a command running in a terminal, as in vf logs
     except (SystemExit, Exception) as e:
         raise ValueError(str(e))
+    if not j.get('log') or not os.path.isfile(j['log']):
+        raise ValueError(f"{j['id']} keeps no log (started by an older vf)")
     txt = open(j['log'], encoding='utf-8', errors='replace').read().replace('\r', '\n').splitlines()
     return '\n'.join([l for l in txt if not _noise(l)][-lines:])
 
@@ -366,20 +385,16 @@ def script_judge_table(out_dir: str) -> dict:
 
 @tool
 def job_stop(job: str) -> dict:
-    """Stop a running job (only when the user asks). Cached work is kept; the job is marked STOPPED."""
-    from .status import _find, _jobwatch
-    try:
-        j = _find(_jobwatch(), job, need_alive=True)
-    except (SystemExit, Exception) as e:
-        return dict(ok=False, error=str(e))
-    r = subprocess.run([PY, 'tools/jobwatch.py', 'stop', '--id', j['id']], cwd=ROOT, capture_output=True, text=True)
-    return dict(ok=r.returncode == 0, job=j['id'], output=(r.stdout + r.stderr).strip())
+    """Stop a running job (only when the user asks): a job id, a unique part of it, or `pid N` for a command running
+    in a terminal (job_status lists both). Cached work is kept; the job is marked STOPPED."""
+    return dict(_vf('stop', job, timeout=120), job=job)   # the CLI's own stop: same lookup, escalation and outcome
 
 
 @tool
 def voices(episode: str) -> dict:
     """GPU job: act and check every dialogue line, then print their timings (set shot/line `at:` from them)."""
-    return _job('mcp_voices', [PY, '-m', 'vf', 'voices', _ep(episode)], env=dict(VF_GC='0'))
+    ep = _ep(episode)
+    return _job(_name('voices', ep), [PY, '-m', 'vf', 'voices', ep], env=_env())
 
 
 @tool

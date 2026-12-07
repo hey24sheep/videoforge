@@ -12,7 +12,7 @@ Order: a real environment variable wins, then vf.config.json, then the default i
 vf/__init__.py, before any module reads its variable, and every child process inherits the result.
 Standard library only: the gen venvs import the vf package too.
 """
-import json, os
+import json, math, os
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FILE = os.path.join(ROOT, 'vf.config.json')
@@ -26,6 +26,8 @@ SETTINGS = [
     ('VF_HF_HOME', _AI + r'\models\hf', 'paths', 'Hugging Face model cache'),
     ('VF_GLOBAL_CACHE', r'.\cache', 'paths', 'shared cache of AI clips, voices, stills'),
     ('VF_FRAMECHECK_DIR', r'.\cache\framecheck', 'paths', 'learned frame checker: features, labels, model'),
+    ('VF_JOBS_DIR', r'.\jobs', 'paths', 'background job records and logs (tools/jobwatch.py)'),
+    ('VF_STATE_DIR', r'.\cache', 'paths', 'GPU job slot lock and terminal-command records (vf/procid.py)'),
     ('VF_FFMPEG', 'a local ffmpeg build', 'paths', 'ffmpeg used by the clip generator'),
     ('VF_RIFE', _AI + r'\tools\rife', 'paths', 'frame interpolation binary'),
     ('VF_ESRGAN', _AI + r'\tools\esrgan', 'paths', 'anime upscaler binary'),
@@ -48,6 +50,8 @@ SETTINGS = [
     ('VF_TEMP_SOFT', '72', 'thermal', 'C: from here jobs are duty-cycled (short rests that grow towards VF_TEMP_MAX)'),
     ('VF_TEMP_CRIT', '88', 'thermal', 'C: emergency stop (job killed; cached work survives)'),
     ('VF_TEMP_HOT_MIN', '20', 'thermal', 'minutes over VF_TEMP_MAX while paused before the emergency stop'),
+    ('VF_TEMP_FORCE', '0', 'thermal', '1 = thermal limits above the safe defaults are used (vf config set ... --force '
+                                      'writes it); else they are capped at the defaults'),
     ('VF_TEMP_AMD', '1', 'thermal', '1 = read the CPU die temperature from the AMD Radeon driver (no admin needed)'),
     ('VF_TEMP_ZONE', 'limit', 'thermal', 'limit (owner 2026-11-15) = the ACPI zone keeps the same pause/kill limits as CPU and GPU; watch = ignored'),
     ('VF_TEMP_CPU_OFFSET', '8', 'thermal', 'C added to the ACPI zone (it reads below the CPU cores under load)'),
@@ -96,13 +100,37 @@ for _n in ('VF_HOST_CACHE_GB', 'VF_DEV_CACHE_GB', 'VF_ENCODE_MIN_RAM', 'VF_ENCOD
            'VF_TEMP_CPU_OFFSET', 'VF_TEMP_RECOVER', 'VF_TEMP_HOLD', 'VF_TEMP_CRIT_HOLD', 'VF_TEMP_POLL',
            'VF_TEMP_FAST_POLL', 'VF_GEN_IDLE', 'VF_GEN_PARK_IDLE', 'VF_GEN_TIMEOUT', 'VF_TALK_PRELOAD'):
     KINDS[_n] = ('num', 0, None)
-for _n in ('VF_LTX_STEPS', 'VF_TEMP_BLIND', 'VF_CPU_CORES', 'VF_TALK_CORES', 'VF_LTX_CORES', 'VF_GEN_PORT'):
+for _n in ('VF_LTX_STEPS', 'VF_TEMP_BLIND', 'VF_CPU_CORES', 'VF_TALK_CORES', 'VF_LTX_CORES'):
     KINDS[_n] = ('int', 0, None)
+KINDS['VF_GEN_PORT'] = ('int', 1024, 65535)
+KINDS['VF_TEMP_FORCE'] = ('choice',) + _FLAGS
 for _n in ('VF_TEMP_MAX', 'VF_TEMP_RESUME', 'VF_TEMP_SOFT', 'VF_TEMP_CRIT', 'VF_TEMP_HOT_MIN'):
     KINDS[_n] = ('num', 20, 110)
 # Owner rule (2026-11-14): CPU, GPU and RAM never pass 80 C. Raising a thermal limit above its default, or turning the
 # guard off, needs --force.
 SAFETY = {'VF_TEMP_MAX', 'VF_TEMP_RESUME', 'VF_TEMP_SOFT', 'VF_TEMP_CRIT', 'VF_TEMP_HOT_MIN'}
+ORDER = ('VF_TEMP_RESUME', 'VF_TEMP_SOFT', 'VF_TEMP_MAX', 'VF_TEMP_CRIT')   # each strictly below the next
+
+
+def _unit(name):
+    return 'min' if name == 'VF_TEMP_HOT_MIN' else 'C'
+
+
+def _order(name, value):
+    """Reason when `name = value` breaks resume < soft < max < crit with the other current values, else None."""
+    if name not in ORDER:
+        return None
+    cur = {n: v for n, v, *_ in rows() if n in ORDER}
+    cur[name] = value
+    try:
+        vals = [float(cur[n]) for n in ORDER]
+    except ValueError:
+        return None   # another value is unreadable: vf/thermal.py falls back to its default for it
+    for (a, x), (b, y) in zip(zip(ORDER, vals), list(zip(ORDER, vals))[1:]):
+        if not x < y:
+            return (f'{name} {value} breaks the order {" < ".join(n[8:].lower() for n in ORDER)}: {a} is {x:g}, '
+                    f'{b} is {y:g}; change {b if name == a else a} first')
+    return None
 
 
 def validate(name, value, force=False):
@@ -119,13 +147,20 @@ def validate(name, value, force=False):
             x = float(value) if k[0] == 'num' else int(value)
         except ValueError:
             return f'{name} takes {"a number" if k[0] == "num" else "a whole number"}, not {value!r}'
+        if not math.isfinite(x):   # NaN passed every range check and disabled the thermal guard's comparisons
+            return f'{name} takes a finite number, not {value!r}'
         if (k[1] is not None and x < k[1]) or (k[2] is not None and x > k[2]):
             return f'{name} must be between {k[1]} and {k[2] if k[2] is not None else "any"}, not {value}'
+    why = _order(name, value)
+    if why:
+        return why
     if not force:
         default = {s[0]: s[1] for s in SETTINGS}[name]
         if name in SAFETY and float(value) > float(default):
-            return (f'{name} {value} is above the safe default {default} C (owner limit: never past 80 C); '
-                    'add --force if you really mean it')
+            return (f'{name} {value} is above the safe default {default} {_unit(name)} (owner limit: never past '
+                    '80 C); add --force if you really mean it')
+        if name == 'VF_TEMP_FORCE' and value == '1':
+            return 'VF_TEMP_FORCE 1 lets thermal limits go above the safe defaults; add --force if you mean it'
         if name == 'VF_NO_CACHE' and value not in ('0', 'off', ''):
             return ('VF_NO_CACHE saved to the file would remake every AI clip, keyframe and voice on every build '
                     '(hours of GPU); set it in the shell for one run instead, or add --force')
@@ -245,8 +280,13 @@ def main(argv):
                 ui.fail(why)
                 return 2
             d[name] = a.value
+            forced = name in SAFETY and float(a.value) > float({s[0]: s[1] for s in SETTINGS}[name])
+            if forced:   # vf/thermal.py caps every thermal limit at its default unless this says it was meant
+                d['VF_TEMP_FORCE'] = '1'
             _save(d)
             ui.ok(f'{name} = {a.value}  (saved to {os.path.basename(FILE)})')
+            if forced:
+                ui.warn('VF_TEMP_FORCE = 1 saved too: thermal limits above the safe defaults now apply')
             if name in _FROM_ENV and os.environ.get(name) != a.value:
                 ui.warn(f'the environment sets {name}={os.environ[name]}, which wins over the file')
         else:
