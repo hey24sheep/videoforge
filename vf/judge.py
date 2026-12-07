@@ -40,12 +40,14 @@ def _run(py, args):
 # ------------------------------------------------------------------ local model judges
 def script(a):
     from .checks import script_qa
-    ctx = a.context
-    if not ctx:
+    from .styles import DEFAULT_GENRE
+    ctx, genre = a.context, a.genre
+    if not ctx:   # no bible: a temp file says so; it has no series folder, so the genre is --genre or the default
         fd, ctx = tempfile.mkstemp(suffix='.md')
         os.write(fd, b'No series bible: judge each script on its own.')
         os.close(fd)
-    script_qa(a.files, ctx, a.ref, out_json=a.json, genre=a.genre)
+        genre = genre or DEFAULT_GENRE
+    script_qa(a.files, ctx, a.ref, out_json=a.json, genre=genre)
 
 
 def dialogue(a):

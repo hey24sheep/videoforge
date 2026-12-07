@@ -27,7 +27,10 @@ import numpy as np
 import cv2
 import yaml
 
-QA_VERSION = 'qa-11'  # qa-11: face image quality (VisualQuality-R1-7B, vf/gen/iqa.py) of every focus shot, new vs base;
+QA_VERSION = 'qa-12'  # qa-12: the director's rubric names the series genre (RATE_QS `cinematic`/`tone`, director-4)
+# instead of a fixed one, and its off-genre question replaced a genre-specific one. The director_worse band (-0.02) was
+# measured on the qa-10 questions and is NOT recalibrated for these: treat a director "worse" call as uncalibrated.
+# qa-11: face image quality (VisualQuality-R1-7B, vf/gen/iqa.py) of every focus shot, new vs base;
 # a drop of more than 0.3 (1-5 scale) FAILs (measured on the calibration cases: rejected -0.41..-1.25, approved >= -0.02).
 # qa-10: a director model (Qwen3.5-9B, vf/gen/director.py) rates
 # every focus shot, new and base take, one take at a time; its notes go in the report and a "worse" call turns CHECK
@@ -1222,7 +1225,8 @@ def run(episode, video, timeline_yaml=None, base=None, base_timeline=None, focus
                             break
                     M[sid]['_change_starts'] = bM[sid]['_change_starts'] = sorted(st)
         base_made = artifacts(base, btl, bshots, bFS, bM, os.path.join(out, 'base_art'), focus, fps, prefix='base_')
-        director = run_director(video, tl, base, btl, focus, timeline_yaml or episode, log=log)
+        director = run_director(video, tl, base, btl, focus, timeline_yaml or episode, log=log,
+                                genre=spec.get('genre'))   # the episode's genre: a timeline snapshot has none
         quality = run_quality(video, tl, base, btl, focus, log=log)
         for sid, d in quality.items():
             if d.get('error'):
@@ -1274,14 +1278,14 @@ def _captions(yaml_path):
     return out
 
 
-def run_director(video, tl, base, btl, focus, new_yaml, log=print):
+def run_director(video, tl, base, btl, focus, new_yaml, log=print, genre=None):
     """qa-10: the director model rates every focus shot's new and base take (vf/gen/director.py, one take at a time,
     6 yes/no questions + notes on the new take). Takes are cached in cache/qa/director by file identity + range +
     caption + DIRECTOR_VERSION (base takes repeat across reviews). -> {shot: dict(new, base, delta, verdict, notes)}
     or {shot: dict(error=...)}. A failed run is recorded, never skipped silently."""
     from .gen import director as D
     from .styles import genre_for
-    caps, genre = _captions(new_yaml), genre_for(new_yaml)
+    caps, genre = _captions(new_yaml), genre or genre_for(new_yaml)
     tn, tb = {s: (a, b) for s, a, b in tl}, {s: (a, b) for s, a, b in btl}
     shots = [s for s in sorted(focus) if s in tn and s in tb]
     cdir = os.path.join(CACHE, 'director')
