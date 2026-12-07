@@ -63,7 +63,8 @@ def renders(mode, keep=None):
         shutil.copytree(os.path.join(ROOT, 'series', 'demo'), os.path.join(tmp, 'demo'),
                         ignore=shutil.ignore_patterns('out', '.vfcache'))
         ep = os.path.join(tmp, 'demo', 'ep01', 'episode.yaml')
-        env = dict(os.environ, VF_GLOBAL_CACHE=os.path.join(tmp, 'cache'), VF_GC='0', PYTHONUNBUFFERED='1')
+        env = dict(os.environ, VF_GLOBAL_CACHE=os.path.join(tmp, 'cache'), VF_GC='0', PYTHONUNBUFFERED='1',
+                   PYTHONIOENCODING='utf-8')   # build output has non-ASCII; a cp1252 console pipe would fail
         out = {}
         out['cold'] = _build(ep, env, mode)
         out['warm'] = _build(ep, env, mode)
@@ -81,23 +82,37 @@ def renders(mode, keep=None):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def cache_hash():
+def cache_hash(mb=256):
+    """(cold, memory hit, sqlite stat-cache hit) seconds for one `mb` MB file. The file's mtime is set 10 s back first:
+    fhash re-hashes a file modified within RACY_S every time, which would time re-hashes, not cache hits."""
     sys.path.insert(0, ROOT)
+    from vf import fhash
     tmp = tempfile.mkdtemp(prefix='vf_bench_h_')
+    old = fhash.cache_root()
     try:
-        os.environ['VF_GLOBAL_CACHE'] = os.path.join(tmp, 'cache')
-        from vf import fhash
+        fhash.set_cache_root(os.path.join(tmp, 'cache'))   # its own stat cache; os.environ stays as it was
         f = os.path.join(tmp, 'clip.bin')
         with open(f, 'wb') as fh:
-            for _ in range(256):
+            for _ in range(mb):
                 fh.write(os.urandom(1 << 20))
+        back = time.time() - 10
+        os.utime(f, (back, back))
         t = time.perf_counter(); fhash.content_hash(f); cold = time.perf_counter() - t
         t = time.perf_counter()
         for _ in range(1000):
             fhash.content_hash(f)
-        warm = (time.perf_counter() - t) / 1000
-        return cold, warm
+        mem = (time.perf_counter() - t) / 1000
+        n, t = 200, time.perf_counter()
+        for _ in range(n):
+            fhash._MEM.clear()   # this process's view gone: every call reads the sqlite stat cache
+            fhash.content_hash(f)
+        db = (time.perf_counter() - t) / n
+        return cold, mem, db
     finally:
+        conn = fhash._DB.get('conn')
+        if conn is not None:
+            conn.close()   # the sqlite file is open: close it before the folder goes (Windows cannot delete it)
+        fhash.set_cache_root(old)
         shutil.rmtree(tmp, ignore_errors=True)
 
 
@@ -129,7 +144,7 @@ def main():
     mode = a.mode or ('final' if m['cupy'] and m['gpu'] != 'none' else 'preview')
     print(f"machine: {m['cpu']} ({m['threads']} threads), {m['ram_gb']} GB RAM, GPU {m['gpu']}, mode {mode}", flush=True)
     r = renders(mode, a.keep)
-    hc, hw = cache_hash()
+    hc, hm, hd = cache_hash()
     st = startup()
     tt = None if a.skip_tests else tests()
     video = 60.0   # the demo episode is 60 s
@@ -142,15 +157,18 @@ def main():
     for name, (dt, (hit, miss)) in rows:
         lines.append(f'| {name} | {dt:.1f} s | {dt / video:.2f} s per video second; cache hits {hit}, misses {miss} |')
     lines += [f'| content hash, 256 MB file, first time | {hc:.2f} s | {256 / hc:.0f} MB/s |',
-              f'| content hash, same file again | {hw * 1e6:.0f} µs | stat cache hit |',
+              f'| content hash, same file again | {hm * 1e6:.0f} µs | in-process cache hit |',
+              f'| content hash, same file, new process | {hd * 1e6:.0f} µs | sqlite stat cache hit |',
               f'| `vf --help` start-up | {st:.2f} s | best of 3 |']
     if tt:
         lines.append(f'| test suite | {tt[0]:.1f} s | {tt[1]} |')
     table = '\n'.join(lines) + '\n'
     print('\n' + table)
-    json.dump(dict(machine=m, mode=mode, renders=r, hash=[hc, hw], startup=st, tests=tt),
-              sys.stdout if a.no_append else open(os.devnull, 'w'))
-    if not a.no_append:
+    if a.no_append:
+        json.dump(dict(machine=m, mode=mode, renders=r, hash=dict(cold=hc, memory=hm, sqlite=hd), startup=st,
+                       tests=tt), sys.stdout)
+        print()
+    else:
         head = '' if os.path.exists(DOC) else (
             '# Benchmarks\n\nMeasured with `python tools/bench.py` (60 s demo episode, short format, its own empty '
             'cache). Add your machine: run it and open a pull request with the new section.\n\n')
