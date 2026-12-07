@@ -223,8 +223,8 @@ def doctor_rows(gpu_probe=True):
     except Exception:
         GEN_PY = os.path.join(_AI, 'tools', 'envs', 'gen', 'Scripts', 'python.exe')
     from .checks import TALK_PY
-    venv = lambda k: ((f'py -3.12 -m venv {os.path.join(_AI, "tools", "envs", k)} + pip install -r '
-                       f'setup/requirements-{k}.txt (README step 3; or setup/install.ps1)') if os.name == 'nt' else
+    venv = lambda k: ((f'powershell -ExecutionPolicy Bypass -File setup\\install.ps1 -AiRoot {_AI} '
+                       f'(by hand: docs/setup.md step 3)') if os.name == 'nt' else
                       '')   # the OS row above already says why
     item('ai', os.name == 'nt', 'Windows 10/11', f'{sys.platform}', 'the AI venvs, NVENC paths and tools are Windows '
          'builds: on Linux/macOS vf lints, renders (CPU) and runs the GUI, but not the AI stages')

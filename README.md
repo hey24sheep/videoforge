@@ -31,7 +31,8 @@ For creators who make AI video series on one 8 GB NVIDIA card, with no paid APIs
 
 ## ⚡ Quickstart: first video in about 5 minutes
 
-**You need:** Windows 10/11, an NVIDIA GPU with 8 GB+ VRAM and a recent driver, Python 3.12, git and ffmpeg.
+**You need:** Windows 10/11, an NVIDIA GPU with 8 GB+ VRAM and a recent driver (570 or newer), 32 GB RAM for the AI
+stages, Python 3.12, git and ffmpeg.
 Missing a tool? Install all three in one line, then open a new terminal:
 ```powershell
 winget install Python.Python.3.12 Git.Git Gyan.FFmpeg
@@ -60,7 +61,8 @@ If `vf` is not found, use `py -3.12 -m vf setup` (and `py -3.12 -m vf` for every
 ```powershell
 vf build series/demo/ep01 --formats short --preview
 ```
-Open `series/demo/ep01/out/demo_episode_01_short_preview.mp4` (a half-size preview). Prefer the browser? `vf gui`
+Open `series/demo/ep01/out/demo_episode_01_short_preview.mp4` (a half-size preview). The demo is pictures, captions
+and music only, so the `narrator ... no voice` warning is expected. Prefer the browser? `vf gui`
 shows every step with its preview; it keeps running until you press Ctrl+C.
 
 **Then, for AI generation** (voices, key frames, clips, music): one installer sets up the AI environments, tool repos
@@ -440,9 +442,10 @@ Not in git: renders (`out/`), caches (`cache/`, `.vfcache/`), job logs, QA rende
 [Apache License 2.0](LICENSE): use it, change it, and sell what you make with it, for personal or commercial work.
 
 **What we ask in return**
-- If you share videoforge or a fork of it, keep the [NOTICE](NOTICE) file and credit **videoforge by hey24sheep**
-  with a link to [hey24sheep.com/videoforge](https://hey24sheep.com/videoforge). (The licence requires keeping the
-  NOTICE; the credit line is our request.)
+- If you share videoforge or a fork of it, the licence requires you to include the [LICENSE](LICENSE) and
+  [NOTICE](NOTICE) files, keep the copyright notices, and mark the files you changed.
+- Please also credit **videoforge by hey24sheep** with a link to
+  [hey24sheep.com/videoforge](https://hey24sheep.com/videoforge). That part is our request, not a licence term.
 - Keep the small corner mark on your videos if you can ([Watermark](#-watermark)). It is how people find the project.
 
 **Support the project**

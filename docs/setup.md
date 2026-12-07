@@ -39,8 +39,10 @@ Already done if you followed the [Quickstart](../README.md#-quickstart-first-vid
 ```powershell
 py -3.12 -m pip install -e ".[gpu]"
 ```
-This installs numpy, scipy, pillow, pyyaml, opencv and cupy-cuda12x, and adds the `vf` command.
-`vf.cmd` in the repo root runs `python -m vf`; put the repo folder on the PATH to call it from anywhere.
+This installs numpy, scipy, pillow, pyyaml, opencv and cupy-cuda12x (with the CUDA 12 runtime and NVRTC as wheels: no
+CUDA toolkit install needed, only the NVIDIA driver), and adds the `vf` command.
+`vf.cmd` in the repo root runs the per-user Python 3.12 (`%LOCALAPPDATA%\Programs\Python\Python312`), else `py -3.12`;
+put the repo folder on the PATH to call it from anywhere.
 
 ## 3. Create the AI environments
 The AI stages live in separate venvs, so their torch versions never clash. The exact package lists are in `setup/`.
@@ -82,8 +84,26 @@ The video stage imports `gguf` from `.pydeps/` in the repo root (`install.ps1` d
 
 ## 5. Model weights
 Weights download from Hugging Face on first use into `VF_HF_HOME` (default `<AI_ROOT>/models/hf`). To fetch the
-quality video model up front: `<gen python> -m vf.gen.fetch_models`. The models used are listed in
+quality video model up front, from the repo folder: `<gen python> -m vf.gen.fetch_models`. The models used are listed in
 [docs/reference.md](reference.md) (Models).
+
+## 6. Verify the install
+
+```powershell
+vf                                                             # the commands, grouped
+vf setup                                                       # hardware, what it can run, AI folders found; --apply saves fixes
+vf doctor                                                      # core, GPU and AI parts, each with its fix
+vf status                                                      # running and recent jobs (--watch: live)
+vf lint  series/demo/ep01/episode.yaml               # spec check, no GPU
+vf build series/demo/ep01/episode.yaml --formats short --preview   # no AI models needed
+vf check series/demo/ep01/episode.yaml               # quality gates on the render
+py -3.12 -m vf.mograph render examples/titles/demo_titles.yaml   # title sequence, CPU only
+py -3.12 -m vf.mcp_server --help                                 # MCP server installed (pip install -e ".[mcp]")
+```
+Expected: `vf doctor` ends with `render yes · GPU speed yes · AI stages yes · background jobs yes` (each problem line carries its fix;
+`opt` lines are optional parts); the demo writes `series/demo/ep01/out/demo_episode_01_short_preview.mp4` and
+`qc_short.json`; `vf check` ends with `PASS`; the title example writes `examples/titles/out/demo_titles.mp4`.
+The demo series uses only bundled images, a video loop and a music pad, so it tests the compositor without any model.
 
 ## Configuration
 `vf config` lists every setting with its value and where it came from. `vf config set VF_ENCODER cpu` saves a value
@@ -91,7 +111,7 @@ to `vf.config.json` (not committed); an environment variable wins over the file.
 
 | Variable | Default | What it sets |
 |---|---|---|
-| `VF_AI_ROOT` | `D:\claude_work\hero_film` | root of the AI venvs (`tools/envs/`), tools (`tools/`) and models (`models/`) |
+| `VF_AI_ROOT` | set by the installer (`-AiRoot`, default `C:\videoforge-ai`) | root of the AI venvs (`tools/envs/`), tools (`tools/`) and models (`models/`) |
 | `VF_GEN_PYTHON` | `<AI_ROOT>/tools/envs/gen/Scripts/python.exe` | interpreter of the `gen` venv |
 | `VF_TTS_PYTHON` | `<AI_ROOT>/tools/envs/tts/Scripts/python.exe` | interpreter of the `tts` venv |
 | `VF_HF_HOME` | `<AI_ROOT>/models/hf` | Hugging Face model cache |
@@ -131,22 +151,3 @@ changes system, power or driver settings: videoforge only slows, pauses or stops
 thermal zone, which reads lower than the CPU cores under load, and no RAM sensor. For the exact core and DIMM
 temperatures run [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) with its web
 server on (port 8085): `vf thermal` uses it when it answers (`VF_TEMP_LHM`).
-
-
-## 6. Verify the install
-
-```bash
-vf                                                             # the commands, grouped
-vf setup                                                       # hardware, what it can run, AI folders found; --apply saves fixes
-vf doctor                                                      # core, GPU and AI parts, each with its fix
-vf status                                                      # running and recent jobs (--watch: live)
-vf lint  series/demo/ep01/episode.yaml               # spec check, no GPU
-vf build series/demo/ep01/episode.yaml --formats short --preview   # no AI models needed
-vf check series/demo/ep01/episode.yaml               # quality gates on the render
-python -m vf.mograph render examples/titles/demo_titles.yaml   # title sequence, CPU only
-python -m vf.mcp_server --help                                 # MCP server installed (pip install -e ".[mcp]")
-```
-Expected: `vf doctor` ends with `render yes · GPU speed yes · AI stages yes · background jobs yes` (each problem line carries its fix;
-`opt` lines are optional parts); the demo writes `series/demo/ep01/out/demo_episode_01_short_preview.mp4` and
-`qc_short.json`; `vf check` ends with `PASS`; the title example writes `examples/titles/out/demo_titles.mp4`.
-The demo series uses only bundled images, a video loop and a music pad, so it tests the compositor without any model.

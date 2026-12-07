@@ -1,17 +1,18 @@
 # videoforge setup (Windows 10/11): render environment, AI venvs, tool repos, helper binaries and gguf (docs/setup.md).
 # Run from the repo root in PowerShell:
 #   powershell -ExecutionPolicy Bypass -File setup\install.ps1 [-AiRoot E:\ai] [-Optional] [-DryRun]
-# -AiRoot    where venvs, tools and models go (default: $env:VF_AI_ROOT, else D:\claude_work\hero_film); saved with setx
+# -AiRoot    where venvs, tools and models go (default: $env:VF_AI_ROOT, else C:\videoforge-ai); saved with setx
 # -Optional  also the judge venv (acting judge for voice takes)
 # -DryRun    only print what would run
 # Safe to run again: a venv or repo that already exists is skipped (its packages are re-checked by pip).
 # Model weights are not fetched here: they download on first use (or up front with vf.gen.fetch_models, see the end).
 param(
-    [string]$AiRoot = $(if ($env:VF_AI_ROOT) { $env:VF_AI_ROOT } else { 'D:\claude_work\hero_film' }),
+    [string]$AiRoot = $(if ($env:VF_AI_ROOT) { $env:VF_AI_ROOT } elseif (Test-Path 'D:\claude_work\hero_film') { 'D:\claude_work\hero_film' } else { 'C:\videoforge-ai' }),
     [switch]$Optional,
     [switch]$DryRun
 )
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'   # Invoke-WebRequest's progress bar slows downloads badly in PowerShell 5.1
 $repo = Split-Path -Parent $PSScriptRoot
 
 function Step($what, [scriptblock]$do) {
@@ -75,5 +76,5 @@ foreach ($b in @(@('rife', 'rife-ncnn-vulkan-20221029-windows\rife-ncnn-vulkan.e
 
 Write-Host ''
 Write-Host 'Done. Model weights download on first use (~150 GB disk in total).' -ForegroundColor Green
-Write-Host "To fetch the quality video model now: $envs\gen\Scripts\python.exe -m vf.gen.fetch_models"
+Write-Host "To fetch the quality video model now (from the repo folder): cd '$repo'; & '$envs\gen\Scripts\python.exe' -m vf.gen.fetch_models"
 Write-Host 'Open a new terminal and run: vf setup'
