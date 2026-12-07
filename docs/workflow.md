@@ -14,8 +14,8 @@ Air ep01 work; each gate below exists because a defect got through without it. H
   `vf.gen.bridge` only. pip into the tts venv needs `--no-deps` or a torch pin.
 
 ## 0. One command
-`vf run <ep>_gen.py --until keyframes --detach`, review the sheet, then `vf run <ep>_gen.py --detach` (gen, lint,
-voices, keyframes, release cut). `vf doctor` first on a new machine. Steps below are what it runs.
+`vf run <ep>_gen.py --formats short --detach` (stops after keyframes), review the sheet, then
+`vf run <ep>_gen.py --formats short --until cut --detach` (gen, lint, voices, keyframes, release cut). `vf doctor` first on a new machine. Steps below are what it runs.
 
 ## 1. Script (gate: model rubric + blind critics)
 1. Write 2-3 genuinely different drafts as `series/<s>/<ep>/script_options/<id>_<name>.md` (logline, tone, hooks advanced,
@@ -82,7 +82,7 @@ not and the mouth drifted 440 ms. Never go back to the 20-step default: it spill
 - The owner's own eyes are the final gate. Weight story clarity and visible artifacts above polish.
 
 ## 7. Deliver
-`python tools/jobwatch.py run --name <x> --env VF_GC=0 -- python -m vf cut <episode.yaml>` (vf/cut.py): series intro
+`vf cut <episode.yaml> --formats short --detach` (vf/cut.py): series intro
 (its `{episode}` text = the episode label) + episode + series outro, `vf check`, joined at 60 fps ->
 `out/<Name>_epNN_<Title>_FULL.mp4`, plus `_FULL_phone.mp4` (HEVC sized to < 28 MB). `--skip-build` re-joins the newest
 renders. A music-only part (intro) sets `audio: {lufs: -18}`: at the dialogue target of -14 it is too loud.

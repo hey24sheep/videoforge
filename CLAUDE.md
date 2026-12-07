@@ -232,7 +232,8 @@ video are NOT caveman.
 ## Start long jobs with jobwatch (2026-11-06, after a build died with the session)
 - A build started from the Claude session's shell dies when that session's process exits (whole process tree): ffmpeg
   went first and the K6 writer failed with `OSError: [Errno 22]`. Start every build/keyframes/voices run detached:
-  `python tools/jobwatch.py run --name <x> --resumable --env VF_GC=0 -- python -m vf build <episode.yaml> --formats short`
+  `vf build <episode> --formats short --detach` (same: jobwatch run --resumable, VF_GC=0; also keyframes, voices, cut, run).
+  Long form: `python tools/jobwatch.py run --name <x> --resumable --env VF_GC=0 -- python -m vf build <episode.yaml> --formats short`
 - Restart checker: `python tools/jobwatch.py check` (also runs from the SessionStart hook on startup/resume/compact):
   running / STALLED (no log for 12 min) / ok / FAILED with known cause + fix / KILLED (no exit code). Resume with
   `python tools/jobwatch.py restart [--id ID]` (only when the GPU is clear and nothing else runs; builds are cache-backed).
@@ -263,14 +264,15 @@ video are NOT caveman.
 ## Integrated 2026-11-09 (final-pass fixes, now pipeline features; read docs/workflow.md)
 - `vf/autolayout.py`: episode generators (beats + lines -> shot lengths and `at:` from real voice takes).
 - `gen.ink` (vf/inktext.py): text written into a prop on the keyframe, carried onto the clip as ink. Replaces in-scene text layers.
-- `vf cut <episode.yaml>` (vf/cut.py): intro (episode label filled in) + episode + outro, check, join, phone copy < 28 MB.
+- `vf cut <episode.yaml> --formats short` (vf/cut.py): intro (episode label filled in) + episode + outro, check, join, phone
+  copy < 28 MB; one release file per format (short keeps `_FULL.mp4`, others `_FULL_<fmt>.mp4`).
   series.yaml: `intro:`, `outro:`, `release: {name}`; episode.yaml: `episode: {no, title}`.
 - `audio: {lufs: X}` per spec (vf/build.py): own loudness target (music-only intro at -18).
 - `vf check` WARN gates: floating props on talk shots (Qwen3-VL, out/prop_review.jpg, series `check_props`), loudness.
 - `vf lint`: talk shot naming an unheld prop (it floats); in-scene text layers.
 - Package + run tool (2026-11-09): `vf.cmd` (repo root) / `pip install -e .` -> `vf`; `vf doctor`; `vf new <series> <ep> --no N
-  --title T`; `vf run <gen.py|episode.yaml> [--until keyframes] [--preview] [--detach]` (gen -> lint -> voices -> gen -> keyframes
-  -> cut). `release: {wrap: false}` = no intro/outro (trailers). Speed: `vf check` caches per-shot SyncNet / silent-mouth /
+  --title T`; `vf run <gen.py|episode.yaml|folder> --formats F [--until STAGE] [--allow-encode] [--preview] [--detach]`
+  (gen -> lint -> voices -> gen -> keyframes -> cut -> framecheck; default stops after keyframes). `release: {wrap: false}` = no intro/outro (trailers). Speed: `vf check` caches per-shot SyncNet / silent-mouth /
   prop results (cache/check, keyed on the shot's frames) and decodes the playback scan at 108x192 on NVDEC: a check
   went 91 s -> 18 s and 432 s -> 131 s on unchanged re-releases.
 - Known: the mixer ignores `audio.music.at` (only `start` = offset into the file). A bed then plays from 0.
@@ -305,6 +307,19 @@ video are NOT caveman.
 - Precision A/B toolkit: `tools/precision/` (gemm_bench.py = matmul speed/error per precision; dump_jobs.py = an episode's
   K6/Klein jobs without generating; ab_compare.py = SSIM/PSNR vs the bf16 reference + sheet). Evidence is kept with the private test series.
   Rule: A/B vs the model's own BF16 output, same seed, and look.
+
+## CLI rules (UX pass 2026-12-07, scored Opus 4 / Sonnet 4.5 before)
+- Every render command needs `--formats` (no default; checked before any work). `vf run` stops after keyframes unless
+  `--until cut`; text encoders load only with `--allow-encode` (run and cut used to force both short and encoders on).
+- `vf lint` exits 1 on errors. User mistakes print `FAIL` + hint (exit 2); piped logs keep the traceback for jobwatch;
+  `VF_DEBUG=1` always shows it.
+- Jobs: `vf status`, `vf logs [JOB] [-f]`, `vf stop JOB` (marks STOPPED, never auto-restarted), `vf restart [JOB]`.
+- `vf config set` refuses unknown names, bad values and thermal limits above the default (`--force`).
+- MCP: `formats` required, `allow_encode` off, `run_pipeline` until keyframes, one GPU job at a time, `{ok: false, error,
+  hint}` on failure; new `job_stop`, `voices`, `list_formats`.
+- The command table is `vf/ui.py` GROUPS (overview, `vf -h`, descriptions, examples). Add a new command there.
+- Never edit vf/layers.py, render.py, gpu.py, captions.py, camera.py or enc.py for UI text: they are hashed into the
+  render cache key (renderer_code), so any change re-renders every segment.
 
 ## Private series
 Private series live outside this repo (gitignored `series/*` except demo and showreel). If a `CLAUDE.local.md` exists here, read it: it holds private series rules and imports their CLAUDE.md.

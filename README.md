@@ -29,7 +29,7 @@
 
 | | |
 |---|---|
-| 🔌 **MCP server** | Any AI agent (Claude Code, Claude Desktop, ...) can write, render, check and judge videos through 21 tools. |
+| 🔌 **MCP server** | Any AI agent (Claude Code, Claude Desktop, ...) can write, render, check and judge videos through 24 tools. |
 | 📝 **Script to screen** | Describe a series once in YAML, write each episode as a spec (or a small generator script) and build. |
 | 🎭 **Consistent characters** | A cast sheet locks each character's face across every shot and episode, checked by face similarity. |
 | 🗣️ **Acted voices** | Every line is acted several times, transcribed and scored; only a take that passes every gate is used. |
@@ -212,7 +212,7 @@ server on (port 8085): `vf thermal` uses it when it answers (`VF_TEMP_LHM`).
 
 ```bash
 vf                                                             # the commands, grouped
-vf doctor                                                      # interpreters, venvs, GPU, NVENC, ffmpeg, models, disk
+vf doctor                                                      # core, GPU and AI parts, each with its fix
 vf status                                                      # running and recent jobs (--watch: live)
 python -m vf lint  series/demo/ep01/episode.yaml               # spec check, no GPU
 python -m vf build series/demo/ep01/episode.yaml --formats short --preview   # no AI models needed
@@ -220,7 +220,8 @@ python -m vf check series/demo/ep01/episode.yaml               # quality gates o
 python -m vf.mograph render examples/titles/demo_titles.yaml   # title sequence, CPU only
 python -m vf.mcp_server --help                                 # MCP server installed (pip install -e ".[mcp]")
 ```
-Expected: `vf doctor` lists every item as ok; the demo writes `series/demo/ep01/out/demo_episode_01_short_preview.mp4` and
+Expected: `vf doctor` ends with `render yes · GPU speed yes · AI stages yes` (each problem line carries its fix;
+`opt` lines are optional parts); the demo writes `series/demo/ep01/out/demo_episode_01_short_preview.mp4` and
 `qc_short.json`; `vf check` ends with `PASS`; the title example writes `examples/titles/out/demo_titles.mp4`.
 The demo series uses only bundled images, a video loop and a music pad, so it tests the compositor without any model.
 
@@ -259,7 +260,9 @@ python -m vf voices    series/<series>/<ep>/episode.yaml                  # acte
 python -m vf keyframes series/<series>/<ep>/episode.yaml --formats short  # first frames -> out/keyframes_sheet.jpg
 ```
 Review `out/keyframes_sheet.jpg` before animating; pin a frame you like with `keyframe_seed:`. Or run the whole
-path in one go: `vf run series/<series>/<ep>/<ep>_gen.py --until keyframes --detach`.
+path in one go: `vf run series/<series>/<ep>/<ep>_gen.py --formats short --detach` (it stops after the key frames;
+`--until cut` goes on to the release). New or changed prompts need `--allow-encode` (the text encoders want ~20 GB of
+free RAM, so a run stops early and says so without it).
 
 ---
 
@@ -269,16 +272,23 @@ path in one go: `vf run series/<series>/<ep>/<ep>_gen.py --until keyframes --det
 python -m vf build series/<series>/<ep>/episode.yaml --formats yt --preview   # half resolution, 30 fps
 python -m vf build series/<series>/<ep>/episode.yaml --formats yt,short       # final
 python -m vf check series/<series>/<ep>/episode.yaml                          # exit 1 = blocked
-vf cut series/<series>/<ep>/episode.yaml                                      # intro + episode + outro + phone copy
+vf cut series/<series>/<ep>/episode.yaml --formats short                      # intro + episode + outro + phone copy
 ```
 Outputs land in `series/<series>/<ep>/out/`. Captions are burned in: subtitles on 16:9, large word chunks on 9:16.
+Every render command asks for `--formats` (`yt`, `short`, `yt4k`, or a comma list such as `yt,short`) and checks it
+before any work starts. `vf cut` writes one release file and one phone copy per format (`..._FULL.mp4` for `short`,
+`..._FULL_yt.mp4` for `yt`). Any episode argument may be the `episode.yaml` or its folder.
 
-**Long jobs** survive a closed terminal when started through the job runner:
+**Long jobs** survive a closed terminal with `--detach` (on `build`, `keyframes`, `voices`, `cut` and `run`): the job
+runs under the thermal guard and is resumable.
 ```bash
-python tools/jobwatch.py run --name ep01 --resumable -- python -m vf build <episode.yaml> --formats short
-python tools/jobwatch.py watch --id <id>      # waits for the next event: error, milestone, stall, end
-python tools/jobwatch.py check                # status of every recent job
+vf build series/<series>/<ep> --formats short --detach   # prints the job id
+vf status                                                # running and recent jobs, stage, GPU, temperatures
+vf logs <id or part of it> -f                            # follow a job's log
+vf stop <id>                                             # stop it (cached work is kept)
+vf restart                                               # rerun a job a reboot or a closed session killed
 ```
+`python tools/jobwatch.py watch --id <id>` waits for the next event (error, milestone, stall, end); agents use it.
 
 ---
 
@@ -324,17 +334,19 @@ own tunnel and auth).
 
 | Group | Tools |
 |---|---|
-| discover | `doctor`, `list_styles`, `list_series`, `read_file` |
+| discover | `doctor`, `list_styles`, `list_formats`, `list_series`, `read_file` |
 | author | `write_file` (series/ and examples/ only, YAML validated), `new_episode`, `lint` |
-| render (GPU jobs) | `keyframes`, `build`, `run_pipeline`, `check`, `release_cut`, `render_titles` |
-| jobs | `job_status`, `job_log` |
+| render (GPU jobs) | `voices`, `keyframes`, `build`, `run_pipeline`, `check`, `release_cut`, `render_titles` |
+| jobs | `job_status`, `job_log`, `job_stop` |
 | judge | `judge_music`, `judge_clip`, `judge_script`, `judge_dialogue`, `critic_prompts`, `critic_table` |
 
 Resources: `videoforge://docs/readme`, `videoforge://docs/workflow`, `videoforge://docs/reference`,
 `videoforge://styles`. Prompt: `make_video(idea, format, seconds)` starts the whole flow.
 
-GPU tools return a job id at once and keep running if the client disconnects; the agent polls `job_status`. Paths
-cannot leave the repo. Try it: *"Make a 15-second 16:9 video of a lighthouse in a storm, realistic style. Show me the
+GPU tools return a job id at once and keep running if the client disconnects; the agent polls `job_status`. One GPU
+job runs at a time: a second is refused with the running job's id. Render tools need `formats` (the agent asks you),
+and text encoders load only with `allow_encode=True`. A failed call answers `{ok: false, error, hint}`. Paths cannot
+leave the repo. Try it: *"Make a 15-second 16:9 video of a lighthouse in a storm, realistic style. Show me the
 key frames before you build."*
 
 ---
