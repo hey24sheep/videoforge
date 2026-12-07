@@ -156,3 +156,53 @@ def test_runner_stops_a_job_whose_guard_died():
     rc = jw._wait_guarded(p, Dead(), Th, notes.append, every=0.2)
     assert rc != 0 and time.time() - t < 10 and killed == [p.pid]
     assert any('=== THERMAL KILL' in n and 'fail closed' in n for n in notes)
+
+
+def _zone(root, n, kind, milli):
+    d = root / f'thermal_zone{n}'
+    d.mkdir(parents=True)
+    (d / 'type').write_text(kind + '\n')
+    (d / 'temp').write_text(f'{milli}\n')
+
+
+def _no_psutil_sensors(monkeypatch):
+    import types
+    monkeypatch.setitem(sys.modules, 'psutil', types.SimpleNamespace())   # no sensors_temperatures (macOS psutil)
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='the POSIX reader')
+def test_posix_cpu_from_sysfs_thermal_zones(tmp_path, monkeypatch, env):
+    _no_psutil_sensors(monkeypatch)
+    monkeypatch.setattr(thermal, '_gpu', lambda: {})
+    monkeypatch.setattr(thermal, '_lhm', lambda: {})
+    monkeypatch.setattr(thermal, 'SYSFS_THERMAL', str(tmp_path))
+    assert thermal.read() == {}   # nothing reads: empty, so the guard fails closed (unchanged)
+    _zone(tmp_path, 0, 'iwlwifi_1', 95000)       # not the CPU: ignored
+    _zone(tmp_path, 1, 'x86_pkg_temp', 61500)
+    _zone(tmp_path, 2, 'INT3400 Thermal', 40000)
+    t = thermal.read()
+    assert t['cpu'][0] == 61.5 and 'x86_pkg_temp' in t['cpu'][1]
+    assert not thermal.hot(t) and thermal.limits()['max'] == 80.0
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='the POSIX reader')
+def test_posix_acpi_zone_gets_the_margin(tmp_path, monkeypatch):
+    _no_psutil_sensors(monkeypatch)
+    monkeypatch.setattr(thermal, 'SYSFS_THERMAL', str(tmp_path))
+    _zone(tmp_path, 0, 'acpitz', 50000)
+    assert thermal._posix_cpu(8)['cpu'][0] == 58.0
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='the POSIX reader')
+def test_posix_cpu_prefers_psutil_core_sensors(tmp_path, monkeypatch):
+    import types
+    S = lambda label, cur: types.SimpleNamespace(label=label, current=cur, high=None, critical=None)  # noqa: E731
+    fake = types.SimpleNamespace(sensors_temperatures=lambda: {
+        'nvme': [S('Composite', 99.0)], 'k10temp': [S('Tctl', 73.0), S('Tccd1', 70.0)], 'acpitz': [S('', 40.0)]})
+    monkeypatch.setitem(sys.modules, 'psutil', fake)
+    monkeypatch.setattr(thermal, 'SYSFS_THERMAL', str(tmp_path / 'none'))
+    c = thermal._posix_cpu(8)['cpu']
+    assert c[0] == 73.0 and 'k10temp' in c[1] and 'psutil' in c[1]
+    fake.sensors_temperatures = lambda: {}
+    _zone(tmp_path / 'none', 0, 'cpu-thermal', 55000)   # psutil has nothing: the kernel zones
+    assert thermal._posix_cpu(8)['cpu'][0] == 55.0
