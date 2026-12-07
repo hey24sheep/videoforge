@@ -8,7 +8,8 @@ Resources (user, 2026-11-02: "CPU, RAM and GPU temps go high"):
   - the 16 GB Qwen2.5-VL text encoder (+ CLIP) is loaded ONLY for prompts not in cache/k6_emb, then freed;
     the audio VAE + vocoder are never loaded (sample_audio=False)
   - CPU threads capped (K6_THREADS, default 4)
-  - thermal guard: above K6_TEMP_HI (default 82 C) the run pauses between denoising steps until K6_TEMP_LO (72 C)
+  - thermal guard: vf.thermal.wait_cool before every clip and between denoising steps (pause from VF_TEMP_SOFT,
+    resume at VF_TEMP_RESUME; fails closed when no sensor reads). A background reader keeps the step check cheap.
 """
 import gc, hashlib, json, os, subprocess, sys, time
 _AI = os.environ.get('VF_AI_ROOT', r'D:\claude_work\hero_film')  # root of the AI venvs, tools and models (README: Configuration)
@@ -50,30 +51,58 @@ TILES = [(256, 192, 16, 12), (192, 160, 12, 8), (128, 96, 8, 4)]
 RESIDENT = os.environ.get('K6_RESIDENT', '1') == '1'
 PREC = os.environ.get('K6_PREC', 'bf16')  # bf16 (default since 2026-11-10, block-offloaded) | fp8store (old; re-bakes on first use) | int8
 ATTN = os.environ.get('K6_ATTN', 'sage')  # 'sage' = sageattention.sageattn patched in; '' = PyTorch SDPA
-TEMP_HI, TEMP_LO = int(os.environ.get('K6_TEMP_HI', 82)), int(os.environ.get('K6_TEMP_LO', 72))
 cuda, cpu = torch.device('cuda'), torch.device('cpu')
 
 
-def gpu_temp():
-    try:
-        r = subprocess.run(['nvidia-smi', '--query-gpu=temperature.gpu', '--format=csv,noheader,nounits'],
-                           capture_output=True, text=True, timeout=5)
-        return int(r.stdout.strip().splitlines()[0])
-    except Exception:
-        return 0
+class _Thermal:
+    """vf.thermal for the denoising loop. The old guard here paused only at 82 C, resumed after 300 s even when still
+    hot and read 0 C on a sensor error (fail open). Now: vf.thermal.wait_cool (pause from VF_TEMP_SOFT until every
+    sensor is at/below VF_TEMP_RESUME, wait while no sensor reads). A sensor read takes ~1 s (PowerShell for the ACPI
+    zone), so a daemon thread reads every VF_TEMP_POLL s and a step only blocks when the latest reading is hot,
+    missing or stale."""
+
+    def __init__(self):
+        import threading
+        sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+        from vf import thermal
+        self.th = thermal
+        self.last = (0.0, {})
+        self.poll = thermal.limits()['poll']
+        threading.Thread(target=self._loop, daemon=True).start()
+
+    def _loop(self):
+        while True:
+            try:
+                self.last = (time.time(), self.th.read())
+            except Exception:
+                self.last = (time.time(), {})
+            time.sleep(self.poll)
+
+    def gpu(self):
+        v = self.last[1].get('gpu')
+        return int(v[0]) if v else None
+
+    def wait(self, where):
+        """Seconds paused."""
+        L = self.th.limits()
+        t, temps = self.last
+        if not L['on'] or (temps and time.time() - t < 3 * self.poll and not self.th.hot(temps, L['soft'])):
+            return 0.0
+        return self.th.wait_cool(log=lambda m: print(m, flush=True), what=f'k6 {where}')
+
+
+_THERMAL = []
 
 
 def cool_down(where=''):
-    t = gpu_temp()
-    if t < TEMP_HI:
-        return 0.0
-    t0 = time.time()
-    print(f'  thermal guard {where}: GPU {t} C >= {TEMP_HI} C, pausing...', flush=True)
-    while t > TEMP_LO and time.time() - t0 < 300:
-        time.sleep(3)
-        t = gpu_temp()
-    print(f'  resumed at {t} C after {time.time() - t0:.0f}s', flush=True)
-    return time.time() - t0
+    if not _THERMAL:
+        _THERMAL.append(_Thermal())
+    return _THERMAL[0].wait(where)
+
+
+def gpu_temp():
+    """Latest GPU reading of the thermal reader (None when it has none); for the log only."""
+    return _THERMAL[0].gpu() if _THERMAL else None
 
 
 def rss_gb():
@@ -373,9 +402,9 @@ def main(path):
         step = (marks[-1] - marks[0] - paused[0]) / max(1, len(marks) - 1) if len(marks) > 1 else float('nan')
         print(f"DONE {j['id']} {time.time() - t0:.0f}s  {W}x{H}  step {step:.1f}s  VRAM peak "
               f"{max(peak_sample, torch.cuda.max_memory_allocated()) / 2**30:.1f} GB  RAM {rss_gb():.1f} GB  GPU max "
-              f"{max(temps or [0])} C  paused {paused[0]:.0f}s -> {j['out']}", flush=True)
-    if failed:
-        raise SystemExit(f'k6: {len(failed)} clip(s) failed (see the FAILED lines above: VRAM cap or encoder): {failed}')
+              f"{max([x for x in temps if x is not None] or [0])} C  paused {paused[0]:.0f}s -> {j['out']}", flush=True)
+    if failed:  # exit 0: a single clip failure is the caller's decision (vf/k6.clips sees the missing out files)
+        print(f'k6: {len(failed)} clip(s) failed (see the FAILED lines above: VRAM cap or encoder): {failed}', flush=True)
 
 
 if __name__ == '__main__':
