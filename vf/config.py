@@ -24,7 +24,7 @@ SETTINGS = [
     ('VF_GEN_PYTHON', _AI + r'\tools\envs\gen\Scripts\python.exe', 'paths', 'interpreter of the gen venv'),
     ('VF_TTS_PYTHON', _AI + r'\tools\envs\tts\Scripts\python.exe', 'paths', 'interpreter of the tts venv'),
     ('VF_HF_HOME', _AI + r'\models\hf', 'paths', 'Hugging Face model cache'),
-    ('VF_GLOBAL_CACHE', r'.\cache', 'paths', 'shared cache of AI clips, voices, stills'),
+    ('VF_GLOBAL_CACHE', r'.\cache', 'paths', 'shared cache of AI clips, voices, stills (relative = to the repo folder)'),
     ('VF_FRAMECHECK_DIR', r'.\cache\framecheck', 'paths', 'learned frame checker: features, labels, model'),
     ('VF_FFMPEG', 'a local ffmpeg build', 'paths', 'ffmpeg used by the clip generator'),
     ('VF_RIFE', _AI + r'\tools\rife', 'paths', 'frame interpolation binary'),
@@ -36,6 +36,8 @@ SETTINGS = [
     ('VF_DEV_CACHE_GB', '1.5', 'output', 'compositor frame cache on the GPU'),
     ('VF_NO_CACHE', 'off', 'cache', '1 = ignore the disk caches'),
     ('VF_GC', '1', 'cache', '0 = skip the cache clean-up after a build'),
+    ('VF_GC_DAYS', '30', 'cache', 'days a cache file stays after its last use (gc keeps anything used within them)'),
+    ('VF_MEMO_LOCK_WAIT', '14400', 'cache', 'seconds a build waits for another process making the same cache entry'),
     ('VF_ALLOW_ENCODE', 'off', 'models', '1 = allow text encoders to load for new prompts (~20 GB free RAM)'),
     ('VF_ENCODE_MIN_RAM', '20', 'models', 'free RAM (GB) a text encoder needs before it loads'),
     ('VF_ENCODE_VRAM_CAP', '6.0', 'models', 'VRAM (GB) a text encoder may use'),
@@ -94,7 +96,8 @@ KINDS.update({
 })
 for _n in ('VF_HOST_CACHE_GB', 'VF_DEV_CACHE_GB', 'VF_ENCODE_MIN_RAM', 'VF_ENCODE_VRAM_CAP', 'VF_PROC_VRAM_GB',
            'VF_TEMP_CPU_OFFSET', 'VF_TEMP_RECOVER', 'VF_TEMP_HOLD', 'VF_TEMP_CRIT_HOLD', 'VF_TEMP_POLL',
-           'VF_TEMP_FAST_POLL', 'VF_GEN_IDLE', 'VF_GEN_PARK_IDLE', 'VF_GEN_TIMEOUT', 'VF_TALK_PRELOAD'):
+           'VF_TEMP_FAST_POLL', 'VF_GEN_IDLE', 'VF_GEN_PARK_IDLE', 'VF_GEN_TIMEOUT', 'VF_TALK_PRELOAD', 'VF_GC_DAYS',
+           'VF_MEMO_LOCK_WAIT'):
     KINDS[_n] = ('num', 0, None)
 for _n in ('VF_LTX_STEPS', 'VF_TEMP_BLIND', 'VF_CPU_CORES', 'VF_TALK_CORES', 'VF_LTX_CORES', 'VF_GEN_PORT'):
     KINDS[_n] = ('int', 0, None)
