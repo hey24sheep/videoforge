@@ -128,6 +128,7 @@ def _adopt(d, old_k, new_k, what):
     return new_k
 
 
+ENGINE_IDLE_S = int(os.environ.get('VF_ENGINE_IDLE', 2700))  # engine runner silent this long = hung
 CLIP_KEY = 'clip|v2'   # new clip keys: content of the stills, engine settings and precision are part of the key
 # What the old (pre 2026-12-07) clip keys implied about the engine settings: an old entry is only reused when the
 # current settings are still these (the old keys held no settings: a changed LoRA / step count would have hit them).
@@ -140,26 +141,28 @@ _LEGACY_SETTINGS = {
                                                             'wan22_i2v_lightning_seko_v1_low.safetensors'],
         loras_multipliers='1;0 0;1')), fps=16),
 }
-_ENGINE_VERSION = {'wan': WAN_VERSION, 'ltx': LTX_VERSION, 'wan22': WAN22_VERSION}
+_ENGINE_VERSION = {'wan': WAN_VERSION, 'ltx': LTX_VERSION, 'wan22': WAN22_VERSION}   # FROZEN: legacy keys only
 
 
 def _engine_settings(eng):
-    """Everything that changes an engine's output besides the job itself (canonical, JSON-able)."""
+    """Everything that changes an engine's output besides the job itself (vf/engines.py Engine.settings)."""
     from .engines import get
-    E = get(eng)
-    s = dict(extra=E.extra, fps=E.fps)
-    if eng == 'ltx':   # read by vf/gen/ltx_batch.py in the child (same environment)
-        s.update(model=os.environ.get('VF_LTX_MODEL', 'ltx2_25_22B_distilled'),
-                 steps=int(os.environ.get('VF_LTX_STEPS', 8)))
-    return s
+    return get(eng).settings()
+
+
+def _batch_engine(j):
+    """The job's engine when it is not K6 (a batch-runner engine from vf/engines.py), else None."""
+    from .engines import of_job
+    E = of_job(j)
+    return None if E.runner == 'k6' else E
 
 
 def _clip_key_new(j, prec=None):
-    eng = j.get('engine')
-    if eng in _ENGINE_VERSION:
-        return _key(CLIP_KEY, eng, _ENGINE_VERSION[eng], _num(_engine_settings(eng)), _fhash(j['image']), j['prompt'],
+    E = _batch_engine(j)
+    if E is not None:   # every registered engine, built-in or new: its own name, version and settings
+        return _key(CLIP_KEY, E.name, E.version, _num(E.settings()), _fhash(j['image']), j['prompt'],
                     _num(j['seed']), _num(j['frames']), _num(j['width']), _num(j['height']),
-                    _fhash(j['last_image']) if j.get('last_image') and eng == 'wan22' else None)
+                    _fhash(j['last_image']) if j.get('last_image') and E.last_image else None)
     return _key(CLIP_KEY, 'k6', K6_VERSION, dict(prec=prec), _fhash(j['image']), j['prompt'], _num(j['seed']),
                 _num(j['frames']), _num(j['width']), _num(j['height']), _num(j.get('steps', 6)))
 
@@ -167,11 +170,12 @@ def _clip_key_new(j, prec=None):
 def _clip_key_legacy(j, prec=None):
     """FROZEN: the key the old clips() block made (k6: the fp8 key, or the bf16 one for prec='bf16'). None when the
     current engine settings differ from what the old key stood for."""
-    eng = j.get('engine')
+    E = _batch_engine(j)
+    eng = E.name if E is not None else None
     f = _fhash_legacy
-    if eng in _ENGINE_VERSION:
-        if _engine_settings(eng) != _LEGACY_SETTINGS[eng]:
-            return None
+    if E is not None:
+        if eng not in _ENGINE_VERSION or _engine_settings(eng) != _LEGACY_SETTINGS[eng]:
+            return None   # an engine added after 2026-12-07 has no old keys
         if eng == 'wan22':
             return _key(WAN22_VERSION, f(j['image']), j['prompt'], j['seed'], j['frames'], j['width'], j['height'],
                         f(j['last_image']) if j.get('last_image') else None)
@@ -185,7 +189,7 @@ def _clip_key(j, d):
     nothing regenerated). K6 precision: bf16 reuses a clip made in fp8store first (as before 2026-12-07, so approved
     episodes stay identical); int8 (and any other) has its own keys only (it used to write under the fp8 key)."""
     has = lambda k: os.path.exists(os.path.join(d, k + '.mp4'))
-    if j.get('engine') in _ENGINE_VERSION:
+    if _batch_engine(j) is not None:
         k = _clip_key_new(j)
         if not has(k):
             lk = _clip_key_legacy(j)
@@ -241,37 +245,69 @@ def _engine_clips(E, jobs, log, errors):
                for j in jobs], open(jf, 'w'))
     from .gpulock import gpu_lock
     from .proc import _kill_tree
-    import threading
+    import sys, threading
     with gpu_lock(f'vf {E.name}'):
         try:
-            p = subprocess.Popen([E.python, '-m', E.module, jf], cwd=ROOT, stdout=subprocess.PIPE, text=True)
+            p = subprocess.Popen([E.python, '-m', E.module, jf], cwd=ROOT, stdout=subprocess.PIPE,
+                                 stderr=subprocess.PIPE, text=True, errors='replace')
         except OSError as e:  # the engine's venv is missing: every clip of this batch fails, the build decides
             for j in jobs:
                 errors.setdefault(j['out'], f'{E.name} runner did not start ({type(e).__name__}: {e})')
             log(f'    {E.name}: runner did not start ({type(e).__name__}: {e})')
             shutil.rmtree(tdir, ignore_errors=True)
             return
-        dog = threading.Timer(900 * len(jobs) + 2700, _kill_tree, [p])  # a hung child must not hold the GPU lock forever
-        dog.daemon = True
-        dog.start()
+        # idle watchdog, not a wall clock: a thermal pause prints a line every 5 min (vf.thermal.wait_cool), so only a
+        # runner silent on stdout AND stderr for ENGINE_IDLE_S is hung (a clip takes ~1-10 min)
+        last = [time.time()]
+        done = threading.Event()
+        killed = []
+
+        def pump_err():
+            for line in p.stderr:
+                last[0] = time.time()
+                sys.stderr.write(line)
+
+        def dog():
+            while not done.wait(min(10.0, max(ENGINE_IDLE_S / 10, 0.05))):
+                if time.time() - last[0] > ENGINE_IDLE_S:
+                    killed.append(1)
+                    log(f'    {E.name}: no output for {ENGINE_IDLE_S} s: runner killed')
+                    _kill_tree(p)
+                    return
+        threads = [threading.Thread(target=pump_err, daemon=True), threading.Thread(target=dog, daemon=True)]
+        for t in threads:
+            t.start()
         try:
-            for line in p.stdout:  # one JSON line per finished clip
-                if line.startswith('{'):
-                    r = json.loads(line)
-                    j = jobs[r['i']]
-                    if r.get('ok'):
-                        src = r['out'] if os.path.exists(r['out']) else j['out'] + '.part.mp4'
-                        if os.path.exists(src):
-                            shutil.move(src, j['out'])
-                            log(f"    {E.name} clip {r['i'] + 1}/{len(jobs)} {r.get('seconds', 0):.0f}s")
-                        else:
-                            errors[j['out']] = f'{E.name} reported ok but wrote no file'
-                            log(f"    {E.name} clip {r['i'] + 1} failed: reported ok but wrote no file")
-                        # no finishing in parallel: the generator holds the GPU (2026-11-02: both crawl)
+            for line in p.stdout:  # one JSON line per finished clip; anything else is the runner's own log
+                last[0] = time.time()
+                try:
+                    r = json.loads(line) if line.startswith('{') else None
+                    j = jobs[int(r['i'])] if isinstance(r, dict) else None
+                except (ValueError, KeyError, IndexError, TypeError):
+                    r = j = None
+                if j is None:
+                    if line.strip():
+                        log(f'    {E.name}: {line.rstrip()}')
+                    continue
+                if r.get('ok'):
+                    src = r.get('out') if r.get('out') and os.path.exists(r['out']) else j['out'] + '.part.mp4'
+                    if os.path.exists(src):
+                        os.replace(src, j['out'])
+                        log(f"    {E.name} clip {r['i'] + 1}/{len(jobs)} {r.get('seconds', 0):.0f}s")
                     else:
-                        errors[j['out']] = f"{E.name}: {r.get('error')}"
-                        log(f"    {E.name} clip {r['i'] + 1} failed: {r.get('error')}")
-            rc = p.wait(timeout=600)
+                        errors[j['out']] = f'{E.name} reported ok but wrote no file'
+                        log(f"    {E.name} clip {r['i'] + 1} failed: reported ok but wrote no file")
+                    # no finishing in parallel: the generator holds the GPU (2026-11-02: both crawl)
+                else:
+                    errors[j['out']] = f"{E.name}: {r.get('error')}"
+                    log(f"    {E.name} clip {r['i'] + 1} failed: {r.get('error')}")
+            try:
+                rc = p.wait(timeout=600)
+            except subprocess.TimeoutExpired:  # stdout closed but the process hangs on teardown
+                _kill_tree(p)
+                rc = 'hung after its last clip (killed)'
+            if killed:
+                rc = f'silent for {ENGINE_IDLE_S} s (killed)'
             if rc:
                 log(f'    {E.name}: runner exited {rc}')
                 for j in jobs:
@@ -281,8 +317,13 @@ def _engine_clips(E, jobs, log, errors):
             _kill_tree(p)  # never leave a generator child running after the lock is released
             raise
         finally:
-            dog.cancel()
+            done.set()
             shutil.rmtree(tdir, ignore_errors=True)
+            for j in jobs:  # a killed runner's half-written clip: the next attempt has another key, nothing reuses it
+                try:
+                    os.remove(j['out'] + '.part.mp4')
+                except OSError:
+                    pass
 
 
 def _free_worker(log):

@@ -196,6 +196,7 @@ def test_engine_runner_lines(monkeypatch, tmp_path):
             open(jobs[0]['out'] + '.part.mp4', 'w').close()
             self.stdout = iter([json.dumps(dict(i=0, ok=True, out=jobs[0]['out'] + '.part.mp4', seconds=3)) + '\n',
                                 json.dumps(dict(i=1, ok=False, error='OOM')) + '\n'])
+            self.stderr = iter([])
 
         def wait(self, timeout=None):
             return 3
@@ -419,3 +420,85 @@ def test_k6_batch_single_clip_failure_exits_zero():
     src = open(os.path.join(ROOT, 'vf', 'gen', 'k6_batch.py'), encoding='utf-8').read()
     assert 'raise SystemExit(f\'k6: {len(failed)}' not in src
     assert 'K6_TEMP_HI' not in src and 'wait_cool(' in src
+
+
+def _runner(monkeypatch, out_lines, rc=0, hang=False, err_lines=()):
+    from vf import gpulock, proc
+    monkeypatch.setattr(gpulock, 'gpu_lock', lambda *a, **k: contextlib.nullcontext())
+    killed = []
+    monkeypatch.setattr(proc, '_kill_tree', lambda p: killed.append(p))
+
+    class P:
+        def __init__(self, args, **kw):
+            self.stdout = iter(out_lines)
+            self.stderr = iter(err_lines)
+
+        def wait(self, timeout=None):
+            if hang:
+                raise k6.subprocess.TimeoutExpired('runner', timeout)
+            return rc
+    monkeypatch.setattr(k6.subprocess, 'Popen', P)
+    return killed
+
+
+def test_engine_runner_odd_lines_never_crash(monkeypatch, tmp_path):
+    """A runner's own log lines that start with '{' (a dict repr, a line without `i`, an index out of range) are
+    logged, not parsed: one stray line used to kill the build and throw away earlier takes."""
+    from vf import engines
+    jobs = [dict(JOB, out=str(tmp_path / 'a.mp4'))]
+    open(jobs[0]['out'] + '.part.mp4', 'w').close()
+    lines = ["{'model': 'loaded'}\n", '{"ok": true}\n', '{"i": 7, "ok": true}\n', 'plain log\n',
+             json.dumps(dict(i=0, ok=True, seconds=2)) + '\n']
+    _runner(monkeypatch, lines)
+    errs, logs = {}, []
+    k6._engine_clips(engines.get('ltx'), jobs, logs.append, errs)
+    assert errs == {} and os.path.exists(jobs[0]['out'])
+    assert any("{'model': 'loaded'}" in m for m in logs)
+
+
+def test_engine_runner_hung_teardown_is_killed(monkeypatch, tmp_path):
+    from vf import engines
+    jobs = [dict(JOB, out=str(tmp_path / 'a.mp4'))]
+    killed = _runner(monkeypatch, [], hang=True)
+    errs = {}
+    k6._engine_clips(engines.get('ltx'), jobs, lambda *a: None, errs)
+    assert killed and 'hung' in errs[jobs[0]['out']]
+
+
+def test_engine_runner_part_files_removed(monkeypatch, tmp_path):
+    from vf import engines
+    jobs = [dict(JOB, out=str(tmp_path / 'a.mp4'))]
+    open(jobs[0]['out'] + '.part.mp4', 'w').close()
+    _runner(monkeypatch, [json.dumps(dict(i=0, ok=False, error='OOM')) + '\n'])
+    k6._engine_clips(engines.get('ltx'), jobs, lambda *a: None, {})
+    assert not os.path.exists(jobs[0]['out'] + '.part.mp4')
+
+
+def test_engine_runner_idle_watchdog(monkeypatch, tmp_path):
+    """Silent on stdout and stderr for ENGINE_IDLE_S: killed. (Thermal pauses print every 5 min, so they never trip it.)"""
+    import threading
+    from vf import engines, gpulock, proc
+    monkeypatch.setattr(gpulock, 'gpu_lock', lambda *a, **k: contextlib.nullcontext())
+    monkeypatch.setattr(k6, 'ENGINE_IDLE_S', 0)
+    gone = threading.Event()
+    monkeypatch.setattr(proc, '_kill_tree', lambda p: gone.set())
+
+    def silent():
+        gone.wait(30)   # stdout stays open until the watchdog kills the runner
+        return iter([])
+
+    class P:
+        def __init__(self, args, **kw):
+            self.stderr = iter([])
+
+        @property
+        def stdout(self):
+            return silent()
+
+        def wait(self, timeout=None):
+            return -9
+    monkeypatch.setattr(k6.subprocess, 'Popen', P)
+    jobs = [dict(JOB, out=str(tmp_path / 'a.mp4'))]
+    errs = {}
+    k6._engine_clips(engines.get('ltx'), jobs, lambda *a: None, errs)
+    assert gone.is_set() and 'silent' in errs[jobs[0]['out']]

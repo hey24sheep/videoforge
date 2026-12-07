@@ -402,8 +402,12 @@ def _make_clips(bridge, batch, log):
     wi = [n for n, j in enumerate(batch) if j.get('profile') != 'k6']
     if wi:  # first: k6.clips stops the worker afterwards, so its VRAM/RAM is free for the K6 path
         from .gpulock import gpu_lock
-        with gpu_lock('vf clips'):
-            res = bridge.run_gen('video', [batch[n] for n in wi], check=False)
+        try:
+            with gpu_lock('vf clips'):
+                res = bridge.run_gen('video', [batch[n] for n in wi], check=False)
+        except (RuntimeError, OSError) as e:   # worker did not start, died mid-request, or timed out: these clips
+            log(f'  clips: gen worker failed ({type(e).__name__}: {e})')   # are missing; earlier takes still count
+            res = [dict(ok=False, error=f'gen worker failed ({type(e).__name__}: {e})')] * len(wi)
         for n, r in zip(wi, res):
             ok = bool(r.get('ok', True) and r.get('out') and os.path.exists(r['out']))
             out[n] = dict(out=r['out'] if ok else None, fps=r.get('fps', 24),
@@ -424,6 +428,13 @@ def generate(spec, formats, log=print, retries=None):
     if not shots:
         return 0
     from .gen import bridge
+    from . import engines
+    for s in shots:   # an unknown engine stops here, before keyframes and talking shots spend GPU time
+        if (s['gen'].get('profile') or (spec.get('gen') or {}).get('profile')) == 'k6' or s['gen'].get('engine'):
+            try:
+                engines.get(s['gen'].get('engine') or (spec.get('gen') or {}).get('engine'))
+            except ValueError as e:
+                raise ValueError(f"shot {s['id']}: {e}") from None
     motion = spec.get('motion') or {}
     keyframes(spec, formats, log)
     # `gen: {talk: ...}` (vf/talk.py): InfiniteTalk acts the line; runs first because it moves shot boundaries, and

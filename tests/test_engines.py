@@ -94,6 +94,7 @@ def test_runner_payloads_unchanged(eng_fakes, monkeypatch):
         def __init__(self, args, **kw):
             cap.append((args[2], json.load(open(args[3]))))
             self.stdout = iter([])
+            self.stderr = iter([])
             self.returncode = 0
 
         def wait(self, timeout=None):
@@ -230,3 +231,28 @@ def test_every_engine_in_use_is_registered():
     assert used, 'scan found nothing: the patterns are stale'
     assert used <= set(engines.ENGINES), used - set(engines.ENGINES)
     assert {'ltx', 'wan22'} <= used
+
+
+def test_new_engine_gets_its_own_key(eng_fakes, monkeypatch):
+    """An engine added only to vf/engines.py (no k6.py change) never shares K6's cache keys, and has no legacy keys."""
+    new = engines.Engine('foo', 'Foo', 'foo|v1', 'batch', 'gen', 'vf.gen.foo', 24, size=(384, 672))
+    monkeypatch.setitem(engines.ENGINES, 'foo', new)
+    j = dict(BASE, profile='k6')
+    jf = dict(j, engine='foo')
+    assert k6._clip_key_new(jf) != k6._clip_key_new(j, 'bf16')
+    assert k6._clip_key_legacy(jf) is None
+    d = os.path.join(str(eng_fakes), 'k6')
+    k1 = k6._clip_key(jf, d)
+    assert k1 == k6._clip_key_new(jf)
+    bumped = engines.Engine('foo', 'Foo', 'foo|v2', 'batch', 'gen', 'vf.gen.foo', 24, size=(384, 672))
+    monkeypatch.setitem(engines.ENGINES, 'foo', bumped)
+    assert k6._clip_key_new(jf) != k1   # a version bump is a new key
+
+
+def test_engine_env_settings_in_key(eng_fakes, monkeypatch):
+    jl = dict(BASE, profile='k6', engine='ltx')
+    a = k6._clip_key_new(jl)
+    monkeypatch.setenv('VF_LTX_STEPS', '12')
+    assert k6._clip_key_new(jl) != a
+    monkeypatch.setenv('VF_LTX_STEPS', '8')
+    assert k6._clip_key_new(jl) == a

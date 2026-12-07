@@ -4,7 +4,9 @@ Everything after the raw clip (clip QC, start trim, lip-sync, finishing) is shar
   - a batch runner: a module that takes a jobs.json list and writes each job's `out` (see docs/reference.md
     "Adding an engine"),
   - a size rule, a native frame rate and the extra arguments its runner needs,
-  - a cache-key version string (the existing constant in vf/k6.py; the key formula itself lives in k6._clip_key).
+  - a cache-key version string (bump it when the engine's output changes; the key formula lives in k6._clip_key_new
+    and is the same for every engine: name + version + settings + job),
+  - optional settings the runner reads from the environment (`env`), so a changed setting is a new cache key.
 
 `k6` is the default engine (no `engine:` key on the job). get(name) raises on an unknown name: a typo used to fall
 back to K6 silently.
@@ -29,6 +31,15 @@ class Engine:
     k6_size: bool = True         # `gen.k6_size: [W, H]` overrides the default size
     last_image: bool = False     # the runner pins an end frame (`last_image` / `last_keyframe` / `last_image: same`)
     extra: dict = field(default_factory=dict)  # fixed arguments added to every runner job (part of the job payload)
+    env: tuple = ()              # ((setting, VF_ENV_NAME, default), ...) read by the runner: part of the cache key
+
+    def settings(self):
+        """Everything besides the job itself that changes this engine's output (canonical, JSON-able)."""
+        import os
+        s = dict(extra=self.extra, fps=self.fps)
+        for name, var, default in self.env:
+            s[name] = type(default)(os.environ.get(var, default))
+        return s
 
     @property
     def python(self):
@@ -48,7 +59,8 @@ ENGINES = {e.name: e for e in (
     # the `wan` engine always runs at its own size (k6_size is ignored, as before the registry)
     Engine('wan', 'Wan 2.2 TI2V 5B', _k6.WAN_VERSION, 'batch', 'gen', 'vf.gen.video', 24, size=_k6.WAN_SIZE,
            k6_size=False, extra=dict(profile='fast')),
-    Engine('ltx', 'LTX-2.5 distilled', _k6.LTX_VERSION, 'batch', 'talk', 'vf.gen.ltx_batch', 24, size=_k6.LTX_SIZE),
+    Engine('ltx', 'LTX-2.5 distilled', _k6.LTX_VERSION, 'batch', 'talk', 'vf.gen.ltx_batch', 24, size=_k6.LTX_SIZE,
+           env=(('model', 'VF_LTX_MODEL', 'ltx2_25_22B_distilled'), ('steps', 'VF_LTX_STEPS', 8))),
     Engine('wan22', 'Wan 2.2 I2V A14B (WanGP int8)', _k6.WAN22_VERSION, 'batch', 'talk', 'vf.gen.ltx_batch', 16,
            size=_k6.WAN22_SIZE, last_image=True,
            extra=dict(model='i2v_2_2', round=4, fps=16, wgp=_k6._WAN22_WGP)),
