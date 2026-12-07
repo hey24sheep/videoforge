@@ -65,3 +65,6 @@ vf.config.json
 
 # review sheets and critic working files: never pushed (owner 2026-11-14)
 series/**/review*/
+
+# agent worktrees (temporary checkouts)
+.claude/worktrees/
