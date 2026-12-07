@@ -40,6 +40,12 @@ def run(target, until='keyframes', preview=False, detach=False, log=print, forma
     target = os.path.abspath(target)
     if os.path.isdir(target):   # an episode folder: its generator if it has one, else its episode.yaml
         g = os.path.join(target, os.path.basename(target) + '_gen.py')
+        gens = sorted(f for f in os.listdir(target) if f.endswith('_gen.py'))   # any *_gen.py, as vf build's check
+        if not os.path.exists(g) and len(gens) == 1:
+            g = os.path.join(target, gens[0])
+        elif not os.path.exists(g) and len(gens) > 1:
+            from .ui import UsageError
+            raise UsageError(f"{target} has {len(gens)} generators ({', '.join(gens)}): name the one to run")
         target = g if os.path.exists(g) else os.path.join(target, 'episode.yaml')
     if not os.path.exists(target):
         from . import ui
@@ -96,7 +102,7 @@ def run(target, until='keyframes', preview=False, detach=False, log=print, forma
     nxt = {'keyframes': f'look at {os.path.relpath(os.path.join(os.path.dirname(ep), "out", "keyframes_sheet.jpg"), ROOT)}, '
                         f'then vf run {rel} --formats {fmts} --until cut',
            'cut': f'vf check {os.path.relpath(ep, ROOT)}' if preview else 'watch the release file in out/ on the phone',
-           'voices': f'set at: from the timings, then vf run {rel} --formats short'}.get(until)
+           'voices': f'set at: from the timings, then vf run {rel} --formats {fmts or "<formats>"}'}.get(until)
     if nxt:
         log(f'next: {nxt}')
     return 0
@@ -334,5 +340,5 @@ def new(series, ep, no, title, log=print, force=False):
         open(sy, 'w', encoding='utf-8').write(SERIES_TEMPLATE.format(name=series.replace('_', ' ').replace('-', ' ').title()))
         log(f'wrote {sy} (series-wide style, captions, voices)')
     open(p, 'w', encoding='utf-8').write(TEMPLATE.format(series=series, ep=ep, title=title, no=no))
-    log(f'wrote {p}\nnext: write the beats, then  vf run {os.path.relpath(p, ROOT)} --formats short')
+    log(f'wrote {p}\nnext: write the beats, then  vf run {os.path.relpath(p, ROOT)} --formats <formats>  (yt, short or yt,short)')
     return 0
