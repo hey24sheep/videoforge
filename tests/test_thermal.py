@@ -21,7 +21,8 @@ def env(monkeypatch):
     monkeypatch.setenv('VF_TEMP_CRIT_HOLD', '0')
     monkeypatch.setenv('VF_TEMP_FAST_POLL', '0.5')
     monkeypatch.setenv('VF_TEMP_BLIND', '1')
-    monkeypatch.setenv('VF_TEMP_RECOVER', '0')
+    monkeypatch.setenv('VF_TEMP_RECOVER', '0')     # shorter than the default (looser): needs the force flag
+    monkeypatch.setenv('VF_TEMP_FORCE', '1')         # every other value here is tighter than its default
     monkeypatch.setenv('VF_TEMP_POLL', '2')          # the floor; faster than the 10 s default
     monkeypatch.setattr(thermal, '_worker_pids', lambda: [])   # never the real shared worker
 

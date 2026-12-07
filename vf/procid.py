@@ -306,12 +306,24 @@ def read_owner():
         return None
 
 
+def replace(tmp, dst, tries=20, wait=0.05):
+    """os.replace that retries: on Windows it raises PermissionError while another process (the GUI polling a record)
+    has the target open for a moment."""
+    for i in range(tries):
+        try:
+            return os.replace(tmp, dst)
+        except PermissionError:
+            if i == tries - 1:
+                raise
+            time.sleep(wait)
+
+
 def _write_owner(info):
     p = slot_path('json')
     tmp = f'{p}.{os.getpid()}.tmp'
     with open(tmp, 'w', encoding='utf-8') as f:
         json.dump(info, f)
-    os.replace(tmp, p)
+    replace(tmp, p)
 
 
 _HELD = {}
@@ -390,6 +402,126 @@ def _name(o):
 def gate():
     """The launch gate, held while a launcher checks the slot, starts its runner and waits for it to take the slot."""
     return wait_lock(slot_path('gate'), 120)
+
+
+# ------------------------------------------------------------------ a job's children never outlive its guard
+# 2026-12-07 review: `kill -9` of a jobwatch runner left its job running at 95 C with no thermal guard, the slot free and
+# vf status still saying running. Three layers stop the job's tree when the process that guards it (the runner, or the
+# terminal command holding the slot) is gone:
+#   Windows  the runner sits in a Job Object with KILL_ON_JOB_CLOSE (vf/proc.py job_guard): when it dies, for any
+#            reason, Windows closes the handle and kills every process of the job.
+#   Linux    the runner's direct child gets PR_SET_PDEATHSIG = SIGHUP (child_preexec) in a session of its own: a
+#            plain program ends on it; a vf process catches it and stops its whole session first (below).
+#   any OS   every vf process whose environment names a guarding pid (VF_RUNNER_PID, else VF_SLOT_PID) polls it
+#            (watch_parent, started by vf/__init__.py); when it is gone it kills its own descendants and, inside a
+#            jobwatch job's session, the whole session's process group, then exits.
+def child_preexec(parent=None):
+    """preexec_fn for a job's direct child on Linux: SIGHUP when the runner dies (PR_SET_PDEATHSIG). Not SIGKILL: a vf
+    child must live long enough to stop its own children (watch_parent). If the runner died before the call, the child
+    ends at once. Elsewhere a no-op (Windows has the Job Object)."""
+    parent = parent or os.getpid()
+
+    def pre():
+        if sys.platform.startswith('linux'):
+            import ctypes, signal
+            try:
+                ctypes.CDLL(None, use_errno=True).prctl(1, int(signal.SIGHUP), 0, 0, 0)   # PR_SET_PDEATHSIG
+            except Exception:
+                pass
+        if os.getppid() != parent:   # the runner is already gone
+            os._exit(97)
+    return pre
+
+
+_WATCH = {}
+
+
+def _gone_since(pid, born):
+    if not _exists(pid):
+        return True
+    c = ctime(pid)
+    return born is not None and c is not None and abs(c - born) > 1.0   # the pid now names a newer process
+
+
+def orphaned(pid, log=None, exit=None):
+    """The process guarding us (pid) is gone: stop our descendants and, inside a jobwatch job's own session (POSIX),
+    the session's whole process group; then exit. Never returns unless `exit` is a test stub."""
+    import signal
+    if _WATCH.setdefault('fired', pid) != pid or _WATCH.get('done'):
+        return   # the signal handler and the watch thread both noticed: act once
+    _WATCH['done'] = True
+    log = log or (lambda s: print(s, file=sys.stderr, flush=True))
+    log(f'\n=== THERMAL KILL: pid {pid}, which runs the thermal guard for this job, is gone: the job stops instead of '
+        f'running unguarded (fail closed). Cached work is kept: rerun it (vf restart)')
+    sig = getattr(signal, 'SIGKILL', signal.SIGTERM)
+    me = os.getpid()
+    for p in reversed(tree(me)):
+        if p != me:
+            try:
+                os.kill(p, sig)
+            except OSError:
+                pass
+    if os.name != 'nt' and os.environ.get('VF_RUNNER_PID'):
+        try:   # the runner starts the job in a session of its own: its group holds the job's whole tree (also
+            g = os.getpgrp()   # children whose parent was killed first), never the runner or anything else
+            if g == os.getsid(0):
+                os.killpg(g, sig)   # ends us too
+        except OSError:
+            pass
+    (exit or os._exit)(1)
+
+
+def group_alive(pgid):
+    """POSIX: some process is still in process group `pgid` (a job started in a session of its own keeps its id as the
+    group id; the kernel does not hand that id to a new process while the group lives)."""
+    if os.name == 'nt':
+        return False
+    try:
+        os.killpg(int(pgid), 0)
+        return True
+    except PermissionError:
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def watch_parent(poll=1.0, exit=None):
+    """Start a daemon thread that calls orphaned() when the guarding process (VF_RUNNER_PID, else VF_SLOT_PID) ends.
+    No-op when neither names another process. Returns the thread, or None."""
+    if 'th' in _WATCH:
+        return _WATCH['th']
+    pid = None
+    for k in ('VF_RUNNER_PID', 'VF_SLOT_PID'):
+        try:
+            pid = int(os.environ.get(k) or 0)
+        except ValueError:
+            pid = 0
+        if pid:
+            break
+    if not pid or pid == os.getpid():
+        return None
+    import threading
+    born = ctime(pid)
+    if os.name != 'nt' and os.environ.get('VF_RUNNER_PID') == str(pid) and os.getppid() == pid and \
+            threading.current_thread() is threading.main_thread():
+        import signal   # the runner's direct child: its PDEATHSIG (SIGHUP) arrives the moment the runner dies
+
+        def hup(*_):
+            if _gone_since(pid, born):
+                orphaned(pid, exit=exit)
+        try:
+            signal.signal(signal.SIGHUP, hup)
+        except (ValueError, OSError):
+            pass
+
+    def loop():
+        while not _gone_since(pid, born):
+            time.sleep(poll)
+        orphaned(pid, exit=exit)
+    th = threading.Thread(target=loop, name='vf-guard-watch', daemon=True)
+    _WATCH['th'] = th
+    th.start()
+    return th
 
 
 if __name__ == '__main__':   # python vf/procid.py: who holds the slot

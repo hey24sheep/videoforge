@@ -195,23 +195,34 @@ def _episode_arg(p):
     return q
 
 
-GPU_CMDS = ('build', 'keyframes', 'voices', 'cut', 'run')
+GPU_CMDS = ('build', 'keyframes', 'voices', 'cut', 'run', 'check')   # check: SyncNet (not with --no-sync), as MCP
+_GUARD = {}
 
 
 def gpu_slot(cmd, episode=None, formats=None, preview=False):
     """One GPU job at a time, terminal commands included: hold the GPU job slot (vf/procid.py) for this process's life,
     or refuse (exit 2) naming the job that has it. A job's own vf commands and vf run's stages run inside their
-    parent's slot (VF_SLOT_PID)."""
+    parent's slot (VF_SLOT_PID). A terminal command that takes the slot itself also gets the thermal guard over its
+    child processes (vf/thermal.py guard_children: why children only, and how it fails closed); inside a jobwatch job
+    or a parent's slot the parent's guard covers it already."""
     from . import procid
     from .status import _jobwatch
     from .ui import UsageError
     me = os.environ.get('VF_JOB_ID')
+    had = 'fd' in procid._HELD
     held = procid.take_slot(dict(cmd=cmd, job=me, episode=os.path.abspath(episode) if episode else None,
                                  formats=formats, preview=preview),
                             extra=lambda: _jobwatch().busy(exclude=me))
     if held:
         raise UsageError(f"another job is running ({', '.join(held)}): one GPU job at a time. "
                          'vf wait waits for it; vf stop <id> stops it')
+    if 'fd' in procid._HELD and not had and not os.environ.get('VF_JOB') and 'g' not in _GUARD:
+        from . import thermal
+        try:
+            _GUARD['g'] = thermal.guard_children(f'vf {cmd}')
+        except BaseException:
+            procid.release_slot()   # refused (no sensor, guard broken): nothing ran, nothing holds the GPU
+            raise
 
 
 def one_job():
@@ -534,7 +545,8 @@ def main(argv=None):
         os.environ['VF_WATERMARK'] = '0'   # read by vf/render.py; inherited by every child build
     if a.cmd == 'run' and a.until not in ('gen', 'lint', 'voices') and not a.formats:
         ru.error(f'--until {a.until} needs --formats (e.g. --formats short or yt,short)')
-    if a.cmd in GPU_CMDS and not (a.cmd == 'run' and (a.detach or a.until in ('gen', 'lint'))):
+    if a.cmd in GPU_CMDS and not (a.cmd == 'run' and (a.detach or a.until in ('gen', 'lint'))) and \
+            not (a.cmd == 'check' and a.no_sync):
         gpu_slot(a.cmd, getattr(a, 'episode', None) or getattr(a, 'target', None), getattr(a, 'formats', None),
                  getattr(a, 'preview', False))
     if getattr(a, 'allow_encode', False):

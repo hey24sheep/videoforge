@@ -14,12 +14,17 @@ import contextlib, json, os, sys, threading, time
 from .procid import alive as _alive   # noqa: F401  (vf/gc.py imports _alive from here)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PATH = os.path.join(ROOT, 'cache', 'gpu.lock')
+PATH = None   # None: <VF_STATE_DIR>/gpu.lock (vf/procid.py state_dir, read at use); a test may set a path
+
+
+def _path():
+    from .procid import state_dir
+    return PATH or os.path.join(state_dir(), 'gpu.lock')
 
 
 def owner():
     try:
-        with open(PATH, encoding='utf-8') as f:
+        with open(_path(), encoding='utf-8') as f:
             return json.load(f)
     except (OSError, ValueError):
         return None
@@ -37,7 +42,7 @@ _depth = [0]
 def _mutex():
     """Short OS lock around reading, breaking and creating gpu.lock (released by the OS if this process dies)."""
     from .procid import wait_lock, unlock
-    fd = wait_lock(PATH + '.mutex', 30)
+    fd = wait_lock(_path() + '.mutex', 30)
     try:
         yield
     finally:
@@ -66,13 +71,13 @@ class gpu_lock:
             wait_cool(what=self.what)
         except ImportError:
             pass
-        os.makedirs(os.path.dirname(PATH), exist_ok=True)
+        os.makedirs(os.path.dirname(_path()), exist_ok=True)
         t0 = time.time()
         said = False
         while True:
             with _mutex():
                 try:
-                    fd = os.open(PATH, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                    fd = os.open(_path(), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
                     with os.fdopen(fd, 'w', encoding='utf-8') as f:
                         json.dump(dict(pid=os.getpid(), what=self.what, since=time.time()), f)
                     return
@@ -83,7 +88,7 @@ class gpu_lock:
                     if o is None or not _alive(int(o.get('pid', -1)), o.get('since')) or \
                             int(o.get('pid', -1)) == os.getpid():
                         try:
-                            os.remove(PATH)
+                            os.remove(_path())
                         except OSError:
                             pass
                         continue
@@ -102,7 +107,7 @@ class gpu_lock:
                     o = owner()
                     if o and int(o.get('pid', -1)) == os.getpid():
                         try:
-                            os.remove(PATH)
+                            os.remove(_path())
                         except OSError:
                             pass
         finally:
