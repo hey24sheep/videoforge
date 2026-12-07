@@ -13,7 +13,7 @@ Needs `scenedetect==0.5.6.1 python_speech_features` (pip --no-deps into the gen 
 <VF_AI_ROOT>/tools/latentsync/checkpoints/auxiliary/.
 """
 import json, os, shutil, sys, tempfile, time
-_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (README: Configuration)
+_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (docs/setup.md: Configuration)
 
 LS = os.path.join(_AI, 'tools', 'latentsync')
 SYNCNET_VERSION = 'syncnet-1'

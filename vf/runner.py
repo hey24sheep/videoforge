@@ -16,7 +16,7 @@
   vf new <series> <ep> --no N --title "Title"   scaffolds series/<series>/<ep>/<ep>_gen.py on vf/autolayout.py
 """
 import os, re, shutil, subprocess, sys, time
-_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (README: Configuration)
+_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (docs/setup.md: Configuration)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STAGES = ['gen', 'lint', 'voices', 'keyframes', 'cut', 'framecheck']

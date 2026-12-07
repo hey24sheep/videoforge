@@ -13,7 +13,7 @@ Reports per clip:
 STRICT PASS: |lag| <= 80 ms, corr >= 0.45, talk_in_silence <= 0.15, still_in_speech <= 0.35.
 """
 import json, subprocess, sys, tempfile, os
-_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (README: Configuration)
+_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (docs/setup.md: Configuration)
 import numpy as np
 import cv2
 import mediapipe as mp

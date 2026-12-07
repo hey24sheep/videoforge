@@ -6,7 +6,7 @@ interpolates the clip to exactly `fps_out / speed` frames per clip-second, so ev
 (interpolated) frame: smooth, film-like motion including slow motion.
 """
 import glob, os, shutil, subprocess, tempfile
-_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (README: Configuration)
+_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (docs/setup.md: Configuration)
 from .memo import memo_file
 
 RIFE = os.environ.get('VF_RIFE', os.path.join(_AI, 'tools', 'rife', 'rife-ncnn-vulkan-20221029-windows',

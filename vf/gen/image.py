@@ -13,7 +13,7 @@ photographic/cinematic looks and on following long prompts. Speed plan for 8 GB:
 Width/height must be multiples of 16; the result is RGB PNG.
 """
 import gc, json, os, sys, time
-_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (README: Configuration)
+_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (docs/setup.md: Configuration)
 
 os.environ.setdefault('HF_HOME', os.path.join(_AI, 'models', 'hf'))
 import numpy as np
@@ -25,7 +25,7 @@ MODEL_ID = 'z-image-turbo fp8-store bf16-compute flowmatch'
 STEPS = 9          # 9 scheduler steps = 8 DiT evaluations (the distill's target)
 ATTN_BACKEND = ''  # diffusers attention backend for the DiT ('' = PyTorch default; cuDNN measured no faster here)
 FP8_COMPUTE = os.environ.get('VF_FP8_COMPUTE', '0') == '1'  # fp8 tensor-core matmuls (-32 % per still, different but equal-quality pixels): own cache keys
-# A/B (docs/model_optimization_plan.md): W8A8 int8 is 30 % faster than fp8-store (12.6 vs 18.1 s per 560x976 still) and
+# A/B (docs/lab-notes/model_optimization_plan.md): W8A8 int8 is 30 % faster than fp8-store (12.6 vs 18.1 s per 560x976 still) and
 # much CLOSER to the model's own bf16 output (SSIM 0.92-0.97 vs 0.82-0.87). The precision is part of the still's key.
 PRECS = ('int8', 'fp8store', 'bf16')
 

@@ -10,7 +10,7 @@ takes.json = [{wav, text, who}, ...]. Adds:
 import argparse
 import json
 import os
-_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (README: Configuration)
+_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (docs/setup.md: Configuration)
 import re
 
 os.environ['CUDA_VISIBLE_DEVICES'] = ''

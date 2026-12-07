@@ -1,4 +1,4 @@
-"""Fixed review harness (docs/review_workflow.md): the same checks every round, no per-round scripts.
+"""Fixed review harness (docs/lab-notes/review_workflow.md): the same checks every round, no per-round scripts.
 
     python -m vf.qa <episode.yaml> <video.mp4> --base <last approved.mp4> --focus shot1,shot2
                     [--timeline this_build.yaml] [--base-timeline approved.yaml] [--intent "shot: aspect; ..."]
@@ -641,7 +641,7 @@ def _block_at(c):
 
 
 def score_critics(new_defects, harness_passed=()):
-    """Derived score (docs/review_workflow.md step 4). new_defects = merged [(class, sev, shot)] of the NEW cut with
+    """Derived score (docs/lab-notes/review_workflow.md step 4). new_defects = merged [(class, sev, shot)] of the NEW cut with
     worse_here == yes (ABSOLUTE_CLASSES: any new-cut defect).
     score = 10 - 2.5 per blocking class - 1.0 per other realism class at sev 1 - 0.5 per other class at sev 1.
     SHIP needs no blocking class AND score >= SHIP_AT.

@@ -23,7 +23,7 @@ Each 1-10 score is the probability-weighted mean over the model's next-token dis
 import argparse
 import json
 import os
-_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (README: Configuration)
+_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (docs/setup.md: Configuration)
 import re
 import sys
 import time

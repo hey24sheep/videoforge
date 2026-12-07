@@ -1,7 +1,7 @@
 """W8A8 INT8 linears for the diffusers DiTs (K6, Z-Image, Klein), opt-in (2026-11-10 model-optimisation plan)."""
 import gc, sys
 import os
-_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (README: Configuration)
+_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (docs/setup.md: Configuration)
 
 
 def _torch():

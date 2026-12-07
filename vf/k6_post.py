@@ -2,7 +2,7 @@
 Usage (render python): python -m vf.k6_post <jobs.json> [id=speed ...]
 Writes <out>_up.mp4 next to each finished clip; skips ones already done. Speed s -> 60/s fps (slow motion)."""
 import json, os, subprocess, sys, time
-_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (README: Configuration)
+_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (docs/setup.md: Configuration)
 from .interp import retime, target_fps
 
 GEN_PY = os.path.join(_AI, 'tools', 'envs', 'gen', 'Scripts', 'python.exe')

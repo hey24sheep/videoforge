@@ -5,7 +5,7 @@ under dialogue (vocals, drums, upbeat pop). Run with the gen venv:
   <VF_AI_ROOT>/tools/envs/gen/Scripts/python.exe tools/clap_rank.py --target "..." --avoid "..." a.wav b.wav
 """
 import argparse, json, os
-_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (README: Configuration)
+_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (docs/setup.md: Configuration)
 os.environ.setdefault('HF_HOME', os.path.join(_AI, 'models', 'hf'))
 os.environ['CUDA_VISIBLE_DEVICES'] = ''
 

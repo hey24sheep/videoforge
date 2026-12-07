@@ -15,14 +15,14 @@ blind Claude critic whose prompt this module writes and whose answers it average
                     as DIR/<critic>.answer.md.
   vf judge table    DIR                                                      per-entry mean over critics and criteria
 
-Rules every judge follows (docs/review_workflow.md): no leading questions, blind labels, both orders where a model
+Rules every judge follows (docs/lab-notes/review_workflow.md): no leading questions, blind labels, both orders where a model
 compares, and scores derived from criteria, never typed as one number.
 """
 import argparse, functools, json, os, random, re, string, subprocess, sys, tempfile
 
 print = functools.partial(print, flush=True)   # headers before the child tools' output
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (README: Configuration)
+_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (docs/setup.md: Configuration)
 
 
 def _venv(name):

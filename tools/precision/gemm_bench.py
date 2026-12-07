@@ -4,7 +4,7 @@ with relative error vs fp32. Run in the talk or gen venv (needs Triton + the Wan
 2026-11-10 (RTX 4060 Laptop, M=32768): bf16 1x | WanGP int8 1.27-1.35x relerr 0.011 | fp8 1.34-1.61x relerr 0.038."""
 import argparse, sys, time
 import os
-_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (README: Configuration)
+_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (docs/setup.md: Configuration)
 import torch
 WAN2GP = os.path.join(_AI, 'tools', 'wan2gp')
 

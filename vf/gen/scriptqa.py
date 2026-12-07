@@ -10,7 +10,7 @@ Exact facts are measured, not asked: words spoken and the speaking time they nee
 The rubric asks one question at a time (a multi-part question made the models answer the easiest part).
 """
 import copy, json, os, re, sys, time
-_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (README: Configuration)
+_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (docs/setup.md: Configuration)
 
 os.environ.setdefault('HF_HOME', os.path.join(_AI, 'models', 'hf'))
 

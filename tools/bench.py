@@ -7,7 +7,7 @@
 
 Uses a copy of series/demo in a temp folder and its own empty cache, so your caches and renders are not touched.
 Mode: a final render when CuPy and an NVIDIA GPU are present, a preview (half-res, 30 fps) otherwise; the table says
-which. The demo has no AI shots: AI stage timings are in docs/model_research.md.
+which. The demo has no AI shots: AI stage timings are in docs/lab-notes/model_research.md.
 """
 import argparse, datetime, json, os, platform, re, shutil, subprocess, sys, tempfile, time
 
