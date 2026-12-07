@@ -2,8 +2,22 @@
 
 ## Unreleased
 - Cache: the compatibility layer for cache entries made by earlier versions (path+mtime keys, adoption under new names,
-  old cache roots, alias logs) is gone; keys hash file content only. One-time change: K6 finishes, Z-Image `fp8store`
-  stills and entries only reachable through an old key are made again on the next build.
+  old cache roots, alias logs) is gone; keys hash file content only. One-time cost: these entries from before this
+  release are not found any more and are made once again on the next build that needs them: K6 finishes, Z-Image
+  `fp8store` stills, K6 raw clips cached under `VF_K6_PREC=fp8store`, and any entry only reachable through an old key.
+  This ends the 1.2.0 promise that clips and stills under the old fp8 keys keep being used. Everything made by this
+  release keeps its key when the repo or the cache is moved or copied.
+- `genre:` in an episode, a series or a style profile (first set wins, else "drama") names the genre the script and
+  review judges assume: `vf script-qa`, `vf judge script`, the `vf script-judge prompts` personas and the `vf.qa`
+  director vote. `--genre` on `vf script-qa`, `vf judge script` and `vf script-judge prompts` (MCP: `genre`)
+  overrides it for one run. The review prompts no longer assume one genre.
+- Voices: `ref: "kokoro:<voice>"` (e.g. `kokoro:af_heart` US female, `kokoro:bf_emma` UK female) makes a synthetic
+  reference with Kokoro-82M (Apache-2.0) once, caches it, and Chatterbox speaks every line with it: female and
+  accented voices without a recording.
+- `tools/bench.py`: measures render speed on this machine (cold, warm, one-shot edit), cache hashing, CLI start-up and
+  the test suite on a temp copy of the demo, and appends the table to `docs/benchmarks.md` (`--no-append` prints only).
+- Docs: a Linux / macOS CPU-only quickstart in the README (including the thermal setting for machines without a
+  sensor), README sections on voices and genre, and the dated dev notes moved to `docs/lab-notes/`.
 - Thermal guard pauses (and on a thermal kill stops) the shared GPU worker too: it may outlive the job that started it, so a pause used to stop only the script while the worker kept the GPU hot.
 - Thermal guard reads the CPU die temperature from the AMD Radeon driver (no admin, `VF_TEMP_AMD`); the ACPI zone becomes its own `zone` sensor without the +8 C margin (`VF_TEMP_ZONE=limit|watch`).
 - LTX clip stage runs on 2 cores (`VF_LTX_CORES`) and waits for a cool machine before each clip and each video decode (`VF_LTX_COOL_DECODE`); `vf.thermal.limit_self()` caps any stage process.
@@ -17,7 +31,7 @@
   lost render can be remade with the same people and voices. Every build now writes `out/shots.json` for it.
 - `tools/junkcheck.py`: blocks a push that adds junk (logs, review sheets, critic files, episode build output, build
   snapshots, test files, local settings, media over 25 MB outside allowed folders). `--install` makes it the pre-push hook.
-- Thermal guard (`vf/thermal.py`), safe for hot rooms: jobs run at below-normal priority on half the cores, start
+- Thermal guard (`vf/thermal.py`), safe for hot rooms: jobs run at below-normal priority on a quarter of the cores (at least 2, `VF_CPU_CORES`), start
   only when cool, are throttled from 72 °C, paused at 80 °C or earlier when the temperature rises fast (2 s reads once warm; resume at 70 °C), killed at 88 °C or after 20 min over
   80 °C, and paused when no sensor reads (fail closed). The CPU reading adds an 8 °C margin to the ACPI zone.
   `vf thermal` shows the temperatures; `vf status` too; settings in `vf config` (group thermal).

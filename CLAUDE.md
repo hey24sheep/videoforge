@@ -41,9 +41,12 @@ Put your own rules (house style, private series, machine paths) in `CLAUDE.local
   the cache keeps every key. Arguments are bound by name; an argument equal to its default is left out (`version=`
   functions add the defaults of omitted parameters).
 - Code is keyed by NORMALISED source (no comments, docstrings or blank lines) of the function and every vf function it
-  reaches; module constants holding absolute paths are left out. A real code change re-makes what it touches.
-- `vf/gen/lipsync.py`, `latentsync_run.py`, `rtx_vsr.py`, `framegen.py` are hashed as files into K6 finish keys
-  (vf/k6.py `_FIN_SRC`, `_LS_SRC`).
+  reaches. Module constants a reached function reads are keyed by value, except values holding an absolute path
+  (memo.py `_has_path`). A real code change re-makes what it touches.
+- Files hashed as text are keyed whole, path constants included: a vf module that cannot be imported in the current
+  interpreter (torch-only, memo.py `_walk` -> `_referenced_modules`) is keyed by its normalised file text, and
+  `vf/gen/lipsync.py`, `latentsync_run.py`, `rtx_vsr.py`, `framegen.py` by their raw bytes (comments count) in K6
+  finish keys (vf/k6.py `_FIN_SRC`, `_LS_SRC`).
 - `cache/` and `<ep>/.vfcache/` are gitignored: every machine keeps its own cache.
 - Never edit vf/layers.py, render.py, gpu.py, captions.py, camera.py or enc.py for UI text: they are the render cache
   key (renderer_code), so any change re-renders every segment.

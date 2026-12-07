@@ -21,7 +21,7 @@ For creators who make AI video series on one 8 GB NVIDIA card, with no paid APIs
 
 <sub>Made end to end by videoforge on one 8 GB laptop GPU: script, AI shots, original music, grade and titles. Open-weight models, no stock footage. ▶ <a href="docs/media/showreel.mp4">Watch with sound</a> · spec: <a href="series/showreel/reel/episode.yaml">series/showreel/reel/episode.yaml</a></sub>
 
-[Quickstart](#-quickstart-first-video-in-about-5-minutes) · [Features](#-features) · [Why](#-why-videoforge) · [Setup](docs/setup.md) · [Create](#-create-a-series-and-an-episode) ·
+[Quickstart](#-quickstart) · [Features](#-features) · [Why](#-why-videoforge) · [Setup](docs/setup.md) · [Create](#-create-a-series-and-an-episode) ·
 [Release](#-render-check-release) · [GUI](#️-gui) · [MCP](#-mcp-server-let-an-ai-agent-run-the-studio) ·
 [Reference](#-reference) · [License](#-license-attribution-and-support)
 
@@ -29,7 +29,12 @@ For creators who make AI video series on one 8 GB NVIDIA card, with no paid APIs
 
 ---
 
-## ⚡ Quickstart: first video in about 5 minutes
+## ⚡ Quickstart
+
+First video: about 5 minutes on Windows with an NVIDIA GPU (install 1-2 min, demo ~10 s); about 15 minutes on a
+CPU-only machine with 4 threads, most of it the demo render ([Linux / macOS, CPU only](#linux--macos-cpu-only)).
+
+### Windows with an NVIDIA GPU
 
 **You need:** Windows 10/11, an NVIDIA GPU with 8 GB+ VRAM and a recent driver (570 or newer), 32 GB RAM for the AI
 stages, Python 3.12, git and ffmpeg.
@@ -37,7 +42,8 @@ Missing a tool? Install all three in one line, then open a new terminal:
 ```powershell
 winget install Python.Python.3.12 Git.Git Gyan.FFmpeg
 ```
-No NVIDIA GPU, or not on Windows? Lint, CPU rendering and the GUI still work: [CPU only](docs/setup.md#cpu-only).
+Not on Windows? See [Linux / macOS, CPU only](#linux--macos-cpu-only) below. Windows without an NVIDIA GPU: the same
+steps with `py -3.12 -m pip install -e .` (no `[gpu]`); the demo then renders on the CPU (~12 min).
 Every command below works in PowerShell and in cmd.
 
 **1. Get it**
@@ -80,6 +86,36 @@ Open a new terminal and run `vf setup` again. `vf setup --apply` saves the setti
 `vf run series/<series>/<ep> --formats short --allow-encode`. It stops at the key-frame sheet for your review; add
 `--until cut` for the finished video. The first run downloads models and needs ~20 GB of free RAM for the text
 encoders. Manual install, every setting and the thermal guard: [docs/setup.md](docs/setup.md).
+
+### Linux / macOS, CPU only
+
+Without an NVIDIA GPU videoforge renders, captions, mixes and releases episodes from finished media; the compositor
+runs on NumPy instead of CUDA and encodes with libx264. You need Python 3.12+, git and ffmpeg 7+
+(`sudo apt install ffmpeg`, `brew install ffmpeg`).
+```bash
+git clone https://github.com/hey24sheep/videoforge.git
+cd videoforge
+python3.12 -m venv .venv && . .venv/bin/activate
+pip install -e .                  # no [gpu] extra: CuPy needs an NVIDIA GPU
+vf thermal                        # does any temperature sensor read?
+vf build series/demo/ep01 --formats short --preview
+```
+The 60 s demo preview takes about 11-12 minutes on 4 CPU threads (about 10 s on an 8 GB laptop GPU). The demo uses
+bundled media only, so it needs no AI models.
+
+**No temperature sensor?** The thermal guard fails closed: a job waits until a sensor reads. Off Windows the guard
+reads only nvidia-smi and LibreHardwareMonitor, so a CPU-only Linux or macOS machine usually has none and the build
+waits for ever. Turn the guard off for that machine with `vf config set VF_THERMAL 0 --force` (or for one run:
+`VF_THERMAL=0 vf build ...`), and keep an eye on the temperatures yourself.
+
+| Works on the CPU | Needs an NVIDIA GPU |
+|---|---|
+| `vf lint`, script tools, `vf gui`, title sequences (`vf.mograph`) | key frames (Z-Image, FLUX.2 Klein), AI clips, talking shots, lip-sync |
+| compositing, captions, audio mix, `vf build`, `vf cut`, `vf check --no-sync` (slow) | music (ACE-Step), the Qwen3-VL judge |
+| voices (Chatterbox, Kokoro refs) in the `tts` venv, slowly (Linux; on macOS the pinned CUDA torch wheels do not install) | |
+
+For voices, create the `tts` venv as in [docs/setup.md](docs/setup.md#3-create-the-ai-environments) and point
+`VF_TTS_PYTHON` at its `bin/python` (`vf config set VF_TTS_PYTHON <AI_ROOT>/tools/envs/tts/bin/python`).
 
 ---
 
@@ -167,6 +203,29 @@ series/<series>/
 ```
 Start from `series/demo/series.yaml`. Characters go under `characters:` (prompts use `{key}`), faces under `cast:`.
 
+#### Voices
+Each speaker in `voices:` gets a reference voice that Chatterbox speaks with; every take is transcribed and re-made
+when words are dropped or garbled.
+```yaml
+voices:
+  narrator: {ref: default}             # Chatterbox's built-in speaker (male)
+  host: {ref: "kokoro:af_heart"}       # a synthetic reference spoken by Kokoro-82M: af_heart US female, bf_emma UK female
+  caller: {ref: voices/caller.wav, exaggeration: 0.7}   # your own 5-15 s recording (episode folder, then series folder)
+```
+`kokoro:<voice>` needs no recording: Kokoro reads a short text once in that voice, the clip is cached, and Chatterbox
+then speaks every line with it. The first letter of the voice name is its accent (`a` US, `b` UK English). Add
+`direct:` to a voice for acted takes that must pass every gate (vf/voicedir.py). Use only synthetic or self-recorded
+references; never clone a real person's voice without consent.
+
+#### Genre
+`genre:` names the genre the script and review judges assume (the personas of `vf script-judge prompts`, the rubric of
+`vf script-qa` and `vf judge script`, the director vote in `vf.qa`). The first one set wins: the episode's
+`genre:`, the series', the style profile's (`neo_noir` gives "neo-noir"), else "drama". `--genre` on `vf script-qa`,
+`vf judge script` and `vf script-judge prompts` overrides it for one run.
+```yaml
+genre: "cozy mystery"                  # series.yaml or episode.yaml
+```
+
 ### 2. The episode
 ```bash
 vf new <series> <ep> --no 1 --title "Pilot"      # scaffolds series/<series>/<ep>/<ep>_gen.py
@@ -181,9 +240,13 @@ Which scorer when:
 | Tool | Use it for | Needs |
 |---|---|---|
 | `vf script-qa` | a quick local gate on drafts against the series bible (12 yes/no craft questions) | gen venv |
-| `vf script-judge prompts` + `table` | choosing between 2-3 drafts: persona judges, drama 70 % + logic 30 %, ranked | Claude subagents |
+| `vf script-judge prompts` + `table` | choosing between 2-3 drafts: persona judges, drama 70 % + logic 30 %, ranked | Claude subagents (optional) |
 | `vf script-judge transcript` | what a viewer actually sees and hears in a built episode, to judge the real cut | a build |
-| `vf judge script` / `vf judge critics script` | any script outside an episode (reels, ads), same rubric family | gen venv / Claude |
+| `vf judge script` / `vf judge critics script` | any script outside an episode (reels, ads), same rubric family | gen venv / Claude (optional) |
+
+The Claude critics are optional. They are prompts for an AI agent session (Claude Code or another agent) to run, and
+only for judging scripts and cuts; the pipeline itself needs no account and no paid API, and `vf script-qa`,
+`vf judge script` and every gate in `vf check` run on local open models.
 ```bash
 vf script-qa drafts/*.md --bible series/<series>/bible.md                 # local model rubric
 vf script-judge prompts --premise P.md --entry A=a.md --entry B=b.md --out judge/
@@ -211,7 +274,7 @@ choices go to `<ep>/picks.yaml`, so commit it with the episode.
 vf build series/<series>/<ep>/episode.yaml --formats yt --preview   # half resolution, 30 fps
 vf build series/<series>/<ep>/episode.yaml --formats yt,short       # final
 vf check series/<series>/<ep>/episode.yaml                          # exit 1 = blocked
-vf cut series/<series>/<ep>/episode.yaml --formats short                      # intro + episode + outro + phone copy
+vf cut series/<series>/<ep>/episode.yaml --formats short            # intro + episode + outro + phone copy
 ```
 Outputs land in `series/<series>/<ep>/out/`. Captions are burned in: subtitles on 16:9, large word chunks on 9:16.
 Every render command asks for `--formats` (`yt`, `short`, `yt4k`, or a comma list such as `yt,short`) and checks it
@@ -319,7 +382,7 @@ key frames before you build."*
 
 ## ⚖️ Judges
 
-Every check is an open model, or a blind Claude critic with a fixed rubric. `vf judge` is the one front door:
+Every check is an open model, or an optional blind Claude critic with a fixed rubric. `vf judge` is the one front door:
 
 | Command | Judges | Model |
 |---|---|---|
@@ -338,7 +401,7 @@ vf judge table judge/          # per-entry mean over critics and criteria, plus 
 ```
 Entries are relabelled A, B, C in a different order for each critic; the score is derived from the criteria, never
 typed as one number. For a full A/B review of a re-cut against an approved cut, use `python -m vf.qa` (see
-`docs/review_workflow.md`).
+[docs/lab-notes/review_workflow.md](docs/lab-notes/review_workflow.md)).
 
 ---
 
@@ -413,9 +476,8 @@ The repo is set up for Claude Code sessions:
 |---|---|
 | Episode spec fields, cast lock, camera, caching, quality gates, models | [docs/reference.md](docs/reference.md) |
 | The ordered path from script to delivered Short, with every gate | [docs/workflow.md](docs/workflow.md) |
-| Review process and scoring | [docs/review_workflow.md](docs/review_workflow.md) |
-| Video model choices and speeds | [docs/video_model.md](docs/video_model.md) |
-| Precision and speed measurements | [docs/model_optimization_plan.md](docs/model_optimization_plan.md) |
+| Lab notes (dated measurements and design history): review harness, video models, precision, model research | [docs/lab-notes/](docs/lab-notes/) |
+| Render speed on your machine | `python tools/bench.py` (appends to `docs/benchmarks.md`) |
 | Changes by version | [CHANGELOG.md](CHANGELOG.md) |
 
 ### Repository layout

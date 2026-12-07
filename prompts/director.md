@@ -1,7 +1,7 @@
 # Director prompt (master template)
 
 Use this when asking Claude (or any LLM) to design a new episode for videoforge. Fill the `{…}` slots, paste the
-whole block. The output is meant to become `series/<name>/<ep>/episode.yaml` (see README "Episode format").
+whole block. The output is meant to become `series/<name>/<ep>/episode.yaml` (see docs/reference.md "Episode format").
 The style list is generated from `styles/styles.yaml` (`python -m vf styles`); pick by key.
 After writing the YAML run `python -m vf lint <episode.yaml>`: it enforces most rules below automatically.
 
@@ -16,7 +16,7 @@ zoom/dolly zoom + handheld + motion blur + depth parallax) -> Chatterbox voices 
 Topic / premise: {premise}
 Series bible (characters, world, tone) if any: {bible}
 
-[STYLE] anime | neo_noir | comic | realistic | clay3d | isometric | cyberpunk | ink_wash | papercraft | pixel
+[STYLE] anime | neo_noir | comic | realistic | realistic_scenic | clay3d | isometric | cyberpunk | ink_wash | papercraft | pixel
 (or honour the requested style: {style or "free choice"}); say why it suits 8 GB small-model limits.
 
 [DELIVER]

@@ -7,6 +7,7 @@ Start with the README; come here for the full field list.
 ```yaml
 title: My Episode
 style: papercraft            # optional; else the series style
+genre: "cozy mystery"        # optional; named by the script and review judges (episode > series > style > "drama")
 fps: 60
 look: {bloom: 0.3}           # overrides style/series grade
 gen: {size: [832, 480], retries: 2}    # defaults for every shot's gen: block
@@ -87,9 +88,17 @@ and flagging it. The report `out/cast_qc.json` (also printed) scores each cast s
 frames of its finished clip; `python -m vf.cast qc <episode.yaml>` writes it for any episode without generating.
 
 ## Styles
-`styles/styles.yaml`: anime, neo_noir, comic, realistic, clay3d, isometric, cyberpunk, ink_wash, papercraft, pixel.
+`styles/styles.yaml`: anime, neo_noir, comic, realistic, realistic_scenic, clay3d, isometric, cyberpunk, ink_wash,
+papercraft, pixel (`vf styles` lists them).
 Each sets prompt wrapping, negatives, grade, motion timing (stepped vs interpolated) and model defaults, plus an
 "8 GB artifact risk" rating. Precedence: default < style < series < episode.
+
+### Look
+`look:` is the final grade, set by the style and overridden key by key by the series, then the episode
+(`talk_look:` overrides it on `gen.talk` shots). Keys: `exposure`, `contrast`, `black`, `lift`, `saturation`,
+`temp`, `hue_sat`, `shadows` / `highlights` (split-tone colours) with `split` (strength), `bloom` with
+`bloom_threshold`, `halation`, `vignette`, `grain` with `grain_luma`, `tonemap` (`knee` default, `aces`) with `knee`.
+Defaults: `vf/spec.py` `DEFAULT_LOOK`; the maths: `vf/gpu.py`.
 
 ## Camera and motion (vf/camera.py, vf/interp.py)
 The AI model always films with a steady camera (moving it makes structures wobble); every shot then gets a real
@@ -114,7 +123,8 @@ Sources: straight-edged matte slabs in cut-outs. QC errors stop the build (layou
 (frames) unless `--force`; warnings are listed in `out/qc_<fmt>.json`.
 
 ## Models
-Tuned for an 8 GB RTX 4060; details in docs/video_model.md and docs/model_optimization_plan.md. Everything runs
+Tuned for an 8 GB RTX 4060; measurements in [lab-notes/video_model.md](lab-notes/video_model.md) and
+[lab-notes/model_optimization_plan.md](lab-notes/model_optimization_plan.md). Everything runs
 locally; nothing calls a paid API. Licences were checked on 2026-12-07 from each model card or LICENSE file: read the
 current one before commercial use, since they can change.
 

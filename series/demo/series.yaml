@@ -1,7 +1,7 @@
 # Series-wide settings: every episode in this folder inherits these.
 name: Demo
 fps: 60
-look:            # final grade (see README: Look)
+look:            # final grade (see docs/reference.md: Look)
   bloom: 0.45
   vignette: 0.3
   grain: 0.015

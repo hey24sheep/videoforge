@@ -1,6 +1,6 @@
 # Setup in detail
 
-The short path is the [Quickstart](../README.md#-quickstart-first-video-in-about-5-minutes): prerequisites, `setup\install.ps1`, `vf setup`, first video.
+The short path is the [Quickstart](../README.md#-quickstart): prerequisites, `setup\install.ps1`, `vf setup`, first video.
 This page has what the installer does step by step (to do it by hand or fix one part), the CPU-only option, every
 setting and the thermal guard.
 
@@ -34,9 +34,11 @@ AI media (voices, key frames, clips, lip-sync, music) needs the GPU.
 The compositor falls back to NumPy by itself when CuPy cannot start; `VF_GPU=0` forces it. Measured on the
 demo episode (60 s, 540x960 preview): GPU + NVENC 9 s; CPU + libx264 12 min 44 s.
 CPU-encoded segments get their own cache key, so they never mix with NVENC ones.
+Install steps for Linux and macOS, and the thermal setting a machine without a temperature sensor needs:
+[README: Linux / macOS, CPU only](../README.md#linux--macos-cpu-only).
 
 ## 2. Get the code and the render environment
-Already done if you followed the [Quickstart](../README.md#-quickstart-first-video-in-about-5-minutes). On Windows with several Pythons, install into 3.12:
+Already done if you followed the [Quickstart](../README.md#-quickstart). On Windows with several Pythons, install into 3.12:
 ```powershell
 py -3.12 -m pip install -e ".[gpu]"
 ```
@@ -101,8 +103,11 @@ vf check series/demo/ep01/episode.yaml               # quality gates on the rend
 py -3.12 -m vf.mograph render examples/titles/demo_titles.yaml   # title sequence, CPU only
 py -3.12 -m vf.mcp_server --help                                 # only if you want the MCP server: py -3.12 -m pip install -e ".[mcp]" first
 ```
-Expected: `vf doctor` ends with `render yes · GPU speed yes · AI stages yes · background jobs yes` (each problem line carries its fix;
-`opt` lines are optional parts); the demo writes `series/demo/ep01/out/demo_episode_01_short_preview.mp4` and
+Expected: on a Windows machine with the GPU and the AI environments, `vf doctor` ends with
+`render yes · GPU speed yes · AI stages yes · background jobs yes` (each problem line carries its fix; `opt` lines are
+optional parts). On a CPU-only machine `render yes` is what counts: `GPU speed no` and `AI stages no` are expected, and
+`background jobs no` means no temperature sensor reads (see [Thermal guard](#thermal-guard)). `vf doctor` exits 0
+whenever `render` is yes; the demo writes `series/demo/ep01/out/demo_episode_01_short_preview.mp4` and
 `qc_short.json`; `vf check` ends with `PASS`; the title example writes `examples/titles/out/demo_titles.mp4`.
 The demo series uses only bundled images, a video loop and a music pad, so it tests the compositor without any model.
 

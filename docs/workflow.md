@@ -4,7 +4,11 @@ One path, in order. Every step names its command, what it checks, and when it bl
 terminal (`vf ...`), from the GUI (`vf gui`: each step is a checkpoint with its preview) and from an AI agent over MCP.
 
 ## Rules that apply to every step
-- Open models with commercial licences only, run locally: no accounts, no paid APIs, never clone a real person's voice.
+- Open-weight models run locally: no accounts, no paid APIs, never clone a real person's voice. Their licences allow
+  commercial use, some with conditions (LTX-2.5: a revenue limit; Wan2GP: not to be resold or hosted as a service);
+  read [the model table](reference.md#models) before paid work.
+- The Claude critics in steps 1 and 6 are optional: prompts for an agent session (Claude Code or another agent) to run.
+  Without them the pipeline still runs; `vf script-qa` and `vf check` gate on local models.
 - One heavy GPU job at a time (`vf status` shows what runs). Long jobs: `--detach`, then `vf wait <id>` or `vf logs <id> -f`.
 - Never add flashes, dips, flicker, crash zooms or transitions nobody asked for.
 - Choose the formats (`yt`, `short`, `yt4k`) before every final render: there is no default.
@@ -20,7 +24,9 @@ terminal (`vf ...`), from the GUI (`vf gui`: each step is a checkpoint with its 
    Qwen3.5-9B answers 12 yes/no questions per script (hook, stakes, reveal, rising tension, dialogue, standalone, cliffhanger,
    no gore, shown not told, freshness, bible fit, surprise) from the Yes/No logits, plus editor notes. A draft must reach the
    reference mean minus 0.25 or it BLOCKs. Spoken seconds are measured (2.6 words/s) and must fit 57 s.
-3. Blind critics: Opus and Sonnet as fresh agents with `prompts/script_critic.md` (scripts relabelled, different order per
+   The rubric and the persona judges name the series' genre: `genre:` in the episode, else the series, else the style
+   profile, else "drama"; `--genre` overrides it for one run (`vf script-qa`, `vf judge script`, `vf script-judge prompts`).
+3. Blind critics (optional, needs an agent session): Opus and Sonnet as fresh agents with `prompts/script_critic.md` (scripts relabelled, different order per
    critic, no opinions passed in). Score = mean of their criteria, computed by the operator.
 4. Revise at most twice, re-score, then take the winner forward.
 
@@ -62,7 +68,7 @@ not and the mouth drifted 440 ms. Never go back to the 20-step default: it spill
   `check_props`) and loudness (true peak > -1 dBTP).
   A shot that really wants a dip says `allow_dip: true` (only when it was asked for).
 - Review harness for a revised cut against the approved base (`vf/qa.py`, qa-11): RAFT flicker/motion, director vote
-  (Qwen3.5-9B), face-quality drop (VisualQuality-R1), blind Opus + Sonnet critics, see `docs/review_workflow.md`.
+  (Qwen3.5-9B), face-quality drop (VisualQuality-R1), blind Opus + Sonnet critics (optional), see [lab-notes/review_workflow.md](lab-notes/review_workflow.md).
 - Learned frame checker (`vf/framecheck.py`, runs as the last `vf run` stage, CPU only, warn-only): flags defect
   frames, predicts each shot's critic score and writes `out/framecheck_fixes.md`, the fix plan ranked by what fixed the
   same defect type before. The every-frame critic loop that trains it:
