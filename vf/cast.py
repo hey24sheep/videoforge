@@ -45,7 +45,7 @@ import numpy as np
 import cv2
 import yaml
 from .memo import memo, tier_dir
-from .fhash import adopt_or_old, content_hash, find_legacy, legacy_abspath
+from .fhash import adopt_or_old, content_hash, find_legacy, legacy_abspath, legacy_try
 
 VERSION = 'cast-1'
 THRESHOLD = 0.40
@@ -238,12 +238,16 @@ def face_crop(path):
     out = os.path.join(tier_dir('global'), 'cast_refs', f'{stem}_{k}.png')
     if not os.path.exists(out):   # made before 2026-12-07: adopt it (the Klein legacy key hashes its old path + mtime)
         st = os.stat(path)
-        ko = hashlib.blake2b(f'{path}|{st.st_size}|{st.st_mtime_ns}|crop2'.encode(), digest_size=10).hexdigest()  # FROZEN
-        old = find_legacy('cast_refs', f'{stem}_{ko}.png')
-        if old:
-            got = adopt_or_old(old, out, log=None, what='cast ref crop')
-            if got != out:
-                return got
+
+        def look():   # FROZEN key: the path as the old code got it (an absolute one seen from before a repo move)
+            la = legacy_abspath(path) if os.path.isabs(path) else path
+            p0 = path if la == os.path.abspath(path) else la   # unmoved: the string exactly as passed
+            ko = hashlib.blake2b(f'{p0}|{st.st_size}|{st.st_mtime_ns}|crop2'.encode(), digest_size=10).hexdigest()
+            old = find_legacy('cast_refs', f'{stem}_{ko}.png')
+            return adopt_or_old(old, out, log=None, what='cast ref crop') if old else None
+        got = legacy_try(look)
+        if got and got != out:
+            return got
     if not os.path.exists(out):
         os.makedirs(os.path.dirname(out), exist_ok=True)
         crop = img[y0:y1, x0:x1]
@@ -279,13 +283,15 @@ def klein_job(src, refs, prompt, seed, W, H, style=None, log=print):
     out = os.path.join(d, _h16('|'.join(['cast-kf|v2', VERSION, prec, _file_key(src)] + [_file_key(r) for r in refs]
                                         + tail)) + '.png')
     if not os.path.exists(out):
-        try:   # FROZEN old names: the fp8store frame (used for every precision, as before), then the precision's own
+        def look():   # FROZEN old names: the fp8store frame (used for every precision, as before), then the precision's own
             base = '|'.join([VERSION, _file_key_legacy(src)] + [_file_key_legacy(r) for r in refs] + tail)
             for n in [_h16(base)] + ([] if prec == 'fp8store' else [_h16(f'{base}|{prec}')]):
                 old = find_legacy('cast_kf', n + '.png')
                 if old:
-                    out = adopt_or_old(old, out, log=log, what='cast keyframe')
-                    break
+                    return adopt_or_old(old, out, log=log, what='cast keyframe')
+            return None
+        try:
+            out = legacy_try(look) or out
         except OSError as e:
             log(f'    cast: legacy lookup failed ({type(e).__name__}: {e})')
     return dict(src=os.path.abspath(src), out=out, refs=refs, prompt=prompt, seed=int(seed), width=int(W),

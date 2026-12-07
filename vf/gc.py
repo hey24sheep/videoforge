@@ -18,7 +18,10 @@ the next episode's build):
   - any path written in an episode's or series' yaml files is kept (absolute Windows or POSIX paths, and relative ones
     resolved against the yaml's folder, its series folder and the repo);
   - manifests (v4) name cache files relative to the cache root, so a moved repo or cache keeps its protection; an
-    older (absolute) manifest naming a path outside the current cache root and its episode blocks the whole run;
+    older (absolute) manifest is mapped through the recorded pre-move repo/cache folders (<cache>/_legacy_root.json),
+    and one still naming a path outside the current cache root, its episode and the old cache roots blocks the run;
+  - an old cache file adopted under a new name (vf/fhash.adopt) is kept while that new name is kept, and for the grace
+    period after the adoption (vf/fhash.aliases);
   - an episode with AI shots but no manifest at all blocks the whole run (its files would look unused); nothing runs
     while another build is live or another process holds the GPU lock;
   - removal = Recycle Bin, after checking the bin has room (Windows deletes over-quota files for good). If it hasn't,
@@ -101,7 +104,9 @@ def _yaml_paths(yamls=None):
             strs = re.findall(r'[^\s\'",{}\[\]]+', txt)
         base = os.path.dirname(os.path.abspath(y))
         for s in strs:
-            keep.update(_candidates(s, (base, os.path.dirname(base), ROOT)))
+            for c in _candidates(s, (base, os.path.dirname(base), ROOT)):
+                keep.add(c)
+                keep.add(_norm(fhash.to_current(c)))   # a pin written before the repo/cache moved
     return keep
 
 
@@ -197,6 +202,12 @@ def plan(log=print, now=None):
         yamls |= set(glob.glob(os.path.join(glob.escape(ep), '**', '*.yaml'), recursive=True))
         yamls |= set(glob.glob(os.path.join(glob.escape(os.path.dirname(ep)), '*.yaml')))
     keep |= _yaml_paths(sorted(yamls))
+    # Adopted old names (vf/fhash.adopt): the old file stays while its new name is kept, and for the grace period after
+    # the adoption. The first build after the upgrade touches only the new names; binning the old ones would leave every
+    # other lookup of that entry (another K6 precision, a yaml pin, an older checkout) with nothing to find.
+    for new, src, made in fhash.aliases():
+        if src and (_norm(new) in keep or made >= now - grace):
+            keep.add(_norm(src))
     junk = []
 
     def recent(t):

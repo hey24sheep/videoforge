@@ -59,7 +59,12 @@ def shots_of(yaml_path):
 
 
 from .fhash import cache_dir as _cache_dir
-CHECK_CACHE = _cache_dir('check')   # per-shot results keyed on the shot's own frames + audio + the checker's code
+CHECK_CACHE = None   # None = <cache root>/check, read on every use (follows fhash.set_cache_root); tests may set a path
+
+
+def _check_dir():
+    """Per-shot results keyed on the shot's own frames + audio + the checker's code."""
+    return CHECK_CACHE or _cache_dir('check')
 # The code that produces each gate's measurement: a cached verdict is only reused while it is unchanged (2026-12-07:
 # keys held the shot only, so a fixed checker kept serving its old PASS/BLOCK).
 CHECKER_SRC = {'silent_mouth': ('tools/silent_mouth.py', 'tools/mouth_sync.py'),
@@ -89,7 +94,7 @@ def _ckey(gate, *files, code=''):
         with open(f, 'rb') as fh:
             for b in iter(lambda: fh.read(1 << 20), b''):
                 h.update(b)
-    return os.path.join(CHECK_CACHE, f'{gate}_{h.hexdigest()[:24]}.json')
+    return os.path.join(_check_dir(), f'{gate}_{h.hexdigest()[:24]}.json')
 
 
 def _fkey(gate, video, start, dur, code=''):
@@ -103,7 +108,7 @@ def _fkey(gate, video, start, dur, code=''):
     md5 = r.stdout.strip().split('=')[-1].strip() if r.stdout.strip().startswith('MD5=') else ''
     if r.returncode != 0 or len(md5) < 24:
         return None
-    return os.path.join(CHECK_CACHE, f"{gate}{'_' + code if code else ''}_{md5[:24]}.json")
+    return os.path.join(_check_dir(), f"{gate}{'_' + code if code else ''}_{md5[:24]}.json")
 
 
 def _cget(path):
@@ -118,7 +123,7 @@ def _cget(path):
 def _cput(path, obj):
     if not path:
         return
-    os.makedirs(CHECK_CACHE, exist_ok=True)
+    os.makedirs(_check_dir(), exist_ok=True)
     from .fhash import atomic_write_json
     atomic_write_json(path, obj, indent=None)
 

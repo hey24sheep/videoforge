@@ -54,14 +54,18 @@ Generic pipeline for the user's YouTube / Instagram series. Read README.md first
   - FP8 compute (`VF_FP8_COMPUTE=1`): -17 % per clip step, -32 % per keyframe, but measurably softer on
     structures (SSIM 0.825 vs 0.851): OFF by default (quality first). Own cache keys when on.
   - Over 8 GB VRAM Windows silently pages to system RAM and steps get 4-15x slower: keep the resident set < 8 GB.
-- Cache keys (2026-12-07, vf/fhash.py): files are keyed by CONTENT (sqlite stat cache `cache/_fhash.sqlite3`; keep it until
-  every episode has rebuilt once: it holds the old-key aliases), arguments are bound by name and an argument equal to its
-  default is left out (a new optional parameter keeps every key); module constants holding absolute paths are not in
+- Cache keys (2026-12-07, vf/fhash.py): files are keyed by CONTENT (sqlite stat cache `cache/_fhash.sqlite3`, rebuildable),
+  arguments are bound by name and an argument equal to its default is left out (a new optional parameter keeps every
+  key; `version=` functions add the defaults of omitted parameters); module constants holding absolute paths are not in
   code hashes. Old path+mtime keys (memo, k6/k6fin, cast Klein frames + ref crops, ink, voicedir, talk) are tried
-  second, also in the old roots (`<repo>/cache`, the old VF_GLOBAL_CACHE), and adopted (hard link or copy, alias stored
-  first, `cache/_adopted.log`), never regenerated; if adoption fails the old file is used where it is. K6 int8 adopts
-  clips the old code wrote under the fp8 key. Editing vf/gen/video.py, taehv.py or fetch_models.py invalidates every
-  cached clip.
+  second (also with the drive letter case swapped), also in the old roots (`<repo>/cache`, the old VF_GLOBAL_CACHE), and
+  adopted (hard link or copy, `cache/_adopted.log`), never regenerated; if adoption fails the old file is used where it
+  is. Never delete `cache/_aliases.log` (append-only old-path aliases, keyed relative to the cache root) or
+  `cache/_legacy_root.json` (repo + cache folders recorded on the first run: legacy keys of a moved repo/cache map back
+  through it). Every K6 precision also reads the fp8store key (= the old fp8 key, where old clips are adopted). gc keeps
+  an adopted old name while its new name is kept. Key locks: one byte-range lock file `cache/.locks/keys.lock`; raw
+  clips, finishes and talk takes are locked (before the GPU lock, never while holding it) so two builds make each once.
+  Editing vf/gen/video.py, taehv.py or fetch_models.py invalidates every cached clip.
 - Shots use `gen:` blocks (vf/stages.py): keyframe/image -> i2v -> Real-ESRGAN upscale -> video layer.
   Episode/series `gen:` = defaults for every shot (e.g. `size: [1024, 576]`, `upscale: 0`). The only upscaler is
   anime-tuned: use `upscale: 0` + a bigger `size` for photographic styles.

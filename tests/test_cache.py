@@ -48,13 +48,9 @@ posix_only = pytest.mark.skipif(os.name != 'posix' or not os.access('/tmp', os.W
 @pytest.fixture
 def vfc(tmp_path, monkeypatch):
     """Every cache in a temporary folder (never the real cache/)."""
-    from vf import voicedir, talk, checks
     old = fhash.CACHE_ROOT
     root = tmp_path / 'vfcache'
     fhash.set_cache_root(str(root))
-    monkeypatch.setattr(voicedir, 'CACHE', str(root / 'voicedir'))
-    monkeypatch.setattr(talk, 'CACHE', str(root / 'talk'))
-    monkeypatch.setattr(checks, 'CHECK_CACHE', str(root / 'check'))
     monkeypatch.delenv('VF_NO_CACHE', raising=False)
     manifests._RUN.update(root=None, id=None, paths=set(), dirty=False)
     memo._mem.clear()
@@ -348,9 +344,9 @@ def test_k6_precision_in_key(vfc, tmp_path, monkeypatch):
     old_fp8 = _write(os.path.join(d, k6._clip_key_legacy(j, 'fp8store') + '.mp4'), b'approved fp8 clip')
     j2 = dict(j, prompt='made with int8 before 2026-12-07')
     old_i8 = _write(os.path.join(d, k6._clip_key_legacy(j2, 'fp8store') + '.mp4'), b'approved int8 clip')
-    monkeypatch.setattr(k6, 'K6_PREC', 'int8')   # the old code wrote int8 clips under the fp8 key: adopted as int8
-    k = k6._clip_key(j2, d)
-    assert k == k6._clip_key_new(j2, 'int8')
+    monkeypatch.setattr(k6, 'K6_PREC', 'int8')   # the old code wrote int8 clips under the fp8 key: adopted under the
+    k = k6._clip_key(j2, d)                       # fp8store key, which every precision reads (as the old fp8 key)
+    assert k == k6._clip_key_new(j2, 'fp8store')
     assert open(os.path.join(d, k + '.mp4'), 'rb').read() == b'approved int8 clip' and os.path.exists(old_i8)
     assert fhash.legacy_abspath(os.path.join(d, k + '.mp4')) == old_i8
     assert k6._clip_key(dict(j2, prompt='new'), d) == k6._clip_key_new(dict(j2, prompt='new'), 'int8')

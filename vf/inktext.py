@@ -68,21 +68,23 @@ def _out_path(key, notes):
     """Inked keyframe of (keyframe CONTENT, notes) in <cache>/ink. One made before 2026-12-07 (key: the keyframe's path
     + mtime, always in <repo>/cache/ink) is adopted under the new name with its .json (hard link keeps the mtime, an
     alias keeps the old path), so the clip or stamp keyed on it downstream is found too: nothing is redone."""
-    from .fhash import adopt_or_old, cache_dir, content_hash, find_legacy, legacy_abspath
+    from .fhash import adopt_or_old, cache_dir, content_hash, find_legacy, legacy_abspath, legacy_try
     h = hashlib.sha1(json.dumps(['ink|v2', content_hash(key), notes], sort_keys=True).encode()).hexdigest()[:20]
     out = cache_dir('ink', h + '.png')
     if os.path.exists(out) and os.path.exists(out + '.json'):
         return out
-    try:   # FROZEN old key
+    def look():   # FROZEN old key (twice when the keyframe's old path had a drive letter: D: vs d:)
         ho = hashlib.sha1(json.dumps([legacy_abspath(key), os.path.getmtime(key), notes],
                                      sort_keys=True).encode()).hexdigest()[:20]
         old = find_legacy('ink', ho + '.png')
         if old and os.path.exists(old + '.json'):
             os.makedirs(os.path.dirname(out), exist_ok=True)
             return adopt_or_old(old, out, what='ink')
+        return None
+    try:
+        return legacy_try(look) or out
     except OSError:
-        pass
-    return out
+        return out
 
 
 def ink(key, notes):

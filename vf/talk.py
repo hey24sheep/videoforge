@@ -24,7 +24,19 @@ import numpy as np
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TALK_PY = os.path.join(_AI, 'tools', 'envs', 'talk', 'Scripts', 'python.exe')
 from .fhash import cache_dir as _cache_dir
-CACHE = _cache_dir('talk')
+
+
+def _C():
+    """<cache root>/talk, read on every use: follows fhash.set_cache_root (a constant fixed at import did not)."""
+    return _cache_dir('talk')
+
+
+def __getattr__(name):   # talk.CACHE still reads as the folder
+    if name == 'CACHE':
+        return _C()
+    raise AttributeError(name)
+
+
 VERSION = 'talk|infinitetalk-wan2gp|v1'
 FPS = 25
 SHIFT = 0.08        # audio fed to the model this much later than the timeline (mouth leads the voice by 2-3 frames)
@@ -61,26 +73,30 @@ def _cached(new, legacy_fn, what):
     """new: the path under the content key. If it is missing, legacy_fn() -> the path the old key (before 2026-12-07)
     used; an entry there is adopted under the new path (hard link + alias + sidecars), nothing is regenerated."""
     if not os.path.exists(new):
-        try:
-            old = legacy_fn()
-        except OSError:
-            old = None
-        if old and old != new:
-            from .fhash import adopt_or_old, legacy_candidates
-            for o in legacy_candidates(old):   # this cache root, then <repo>/cache (talk lived there before 2026-12-07)
-                if os.path.exists(o):
-                    return adopt_or_old(o, new, what=what)   # the old path itself if it can't be adopted
+        from .fhash import adopt_or_old, legacy_candidates, legacy_try
+
+        def look():   # run twice when an old path had a drive letter (D: vs d:)
+            try:
+                old = legacy_fn()
+            except OSError:
+                return None
+            if old and old != new:
+                for o in legacy_candidates(old):   # this cache root, then <repo>/cache (talk lived there before)
+                    if os.path.exists(o):
+                        return adopt_or_old(o, new, what=what)   # the old path itself if it can't be adopted
+            return None
+        return legacy_try(look) or new
     return new
 
 
 def _tight_path(wav, legacy=False):
-    return os.path.join(CACHE, 'tight_' + _key('tight|v1', (_fh_legacy if legacy else _fh)(wav)) + '.wav')
+    return os.path.join(_C(), 'tight_' + _key('tight|v1', (_fh_legacy if legacy else _fh)(wav)) + '.wav')
 
 
 def _track_path(w0, w1, lines, legacy=False):
     if legacy:
-        return os.path.join(CACHE, 'gen_' + _key(VERSION, w0, w1, [(_fh_legacy(d['_wav']), d['at']) for d in lines]) + '.wav')
-    return os.path.join(CACHE, 'gen_' + _key('talktrack|v2', VERSION, _num(w0), _num(w1),
+        return os.path.join(_C(), 'gen_' + _key(VERSION, w0, w1, [(_fh_legacy(d['_wav']), d['at']) for d in lines]) + '.wav')
+    return os.path.join(_C(), 'gen_' + _key('talktrack|v2', VERSION, _num(w0), _num(w1),
                                               [(_fh(d['_wav']), _num(float(d['at']))) for d in lines]) + '.wav')
 
 
@@ -88,8 +104,8 @@ def _clip_path(image, track, prompt, seed, steps, cfg, sc, mult, legacy=False):
     f = _fh_legacy if legacy else _fh
     extra = [sc, mult] if sc else []
     if legacy:
-        return os.path.join(CACHE, _key(VERSION, f(image), f(track), prompt, seed, steps, cfg, *extra) + '.mp4')
-    return os.path.join(CACHE, _key('talkclip|v2', VERSION, f(image), f(track), prompt, seed, steps, _num(cfg),
+        return os.path.join(_C(), _key(VERSION, f(image), f(track), prompt, seed, steps, cfg, *extra) + '.mp4')
+    return os.path.join(_C(), _key('talkclip|v2', VERSION, f(image), f(track), prompt, seed, steps, _num(cfg),
                                     *[_num(x) for x in extra]) + '.mp4')
 
 
@@ -105,15 +121,22 @@ def _dur(p):
 
 def tighten(wav):
     """Interior pauses out, loudness -18 LUFS. Cached by the source take."""
-    os.makedirs(CACHE, exist_ok=True)
+    os.makedirs(_C(), exist_ok=True)
     out = _cached(_tight_path(wav), lambda: _tight_path(wav, legacy=True), 'talk tight take')
     if not os.path.exists(out):
-        _ff(['-i', wav, '-af', 'aformat=sample_rates=48000:channel_layouts=mono,loudnorm=I=-18:TP=-2:LRA=7,'
-             'silenceremove=start_periods=1:start_threshold=-50dB,'
-             'silenceremove=stop_periods=-1:stop_duration=0.05:stop_threshold=-40dB:stop_silence=0.03',
-             '-ar', '48000', out + '.part.wav'])
-        os.replace(out + '.part.wav', out)
+        from .fhash import key_lock
+        with key_lock(out):   # two builds at once: one writes <out>.part.wav, the other waits and reuses it
+            if not os.path.exists(out):
+                _tighten(wav, out)
     return out
+
+
+def _tighten(wav, out):
+    _ff(['-i', wav, '-af', 'aformat=sample_rates=48000:channel_layouts=mono,loudnorm=I=-18:TP=-2:LRA=7,'
+         'silenceremove=start_periods=1:start_threshold=-50dB,'
+         'silenceremove=stop_periods=-1:stop_duration=0.05:stop_threshold=-40dB:stop_silence=0.03',
+         '-ar', '48000', out + '.part.wav'])
+    os.replace(out + '.part.wav', out)
 
 
 def _track(lines, w0, w1, shift, out):
@@ -194,7 +217,7 @@ def _generate(spec, s, g, lines, log, w0_max=None, seed_add=0, plan_only=False):
     """-> (clip path, window start, window end, analysis dict). w0_max: the window must start no later than this
     (set when the previous shot is a talking shot whose mouth runs on after its line: this shot's closed-mouth lead
     has to cover that silence, 2026-11-07 ep02: 760 ms gaps nobody's clip covered)."""
-    os.makedirs(CACHE, exist_ok=True)
+    os.makedirs(_C(), exist_ok=True)
     t0, t1 = s['start'], s['start'] + s['dur']
     last = max(float(d['at']) + _dur(d['_wav']) for d in lines)
     # the window hugs the line (generation time grows with every 72 frames): up to 1.0 s before the first word and
@@ -210,8 +233,11 @@ def _generate(spec, s, g, lines, log, w0_max=None, seed_add=0, plan_only=False):
     prompt = tk.get('prompt') or g.get('motion') or 'a person speaking'
     gen_track = _cached(_track_path(w0, w1, lines), lambda: _track_path(w0, w1, lines, legacy=True), 'talk track')
     if not os.path.exists(gen_track):   # written once (old keys hashed its mtime; new ones its content)
-        _track([(d['_wav'], float(d['at'])) for d in lines], w0, w1, SHIFT, gen_track + '.part.wav')
-        os.replace(gen_track + '.part.wav', gen_track)
+        from .fhash import key_lock
+        with key_lock(gen_track):
+            if not os.path.exists(gen_track):
+                _track([(d['_wav'], float(d['at'])) for d in lines], w0, w1, SHIFT, gen_track + '.part.wav')
+                os.replace(gen_track + '.part.wav', gen_track)
     seed = int(tk.get('seed', g.get('seed', 7))) + seed_add
     sc = tk.get('step_cache') or ''   # opt-in WanGP step cache (mag/tea): only keyed when set (old keys unchanged)
     ca = (g['_image'], gen_track, prompt, seed, int(tk.get('steps', 4)), float(tk.get('audio_cfg', 2.0)), sc,
@@ -224,30 +250,47 @@ def _generate(spec, s, g, lines, log, w0_max=None, seed_add=0, plan_only=False):
     from .memo import touch
     touch(clip)
     if not os.path.exists(clip):
-        log(f"    {s['id']}: InfiniteTalk {w1 - w0:.1f}s window ({len(lines)} line(s))")
-        from .proc import run
-        try:
-            from .gen import bridge
-            bridge.stop_gen()   # its parked weights hold RAM the 14B talk model needs
-        except Exception:
-            pass
-        # no gpu_lock here: tools/talk_video.py takes the same cross-process lock itself (holding it here deadlocked
-        # the first ep02 build: the child waited for its own parent, 2026-11-07)
-        if True:
-            run([TALK_PY, os.path.join(ROOT, 'tools', 'talk_video.py'), '--image', os.path.abspath(g['_image']),
-                 '--audio', gen_track, '--prompt', prompt, '--out', clip + '.part.mp4', '--seed',
-                 str(seed), '--steps', str(int(tk.get('steps', 4))),
-                 '--size', '480x832', '--audio-cfg', str(float(tk.get('audio_cfg', 2.0))), '--pad', '0',
-                 '--ws-cap', '9'] + (['--step-cache', sc, '--step-cache-mult', str(float(tk.get('step_cache_mult', 1.5)))]
-                                    if sc else []), timeout=3600, cwd=ROOT, env=dict(os.environ, PYTHONUNBUFFERED='1'))
-        os.replace(clip + '.part.mp4', clip)
+        from .fhash import key_lock
+        # two builds at once: the second waits here (talk_video.py takes the GPU lock itself; this process holds no
+        # GPU lock while it waits, so there is no cycle), then finds the first one's take
+        with key_lock(clip, log=log):
+            if not os.path.exists(clip):
+                _act(spec, s, g, lines, log, w0, w1, gen_track, prompt, seed, sc, tk, clip)
     an = clip[:-4] + '.mouth.json'
     if not os.path.exists(an):
-        tl = clip[:-4] + '.timeline.wav'
-        _track([(d['_wav'], float(d['at'])) for d in lines], w0, w1, 0.0, tl)
-        from .proc import run
-        run([TALK_PY, os.path.join(ROOT, 'tools', 'silent_mouth.py'), '--analyse', clip, tl, an], timeout=900, cwd=ROOT)
+        from .fhash import key_lock
+        with key_lock(an):
+            if not os.path.exists(an):
+                _analyse(lines, w0, w1, clip, an)
     return clip, w0, w1, json.load(open(an))
+
+
+def _act(spec, s, g, lines, log, w0, w1, gen_track, prompt, seed, sc, tk, clip):
+    """One InfiniteTalk take (the caller holds the take's key lock)."""
+    log(f"    {s['id']}: InfiniteTalk {w1 - w0:.1f}s window ({len(lines)} line(s))")
+    from .proc import run
+    try:
+        from .gen import bridge
+        bridge.stop_gen()   # its parked weights hold RAM the 14B talk model needs
+    except Exception:
+        pass
+    # no gpu_lock here: tools/talk_video.py takes the same cross-process lock itself (holding it here deadlocked
+    # the first ep02 build: the child waited for its own parent, 2026-11-07)
+    if True:
+        run([TALK_PY, os.path.join(ROOT, 'tools', 'talk_video.py'), '--image', os.path.abspath(g['_image']),
+             '--audio', gen_track, '--prompt', prompt, '--out', clip + '.part.mp4', '--seed',
+             str(seed), '--steps', str(int(tk.get('steps', 4))),
+             '--size', '480x832', '--audio-cfg', str(float(tk.get('audio_cfg', 2.0))), '--pad', '0',
+             '--ws-cap', '9'] + (['--step-cache', sc, '--step-cache-mult', str(float(tk.get('step_cache_mult', 1.5)))]
+                                if sc else []), timeout=3600, cwd=ROOT, env=dict(os.environ, PYTHONUNBUFFERED='1'))
+    os.replace(clip + '.part.mp4', clip)
+
+
+def _analyse(lines, w0, w1, clip, an):
+    tl = clip[:-4] + '.timeline.wav'
+    _track([(d['_wav'], float(d['at'])) for d in lines], w0, w1, 0.0, tl)
+    from .proc import run
+    run([TALK_PY, os.path.join(ROOT, 'tools', 'silent_mouth.py'), '--analyse', clip, tl, an], timeout=900, cwd=ROOT)
 
 
 def _start_rng(L):
@@ -267,6 +310,28 @@ def _set_starts(spec):
     for s in spec['shots']:
         s['start'] = t
         t += s['dur']
+
+
+def _prefetch(plans, log):
+    """Talk takes of several shots in ONE talk_video.py process (the caller holds their key locks)."""
+    if len(plans) > 1:
+        log(f"  talk: batch of {len(plans)} take(s) in one model load: {', '.join(x[0] for x in plans)}")
+        from .proc import run
+        try:
+            from .gen import bridge
+            bridge.stop_gen()
+        except Exception:
+            pass
+        jf = os.path.join(_C(), 'batch_' + _key(VERSION, [p['out'] for _, p in plans]) + '.json')
+        json.dump([{k: v for k, v in p.items() if k != 'clip'} for _, p in plans], open(jf, 'w'))
+        try:
+            run([TALK_PY, os.path.join(ROOT, 'tools', 'talk_video.py'), '--jobs', jf, '--size', '480x832', '--pad', '0',
+                 '--ws-cap', '9'], timeout=3600 * len(plans), cwd=ROOT, env=dict(os.environ, PYTHONUNBUFFERED='1'))
+        except Exception as e:   # whatever finished is kept; the loop below generates the rest one by one
+            log(f'  talk: batch stopped ({type(e).__name__}): the remaining takes run one by one')
+        for _, p in plans:
+            if os.path.exists(p['out']) and not os.path.exists(p['clip']):
+                os.replace(p['out'], p['clip'])
 
 
 def stage(spec, shots, formats, log=print):
@@ -294,24 +359,14 @@ def stage(spec, shots, formats, log=print):
         pl = _generate(spec, s, s['gen'], _lines_of(spec, s['gen']), log, None, 0, plan_only=True)
         if not os.path.exists(pl['clip']):
             plans.append((s['id'], pl))
-    if len(plans) > 1:
-        log(f"  talk: batch of {len(plans)} take(s) in one model load: {', '.join(x[0] for x in plans)}")
-        from .proc import run
-        try:
-            from .gen import bridge
-            bridge.stop_gen()
-        except Exception:
-            pass
-        jf = os.path.join(CACHE, 'batch_' + _key(VERSION, [p['out'] for _, p in plans]) + '.json')
-        json.dump([{k: v for k, v in p.items() if k != 'clip'} for _, p in plans], open(jf, 'w'))
-        try:
-            run([TALK_PY, os.path.join(ROOT, 'tools', 'talk_video.py'), '--jobs', jf, '--size', '480x832', '--pad', '0',
-                 '--ws-cap', '9'], timeout=3600 * len(plans), cwd=ROOT, env=dict(os.environ, PYTHONUNBUFFERED='1'))
-        except Exception as e:   # whatever finished is kept; the loop below generates the rest one by one
-            log(f'  talk: batch stopped ({type(e).__name__}): the remaining takes run one by one')
-        for _, p in plans:
-            if os.path.exists(p['out']) and not os.path.exists(p['clip']):
-                os.replace(p['out'], p['clip'])
+    import contextlib
+    from .fhash import key_lock
+    with contextlib.ExitStack() as held:
+        if len(plans) > 1:   # another build making the same takes: wait for it (no GPU lock held here), reuse them
+            for c in sorted({p['clip'] for _, p in plans}):
+                held.enter_context(key_lock(c, log=log))
+            plans = [(i, p) for i, p in plans if not os.path.exists(p['clip'])]
+        _prefetch(plans, log)
     for s in talk:  # 2-3. act + measure (in timeline order: a shot's window depends on the talking shot before it)
         g = s['gen']
         i = ids.index(s['id'])

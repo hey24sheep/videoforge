@@ -136,22 +136,36 @@ def _legacy_src(d, old_k):
     return None
 
 
-def _adopt(d, old_k, new_k, what):
-    """Old entry -> the key to use in folder d: new_k once it is adopted (hard link or copy + alias); old_k when the
-    entry is in d but could not be adopted (an I/O error: it is used where it is, nothing regenerated); None when
-    there is no old entry (or it is in another root and could not be brought over)."""
+def _adopt_out(d, old_k, new_k, what):
+    """Old entry -> the clip path to use: <d>/<new_k>.mp4 once it is adopted (hard link or copy + alias); the OLD file
+    itself when it could not be adopted (an I/O error: it is used where it is, in this folder or in an old cache root;
+    nothing regenerated); None when there is no old entry (or old_k is None)."""
     from .fhash import adopt_or_old
-    src = _legacy_src(d, old_k)
+    src = _legacy_src(d, old_k) if old_k else None
     if src is None:
         return None
     try:
-        got = adopt_or_old(src, os.path.join(d, new_k + '.mp4'), what=what)
+        return adopt_or_old(src, os.path.join(d, new_k + '.mp4'), what=what)
     except Exception:   # never let the legacy layer break a build
-        got = src
-    if got != src:
-        return new_k
-    same = os.path.normcase(os.path.abspath(os.path.dirname(src))) == os.path.normcase(os.path.abspath(d))
-    return old_k if same else None
+        return src
+
+
+def _adopt(d, old_k, new_k, what):
+    """_adopt_out as a key in folder d (new_k, or old_k when the old file is used where it is in d), the old file's
+    path when it stays in another cache root, None when there is no old entry."""
+    got = _adopt_out(d, old_k, new_k, what)
+    if got is None:
+        return None
+    if os.path.normcase(os.path.abspath(os.path.dirname(got))) == os.path.normcase(os.path.abspath(d)):
+        return os.path.splitext(os.path.basename(got))[0]
+    return got
+
+
+def _legacy_out(d, old_key_fn, new_k, what):
+    """fhash.legacy_try around one old-key lookup (old_key_fn() -> old key or None): the drive-letter variant of the
+    old paths is tried too."""
+    from .fhash import legacy_try
+    return legacy_try(lambda: _adopt_out(d, old_key_fn(), new_k, what))
 
 
 ENGINE_IDLE_S = int(os.environ.get('VF_ENGINE_IDLE', 2700))  # engine runner silent this long = hung
@@ -233,31 +247,41 @@ def _clip_key_legacy(j, prec=None):
     return _key(K6_VERSION_BF16 if prec == 'bf16' else K6_VERSION, *args)
 
 
-def _clip_key(j, d):
-    """Cache key of one raw clip in folder d. New key first; then the old key, adopted under the new one (hard link,
-    nothing regenerated). K6 precision: bf16 reuses a clip made in fp8store first (as before 2026-12-07, so approved
-    episodes stay identical); new clips of int8 (and any other) get their own keys."""
+def _prec_order():
+    """New-key precisions a K6 clip is looked up under, in order. Before 2026-12-07 bf16 read the fp8 key, then its
+    own; every OTHER precision (int8, the default since 2026-11-10, and fp8store) read and WROTE the fp8 key. The new
+    fp8store key stands for that old fp8 key: an old fp8-key clip is adopted under it, and every precision looks it up
+    as the old code read the fp8 key, so switching VF_K6_PREC never regenerates an approved clip (even after gc binned
+    the old name). New clips of int8 (or any other) are made under their own key."""
+    return {'bf16': ['fp8store', 'bf16'], 'fp8store': ['fp8store']}.get(K6_PREC, [K6_PREC, 'fp8store'])
+
+
+def _clip_out(j, d):
+    """Path of one raw clip (folder d, or an old file used where it is). New key first; then the old key, adopted
+    under the new one (hard link, nothing regenerated)."""
     has = lambda k: os.path.exists(os.path.join(d, k + '.mp4'))
     if _batch_engine(j) is not None:
         k = _clip_key_new(j)
         if not has(k):
-            lk = _clip_key_legacy(j)
-            if lk:
-                k = _adopt(d, lk, k, f"clip {j['engine']}") or k
-        return k
-    order = {'bf16': ['fp8store', 'bf16'], 'fp8store': ['fp8store']}.get(K6_PREC, [K6_PREC])
-    for p in order:
+            got = _legacy_out(d, lambda: _clip_key_legacy(j), k, f"clip {j['engine']}")
+            if got:
+                return got
+        return os.path.join(d, k + '.mp4')
+    for p in _prec_order():
         k = _clip_key_new(j, p)
         if has(k):
-            return k
-    # Old keys. Before 2026-12-07 bf16 read the fp8 key, then its own; every OTHER precision (int8, the default since
-    # 2026-11-10) read and WROTE the fp8 key. So an int8 clip made then sits under the fp8 key: it is adopted under
-    # the int8 key, as the old code would have used it. (Such a file can't be told apart from an fp8store clip.)
-    for p in {'bf16': ['fp8store', 'bf16'], 'fp8store': ['fp8store']}.get(K6_PREC, ['fp8store']):
-        got = _adopt(d, _clip_key_legacy(j, p), _clip_key_new(j, p if p in order else K6_PREC), f'clip k6 {p}')
+            return os.path.join(d, k + '.mp4')
+    # old keys: the fp8 one (read by every precision) under the fp8store key; bf16 also its own bf16 key
+    for p in (['fp8store', 'bf16'] if K6_PREC == 'bf16' else ['fp8store']):
+        got = _legacy_out(d, lambda: _clip_key_legacy(j, p), _clip_key_new(j, p), f'clip k6 {p}')
         if got:
             return got
-    return _clip_key_new(j, K6_PREC)
+    return os.path.join(d, _clip_key_new(j, K6_PREC) + '.mp4')
+
+
+def _clip_key(j, d):
+    """Cache key of one raw clip in folder d (the stem of _clip_out)."""
+    return os.path.splitext(os.path.basename(_clip_out(j, d)))[0]
 
 
 def _fin_key(raw, fps_in, fps_out, portrait, lipsync, expo, grade, legacy=False):
@@ -421,12 +445,28 @@ def clips(jobs, log=print, on_clip=None, errors=None):
     engs = [engines.of_job(j) for j in jobs]  # unknown engine names raise here, before any GPU work
     todo, outs = [], []
     for j in jobs:
-        k = _clip_key(j, d)
-        out = os.path.join(d, k + '.mp4')
+        out = _clip_out(j, d)
+        k = os.path.splitext(os.path.basename(out))[0]
         outs.append(out)
         touch(out)  # vf/gc.py: raw takes of this build (re-roll decisions replay from them) are kept
         if not os.path.exists(out) and all(t['out'] != out for t in todo):   # two identical jobs: made once
             todo.append(dict(j, id=k, out=out))
+    import contextlib
+    from .fhash import key_lock
+    held = contextlib.ExitStack()
+    # Two builds at once must not make the same clip twice: a key lock per missing clip, taken in sorted order BEFORE
+    # the GPU lock and never while it is held (so no cycle: whoever holds the GPU never waits for a clip key), then
+    # the missing list is checked again: a clip the other build made meanwhile is used.
+    for o in sorted(t['out'] for t in todo):
+        held.enter_context(key_lock(o, log=log))
+    todo = [t for t in todo if not os.path.exists(t['out'])]
+    with held:
+        return _clips_make(jobs, todo, outs, engs, log, on_clip, errors)
+
+
+def _clips_make(jobs, todo, outs, engs, log, on_clip, errors):
+    """clips(), part 2: generate the missing raw clips (todo) under their key locks."""
+    from . import engines
     told = set()
     why = {}  # out path -> reason it is missing
 
@@ -587,13 +627,22 @@ def finish(raw, fps_in, fps_out, portrait=True, lipsync=None, expo=0.36, grade=N
     k = _fin_key(raw, fps_in, fps_out, portrait, lipsync, expo, grade)
     out = os.path.join(d, k + '.mp4')
     if not os.path.exists(out):   # made before 2026-12-07: adopt the old key's finish (nothing is re-finished)
-        lk = _fin_key(raw, fps_in, fps_out, portrait, lipsync, expo, grade, legacy=True)
-        k = _adopt(d, lk, k, 'finish') or k
-        out = os.path.join(d, k + '.mp4')
+        out = _legacy_out(d, lambda: _fin_key(raw, fps_in, fps_out, portrait, lipsync, expo, grade, legacy=True), k,
+                          'finish') or out
     from .memo import touch
     touch(out)
     if os.path.exists(out):
         return out
+    from .fhash import key_lock
+    # a second build finishing the same clip waits here (before any GPU step: no cycle with the GPU lock), then
+    # finds the first one's result
+    with key_lock(out, log=log):
+        if os.path.exists(out):
+            return out
+        return _finish_make(raw, out, fps_in, fps_out, lipsync, expo, grade, log)
+
+
+def _finish_make(raw, out, fps_in, fps_out, lipsync, expo, grade, log):
     t = time.time()
     work = tempfile.mkdtemp(prefix='vf_fin_')
     try:

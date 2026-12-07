@@ -362,10 +362,46 @@ def _canon(fn, args, kwargs):
         return [list(args), kw]
 
 
+def _dflt_repr(v, depth=0):
+    """Stable text of a parameter default: plain data by value; an absolute path, an object or a function by kind
+    only (a location or an address must not re-key anything; paths are not content-hashed here)."""
+    if v is None or isinstance(v, (bool, bytes)):
+        return repr(v)
+    if isinstance(v, str):
+        return '<path>' if _ABS.match(v) else repr(v)
+    if isinstance(v, (int, float)):
+        return _num(v)
+    if depth < 4 and isinstance(v, (list, tuple)):
+        return '[' + ','.join(_dflt_repr(x, depth + 1) for x in v) + ']'
+    if depth < 4 and isinstance(v, dict):
+        return '{' + ','.join(f'{k!r}:{_dflt_repr(x, depth + 1)}' for k, x in sorted(v.items(), key=lambda t: repr(t[0]))) + '}'
+    if isinstance(v, types.FunctionType):
+        return 'fn:' + v.__qualname__
+    return '<' + type(v).__qualname__ + '>'
+
+
+def _defaults_part(fn, canon):
+    """`version=` functions only: the defaults of the parameters the call left out. An omitted argument is not in the
+    key, and their code is not hashed either, so without this a changed default (steps=6 -> 8) with no version bump
+    served the old output. '' when nothing was left out (functions keyed on code see a changed default in the code)."""
+    if fn not in _VERSIONS or canon[0] != 'bound':
+        return ''
+    P = inspect.Parameter
+    try:
+        sig = _SIG.get(fn) or inspect.signature(fn)
+    except (TypeError, ValueError):
+        return ''
+    d = [f'{n}={_dflt_repr(p.default)}' for n, p in sig.parameters.items()
+         if p.default is not P.empty and p.kind not in (P.VAR_POSITIONAL, P.VAR_KEYWORD)
+         and n != 'out' and not n.startswith('_') and n not in canon[1]]
+    return ('|dflt:' + ';'.join(d)) if d else ''
+
+
 def new_key(fn, args, kwargs):
     """The content key alone (no legacy lookup)."""
-    return hashlib.blake2b(f'{SALT}|{fn.__module__}.{fn.__qualname__}|{_code_part(fn)}|'
-                           f'{fingerprint(_canon(fn, args, kwargs))}'.encode(), digest_size=16).hexdigest()
+    c = _canon(fn, args, kwargs)
+    return hashlib.blake2b(f'{SALT}|{fn.__module__}.{fn.__qualname__}|{_code_part(fn)}{_defaults_part(fn, c)}|'
+                           f'{fingerprint(c)}'.encode(), digest_size=16).hexdigest()
 
 
 def legacy_key(fn, args, kwargs):
@@ -380,30 +416,41 @@ def _entries(fn, k, root=None):
     return [os.path.join(d, k + e) for e in exts]
 
 
+_OLD_AT = {}   # new key -> an old entry in ANOTHER cache root that could not be adopted: read/returned where it is
+
+
 def _adopt_legacy(fn, k, args, kwargs):
     """No entry under the new key: look for the old key's entry (this cache root, then, for the global tier, the old
     roots of vf/fhash.legacy_roots) and adopt it (hard link + alias). Returns the key to use: k, or the OLD key when
-    its entry is in this cache root but could not be adopted (it is then read where it is - never regenerated).
-    Cheap: only runs on a miss; a miss of genuinely new work costs one stat-based legacy key + a few exists checks."""
+    its entry is in this cache root but could not be adopted (it is then read where it is - never regenerated). An
+    entry in another root that could not be adopted is used where it is too (_OLD_AT[k]).
+    Cheap: only runs on a miss; a miss of genuinely new work costs one stat-based legacy key + a few exists checks
+    (twice when an old path had a drive letter: fhash.legacy_try)."""
     if fn not in _KIND or os.environ.get('VF_NO_CACHE') == '1':
         return k
     try:
         new = _entries(fn, k)
         if any(os.path.exists(p) for p in new):
             return k
-        lk = legacy_key(fn, args, kwargs)
-        if lk == k:
-            return k
         roots = [None] + (fhash.legacy_roots() if _KIND[fn][0] == 'global' else [])
-        for r in roots:
-            for o, n in zip(_entries(fn, lk, r), new):
-                if os.path.exists(o):
-                    got = fhash.adopt_or_old(o, n, what=f'cache {fn.__qualname__}')
-                    if got == n:
-                        STATS['adopted'] += 1
+
+        def look():
+            lk = legacy_key(fn, args, kwargs)
+            if lk == k:
+                return None
+            for r in roots:
+                for o, n in zip(_entries(fn, lk, r), new):
+                    if os.path.exists(o):
+                        got = fhash.adopt_or_old(o, n, what=f'cache {fn.__qualname__}')
+                        if got == n:
+                            STATS['adopted'] += 1
+                            return k
+                        if r is None:
+                            return lk   # same folder: the old name serves as the key
+                        _OLD_AT[k] = o  # another root: use the old file itself
                         return k
-                    if r is None:
-                        return lk   # same folder: the old name serves as the key
+            return None
+        return fhash.legacy_try(look) or k
     except Exception as e:   # the legacy layer must never break a build: worst case is a regeneration
         print(f'  cache: legacy lookup for {fn.__qualname__} failed ({type(e).__name__}: {e})')
     return k
@@ -474,6 +521,8 @@ def memo(tier='mem', version=None):
             no_cache = os.environ.get('VF_NO_CACHE') == '1'
             d = os.path.join(tier_dir(tier), fn.__qualname__)
             paths = [os.path.join(d, k + e) for e in ('.npy', '.pkl')]
+            if k in _OLD_AT and os.path.exists(_OLD_AT[k]):
+                paths.append(_OLD_AT[k])   # an old entry in another cache root that could not be adopted
 
             def read():
                 for p in paths:
@@ -534,6 +583,9 @@ def memo_file(tier='global', suffix='', version=None):
             if os.path.exists(out) and not no_cache:
                 STATS['hit'] += 1
                 return touch(out)
+            if not no_cache and k in _OLD_AT and os.path.exists(_OLD_AT[k]):
+                STATS['hit'] += 1   # an old entry in another cache root that could not be adopted: used where it is
+                return touch(_OLD_AT[k])
             import glob as _g
             with fhash.key_lock(out):
                 if os.path.exists(out) and not no_cache:   # another thread/process made it while this one waited
