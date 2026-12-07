@@ -31,7 +31,7 @@ def _venv(name):
 
 def _run(py, args):
     if not os.path.exists(py):
-        raise SystemExit(f'missing venv python: {py} (README: Setup step 3)')
+        raise SystemExit(f'missing venv python: {py} (run setup\\install.ps1; docs/setup.md step 3)')
     r = subprocess.run([py] + args, cwd=ROOT)
     if r.returncode:
         raise SystemExit(r.returncode)

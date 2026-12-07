@@ -173,7 +173,7 @@ def doctor_rows(gpu_probe=True):
         st = 'ok' if good else ('opt' if optional else ('FAIL' if tier == 'core' else 'warn'))
         rows.append(dict(tier=tier, status=st, what=what, detail=str(detail or ''), fix='' if good else fix))
 
-    pip = 'pip install -e .  (README Setup step 2)'
+    pip = 'pip install -e .  (docs/setup.md step 2)'
     item('core', sys.version_info >= (3, 11), 'python', sys.version.split()[0] + ' ' + sys.executable,
          'install Python 3.12')
     for mod, need in (('yaml', 'core'), ('numpy', 'core'), ('PIL', 'core'), ('scipy', 'core'), ('cv2', 'core'),

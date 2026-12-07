@@ -168,7 +168,7 @@ def table(headers, rows, title=None):
 
 
 HINTS = [   # (exception type name, text in the message, hint)
-    ('ModuleNotFoundError', '', 'a Python package is missing: run `vf doctor` (README Setup step 2 installs the render deps)'),
+    ('ModuleNotFoundError', '', 'a Python package is missing: run `vf doctor` (docs/setup.md step 2 installs the render deps)'),
     ('FileNotFoundError', 'series.yaml', 'an episode lives at series/<series>/<ep>/episode.yaml, next to series.yaml'),
     ('OSError', 'cannot open resource', 'a font named by a text layer is missing: install it, put the .ttf in '
                                         'fonts/, or set the layer font: to a .ttf path'),

@@ -1,0 +1,149 @@
+# Setup in detail
+
+The short path is the [Quickstart](../README.md#-quickstart-5-minutes): prerequisites, `setup\install.ps1`, `vf setup`, first video.
+This page has what the installer does step by step (to do it by hand or fix one part), the CPU-only option, every
+setting and the thermal guard.
+
+`setup\install.ps1` runs steps 2-4 below in order and prints each one; `-DryRun` only prints them, `-Optional` adds the
+`judge` venv, `-AiRoot <folder>` picks the AI root. Steps that are already done are skipped, so run it again after a
+failure.
+
+## 1. What you need
+| Item | Used for |
+|---|---|
+| Windows 10/11 | the AI venvs and helper binaries are Windows builds; lint, CPU render and the GUI also run on Linux/macOS |
+| NVIDIA GPU, 8 GB+ VRAM, recent driver | AI generation, CUDA compositing, NVENC encoding |
+| Python 3.12 | the render environment and the AI environments (4, plus the optional `judge`) |
+| ffmpeg 7+ on the PATH (or `VF_FFMPEG`) | encoding, muxing, loudness |
+| ~150 GB free disk | model weights and the clip cache |
+| git | cloning this repo and the model tool repos |
+
+## CPU only?
+Partly. A machine without an NVIDIA GPU can render and release episodes from finished clips, slowly. Making new
+AI media (voices, key frames, clips, lip-sync, music) needs the GPU.
+
+| Part | CPU only | Notes |
+|---|---|---|
+| `vf lint`, script tools, editing specs | ✅ | no GPU code |
+| title sequences (`vf.mograph`) | ✅ | CPU by design, ~4 min per 12 s at 1080x1920/60 |
+| compositor in `vf build` | ⚠️ slow | NumPy instead of CUDA: ~110 s per 6 s shot vs ~1 s on the GPU (~19x slower) |
+| encoding in `vf build` / `vf cut` | ✅ | libx264 / libx265 when NVENC is missing (`VF_ENCODER`) |
+| voices, key frames, clips, lip-sync, music | ❌ | CUDA PyTorch models |
+
+The compositor falls back to NumPy by itself when CuPy cannot start; `VF_GPU=0` forces it. Measured on the
+demo episode (60 s, 540x960 preview): GPU + NVENC 9 s; CPU + libx264 12 min 44 s.
+CPU-encoded segments get their own cache key, so they never mix with NVENC ones.
+
+## 2. Get the code and the render environment
+Already done if you followed the [Quickstart](../README.md#-quickstart-5-minutes). On Windows with several Pythons, install into 3.12:
+```bat
+py -3.12 -m pip install -e ".[gpu]"    &:: numpy, scipy, pillow, pyyaml, opencv, cupy-cuda12x; adds the `vf` command
+```
+`vf.cmd` in the repo root runs `python -m vf`; put the repo folder on the PATH to call it from anywhere.
+
+## 3. Create the AI environments
+The AI stages live in separate venvs, so their torch versions never clash. The exact package lists are in `setup/`.
+
+| venv | Runs | Torch build |
+|---|---|---|
+| `gen` | key frames, video clips, image edits, judge, depth, upscaling | cu128 |
+| `tts` | voices and their checks | cu124 |
+| `talk` | talking shots (InfiniteTalk via Wan2GP) | cu128 |
+| `music` | music (ACE-Step 1.5) | cu128 |
+| `judge` | optional: acting judge for voice takes (Step-Audio-2-mini, 4-bit) | cu126 |
+
+First pick one folder for all AI venvs, tools and models, the **AI root**, and tell videoforge where it is:
+```bat
+setx VF_AI_ROOT "E:\ai"
+:: any folder; default D:\claude_work\hero_film. Open a new terminal after setx.
+```
+Then create the venvs inside it:
+```bat
+py -3.12 -m venv %VF_AI_ROOT%\tools\envs\gen
+%VF_AI_ROOT%\tools\envs\gen\Scripts\pip install -r setup/requirements-gen.txt --extra-index-url https://download.pytorch.org/whl/cu128
+:: repeat for tts (use .../whl/cu124), talk, music, and optionally judge (.../whl/cu126)
+```
+Every path below is relative to the AI root, written `<AI_ROOT>`. All stages, tools and model paths follow
+`VF_AI_ROOT`; the variables in [Configuration](#configuration) override single paths.
+
+## 4. Tool repos and binaries (under `<AI_ROOT>/tools/`)
+| Folder | Source |
+|---|---|
+| `wan2gp/` | github.com/deepbeepmeep/Wan2GP (talking shots) |
+| `ACE-Step-1.5/` | github.com/ace-step/ACE-Step-1.5 (music) |
+| `musetalk/`, `latentsync/` | MuseTalk and LatentSync (older lip-sync path; not installed by the installer) |
+| `rife/` | [rife-ncnn-vulkan 20221029](https://github.com/nihui/rife-ncnn-vulkan/releases/tag/20221029) Windows zip, unpacked here (frame interpolation), or set `VF_RIFE` |
+| `esrgan/` | [realesrgan-ncnn-vulkan 20220424](https://github.com/xinntao/Real-ESRGAN/releases/tag/v0.2.5.0) Windows zip, unpacked here (anime upscaler), or set `VF_ESRGAN` |
+
+The video stage imports `gguf` from `.pydeps/` in the repo root (`install.ps1` does this); by hand, from the repo root:
+`py -3.12 -m pip install --target .pydeps gguf==0.19.0`.
+
+## 5. Model weights
+Weights download from Hugging Face on first use into `VF_HF_HOME` (default `<AI_ROOT>/models/hf`). To fetch the
+quality video model up front: `<gen python> -m vf.gen.fetch_models`. The models used are listed in
+[docs/reference.md](reference.md) (Models).
+
+## Configuration
+`vf config` lists every setting with its value and where it came from. `vf config set VF_ENCODER cpu` saves a value
+to `vf.config.json` (not committed); an environment variable wins over the file.
+
+| Variable | Default | What it sets |
+|---|---|---|
+| `VF_AI_ROOT` | `D:\claude_work\hero_film` | root of the AI venvs (`tools/envs/`), tools (`tools/`) and models (`models/`) |
+| `VF_GEN_PYTHON` | `<AI_ROOT>/tools/envs/gen/Scripts/python.exe` | interpreter of the `gen` venv |
+| `VF_TTS_PYTHON` | `<AI_ROOT>/tools/envs/tts/Scripts/python.exe` | interpreter of the `tts` venv |
+| `VF_HF_HOME` | `<AI_ROOT>/models/hf` | Hugging Face model cache |
+| `VF_FFMPEG` | a local ffmpeg build | ffmpeg used by the clip generator |
+| `VF_RIFE`, `VF_ESRGAN` | `<AI_ROOT>/tools/...` | interpolation and upscaler binaries |
+| `VF_GLOBAL_CACHE` | `./cache` | shared cache of AI clips, voices, stills |
+| `VF_ALLOW_ENCODE` | off | allow loading text encoders for new prompts (needs ~20 GB free RAM) |
+| `VF_GC` | `1` | `0` = skip the cache clean-up after a build |
+| `VF_NO_CACHE` | off | `1` = ignore the disk caches |
+| `VF_GPU` | `1` | `0` = NumPy instead of CUDA in the compositor (very slow) |
+| `VF_WATERMARK` | `1` | `0` = no corner mark ([please keep it](../README.md#-watermark)) |
+| `VF_LOGO` | `auto` | logo in the `vf` overview: the real image in Windows Terminal (sixel), kitty, iTerm2, WezTerm; block art elsewhere (`halfblocks` for old fonts, `off`) |
+| `VF_ENCODER` | `auto` | `auto` = NVENC when it works, else CPU; `nvenc`; `cpu` = libx264 / libx265 |
+| `VF_GEN_PERSIST` | `1` | `0` = one-shot model processes instead of the warm worker |
+| `VF_TEMP_MAX` | `80` | °C: a job pauses when the CPU, GPU or RAM sensor reaches this ([thermal guard](#thermal-guard)) |
+| `VF_TEMP_RESUME` | `70` | °C: a paused job resumes when every sensor is at or below this |
+| `VF_THERMAL` | `1` | `0` = no thermal guard |
+
+## Thermal guard
+`vf thermal` shows the CPU, GPU and RAM temperatures. Every job started with `tools/jobwatch.py run` runs under six
+layers, tuned so a laptop in a 45 °C room stays under 80 °C:
+
+1. **Load caps**: the whole job (every child process) runs at below-normal priority on a quarter of the CPU cores, at least 2 (`VF_CPU_CORES`).
+2. **Cool start**: a job starts only when every sensor is at or below `VF_TEMP_RESUME` (70 °C).
+3. **Throttle**: from `VF_TEMP_SOFT` (72 °C) the job gets short rests, longer as it nears the limit.
+4. **Pause**: reads every 2 s once warm; at `VF_TEMP_MAX` (80 °C) the job is suspended until every sensor is back at 70 °C (`=== THERMAL pause`).
+5. **Emergency stop**: at `VF_TEMP_CRIT` (88 °C), or 20 min over 80 °C while paused, the job is killed
+   (`=== THERMAL KILL`; cached work survives, rerun when cool).
+6. **Fail closed**: no readable sensor for 3 polls pauses the job; a guard that cannot load means the job does not start.
+
+Every limit acts only after the reading stays there for `VF_TEMP_HOLD` seconds (10; emergency stop 3), so a 1-2 s sensor
+spike does not stop a build.
+
+A step that takes the GPU lock also waits for a cool machine, so runs outside jobwatch are covered between steps. Nothing
+changes system, power or driver settings: videoforge only slows, pauses or stops its own processes. Without admin rights Windows exposes the GPU (nvidia-smi) and the ACPI
+thermal zone, which reads lower than the CPU cores under load, and no RAM sensor. For the exact core and DIMM
+temperatures run [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) with its web
+server on (port 8085): `vf thermal` uses it when it answers (`VF_TEMP_LHM`).
+
+
+## 6. Verify the install
+
+```bash
+vf                                                             # the commands, grouped
+vf setup                                                       # hardware, what it can run, AI folders found; --apply saves fixes
+vf doctor                                                      # core, GPU and AI parts, each with its fix
+vf status                                                      # running and recent jobs (--watch: live)
+vf lint  series/demo/ep01/episode.yaml               # spec check, no GPU
+vf build series/demo/ep01/episode.yaml --formats short --preview   # no AI models needed
+vf check series/demo/ep01/episode.yaml               # quality gates on the render
+python -m vf.mograph render examples/titles/demo_titles.yaml   # title sequence, CPU only
+python -m vf.mcp_server --help                                 # MCP server installed (pip install -e ".[mcp]")
+```
+Expected: `vf doctor` ends with `render yes · GPU speed yes · AI stages yes · background jobs yes` (each problem line carries its fix;
+`opt` lines are optional parts); the demo writes `series/demo/ep01/out/demo_episode_01_short_preview.mp4` and
+`qc_short.json`; `vf check` ends with `PASS`; the title example writes `examples/titles/out/demo_titles.mp4`.
+The demo series uses only bundled images, a video loop and a music pad, so it tests the compositor without any model.

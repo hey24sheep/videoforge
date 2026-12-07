@@ -1,11 +1,11 @@
-# videoforge setup (Windows 10/11): the AI venvs, tool repos and gguf from README "Setup", steps 2-4.
+# videoforge setup (Windows 10/11): render environment, AI venvs, tool repos, helper binaries and gguf (docs/setup.md).
 # Run from the repo root in PowerShell:
 #   powershell -ExecutionPolicy Bypass -File setup\install.ps1 [-AiRoot E:\ai] [-Optional] [-DryRun]
 # -AiRoot    where venvs, tools and models go (default: $env:VF_AI_ROOT, else D:\claude_work\hero_film); saved with setx
 # -Optional  also the judge venv (acting judge for voice takes)
 # -DryRun    only print what would run
 # Safe to run again: a venv or repo that already exists is skipped (its packages are re-checked by pip).
-# Binaries (rife-ncnn-vulkan, realesrgan-ncnn-vulkan) and model weights are not fetched: see the last lines it prints.
+# Model weights are not fetched here: they download on first use (or up front with vf.gen.fetch_models, see the end).
 param(
     [string]$AiRoot = $(if ($env:VF_AI_ROOT) { $env:VF_AI_ROOT } else { 'D:\claude_work\hero_film' }),
     [switch]$Optional,
@@ -20,7 +20,9 @@ function Step($what, [scriptblock]$do) {
 }
 
 foreach ($exe in 'py', 'git', 'ffmpeg') {
-    if (-not (Get-Command $exe -ErrorAction SilentlyContinue)) { throw "$exe is not on PATH (README Setup, step 1)" }
+    if (-not (Get-Command $exe -ErrorAction SilentlyContinue)) {
+        throw "$exe is not on PATH. Install the prerequisites, open a new terminal, run this again:`n  winget install Python.Python.3.12 Git.Git Gyan.FFmpeg"
+    }
 }
 
 Step "render environment: pip install -e .[gpu] (in $repo)" { py -3.12 -m pip install -e "$repo[gpu]" }
@@ -50,10 +52,22 @@ foreach ($r in @(@('wan2gp', 'https://github.com/deepbeepmeep/Wan2GP.git'),
     if (-not (Test-Path $dest)) { Step "clone $($r[1]) -> $dest" { git clone --depth 1 $r[1] "$dest" } }
 }
 
+foreach ($b in @(@('rife', 'rife-ncnn-vulkan-20221029-windows\rife-ncnn-vulkan.exe',
+                   'https://github.com/nihui/rife-ncnn-vulkan/releases/download/20221029/rife-ncnn-vulkan-20221029-windows.zip'),
+                 @('esrgan', 'realesrgan-ncnn-vulkan.exe',
+                   'https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-windows.zip'))) {
+    $dest = Join-Path $tools $b[0]
+    if (-not (Test-Path (Join-Path $dest $b[1]))) {
+        Step "download $($b[0]) -> $dest" {
+            $zip = Join-Path $env:TEMP "vf-$($b[0]).zip"
+            Invoke-WebRequest -Uri $b[2] -OutFile $zip -UseBasicParsing
+            Expand-Archive -Path $zip -DestinationPath $dest -Force
+            Remove-Item $zip
+        }
+    }
+}
+
 Write-Host ''
-Write-Host 'Still by hand (see README Setup step 4-5):' -ForegroundColor Yellow
-Write-Host "  rife-ncnn-vulkan    -> $tools\rife    (or set VF_RIFE)"
-Write-Host "  realesrgan-ncnn-vulkan -> $tools\esrgan  (or set VF_ESRGAN)"
-Write-Host '  model weights download on first use; the quality video model up front:'
-Write-Host "  $envs\gen\Scripts\python.exe -m vf.gen.fetch_models"
-Write-Host 'Then open a new terminal and run: vf doctor'
+Write-Host 'Done. Model weights download on first use (~150 GB disk in total).' -ForegroundColor Green
+Write-Host "To fetch the quality video model now: $envs\gen\Scripts\python.exe -m vf.gen.fetch_models"
+Write-Host 'Open a new terminal and run: vf setup'
