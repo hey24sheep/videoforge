@@ -31,14 +31,39 @@ _FALLBACK = {'bold': ['/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', '/
                          '/System/Library/Fonts/Supplemental/Arial.ttf']}
 
 
+def fallback_font(name, bold=None):
+    """An open font file standing in for `name` when it is not on this machine (a Windows font on Linux/macOS): bold
+    or regular by its name unless `bold` says, or None when no fallback is installed either."""
+    low = str(name).lower()
+    bold = ('b.ttf' in low or 'bold' in low) if bold is None else bold
+    return next((p for p in _FALLBACK['bold' if bold else 'regular'] if os.path.exists(p)), None)
+
+
+def truetype(name, px, dirs=(), bold=None):
+    """PIL font `name` at `px`: from `dirs`, then PIL's own lookup (the system font folders), then fallback_font.
+    Where the named font exists nothing changes; a missing one no longer raises while a fallback is installed."""
+    from PIL import ImageFont
+    for d in dirs:
+        p = os.path.join(d, name)
+        if os.path.exists(p):
+            return ImageFont.truetype(p, px)
+    try:
+        return ImageFont.truetype(name, px)
+    except OSError:
+        alt = fallback_font(name, bold)
+        if alt is None:
+            raise OSError(f'font {name} not found (in {", ".join(dirs) or "the system fonts"}) and no fallback '
+                          f'font is installed: install DejaVu fonts or put {name} in fonts/') from None
+        return ImageFont.truetype(alt, px)
+
+
 def _font_fallback(fonts):
     from .layers import FONT_DIRS
     out = dict(fonts)
     for k, name in fonts.items():
         if not isinstance(name, str) or os.path.isabs(name) or any(os.path.exists(os.path.join(d, name)) for d in FONT_DIRS):
             continue
-        kind = 'bold' if k in ('title', 'caption') or 'b.ttf' in name.lower() or 'bold' in name.lower() else 'regular'
-        alt = next((p for p in _FALLBACK[kind] if os.path.exists(p)), None)
+        alt = fallback_font(name, True if k in ('title', 'caption') else None)
         if alt:
             out[k] = alt
     return out

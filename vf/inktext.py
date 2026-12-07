@@ -26,12 +26,13 @@ FONT_DIRS = [r'C:\Windows\Fonts', os.path.join(ROOT, 'fonts')]
 
 
 def _font(name, px):
-    from PIL import ImageFont
-    for d in [''] + FONT_DIRS:
-        p = os.path.join(d, name) if d else name
-        if os.path.exists(p):
-            return ImageFont.truetype(p, px)
-    raise FileNotFoundError(f'ink font {name} not found in {FONT_DIRS}')
+    """The note's font from the working folder or FONT_DIRS; off Windows a missing one (Inkfree.ttf) falls back to an
+    installed open font (vf/spec.py truetype) instead of failing the build."""
+    from .spec import truetype
+    if os.path.exists(name):
+        from PIL import ImageFont
+        return ImageFont.truetype(name, px)
+    return truetype(name, px, FONT_DIRS)
 
 
 def _rgb(c):
