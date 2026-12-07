@@ -362,8 +362,11 @@ def test_lipsync_line_prefix_errors():
 
 def test_voicedir_tts_holds_gpu_lock():
     src = open(os.path.join(ROOT, 'vf', 'voicedir.py'), encoding='utf-8').read()
-    i = src.index("run_gen('tts'")
-    assert "with gpu_lock('vf voicedir tts')" in src[i - 300:i]
+    import re
+    calls = [m.start() for m in re.finditer(r"run_gen\('tts'", src)]
+    assert len(calls) == 2   # the takes, and the kokoro: reference wavs
+    for i in calls:
+        assert re.search(r"with gpu_lock\('vf voicedir (tts|kokoro)'\)", src[i - 300:i])
 
 
 # ---------------------------------------------------------------- item 8: k6_batch thermal guard
