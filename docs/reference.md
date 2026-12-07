@@ -98,8 +98,8 @@ parallax from a depth map of the keyframe. Clips are RIFE-interpolated to exactl
 so 24 fps AI footage plays smoothly at 60 fps, slow motion included (no 2:3 judder). ~1 ms/frame.
 
 ## Caching (why re-renders are fast)
-`vf/memo.py`, three tiers, key = function code (+ every videoforge function it calls) + inputs (arrays by
-content, files by size+mtime). AI generators (i2v, t2i, TTS, prompt embeddings, clip QC, retime, identity) key on
+`vf/memo.py`, three tiers, key = function code (+ every videoforge function it calls) + inputs (arrays and files by
+content: `vf/fhash.py`, so a moved repo or a copied cache keeps every key). AI generators (i2v, t2i, TTS, prompt embeddings, clip QC, retime, identity) key on
 an explicit `GEN_VERSION`/`version=` instead of their code: editing loaders or speed code never throws away
 generated media; bump the version when the output would change.
 - `mem`: per process (decoded sources, text bitmaps, GPU frames)
@@ -159,7 +159,7 @@ file: the build keeps the shot's best earlier take, and stops with the shot name
    If the runner reads settings from environment variables, list them in `env=((name, VF_VAR, default), ...)`: they
    become part of the cache key.
 3. Nothing else: the clip cache key is built from the engine's name, `version`, `extra`, fps and `env` settings
-   (`k6._clip_key_new`). Bump `version` whenever the runner's output changes; never change an existing engine's
+   (`k6._clip_key`). Bump `version` whenever the runner's output changes; never change an existing engine's
    version without meaning to regenerate its clips.
 4. Run `python -m pytest -q tests` (`test_new_engine_gets_its_own_key` checks the key rules).
 

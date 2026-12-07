@@ -11,9 +11,6 @@ Key = BLAKE2(function qualname + NORMALISED source (no comments, docstrings or b
             Arrays hash by content; existing file/dir paths hash by CONTENT (vf/fhash.py: stat-cached, the path is not
             part of it); numbers by value (1 == 1.0); sets sorted; dicts/lists recursively.
 
-Old keys (path + mtime, raw source, until 2026-12-07) stay reachable: on a miss the key the old code made is computed
-(vf/memo_legacy.py, frozen) and a hit there is adopted under the new key (hard link + alias, vf/fhash.adopt).
-
 Functions that produce FILES use @memo_file(tier, suffix): the decorator passes `out=<cache path>` and returns
 that path; the call is skipped when the path already exists for the same key. Writes are atomic (unique tmp +
 rename), so a crashed run never leaves a half-written cache entry, and a per-key lock makes a second writer of the
@@ -31,9 +28,9 @@ _project = {'dir': None}
 _mem = OrderedDict()
 _MEM_MAX = 512
 _lock = threading.Lock()
-STATS = {'hit': 0, 'miss': 0, 'adopted': 0}
+STATS = {'hit': 0, 'miss': 0}
 # Every disk-cache path this process read or wrote. vf/manifests.py records them per run (progressively) and vf/gc.py
-# keeps what any recent run used (2026-11-03: superseded takes/finishes/stamps were never removed and grew to ~14 GB).
+# keeps what any recent run used (superseded takes, finishes and stamps are removed; without it the cache only grows).
 TOUCHED = set()
 
 
@@ -44,7 +41,7 @@ def touch(p):
     return p
 
 
-SALT = 'vf2'  # bump to invalidate every cache entry after a semantic change of this module (vf1 = vf/memo_legacy.py)
+SALT = 'vf2'  # bump to invalidate every cache entry after a semantic change of this module
 
 
 def set_project(path):
@@ -124,8 +121,8 @@ def _module_by_name(name):
 
 def _referenced_modules(c, g, fn_module):
     """vf modules a code object can reach: globals bound to modules + its own (function-local) imports.
-    Only these are searched for `mod.attr` / `from .mod import attr` names. (The old walk searched EVERY loaded
-    vf module for a matching name, so keys changed with whatever else happened to be imported.)"""
+    Only these are searched for `mod.attr` / `from .mod import attr` names (searching every loaded vf module would
+    make keys depend on whatever else happened to be imported)."""
     import dis, importlib.util
     mods, files = [], []
     for name in c.co_names:
@@ -155,7 +152,7 @@ def _referenced_modules(c, g, fn_module):
 
 def norm_source(src):
     """Source text without comments, docstrings, blank lines and trailing spaces (indentation kept): editing a comment
-    or a docstring no longer re-runs code-hashed functions (render segments, mixes, upscales). Text based, so the
+    or a docstring does not re-run code-hashed functions (render segments, mixes, upscales). Text based, so the
     result is the same on every Python version (ast.dump is not)."""
     import ast, io, textwrap, tokenize
     src = textwrap.dedent(src.replace('\r\n', '\n'))
@@ -271,7 +268,7 @@ def fingerprint(x, h=None):
     top = h is None
     h = h or hashlib.blake2b(digest_size=16)
     if isinstance(x, np.generic) and not isinstance(x, (np.str_, np.bytes_)):
-        x = x.item()   # numpy scalars by value (np.int64(3) printed its type into the key before)
+        x = x.item()   # numpy scalars by value (np.int64(3) == 3)
     if isinstance(x, np.ndarray):
         h.update(f'nd{x.dtype}{x.shape}'.encode())
         h.update(np.ascontiguousarray(x).tobytes())
@@ -309,7 +306,6 @@ def fingerprint(x, h=None):
 
 
 _VERSIONS = {}
-_KIND = {}   # unwrapped fn -> (tier, extensions or suffix) of its disk entries: lets key_for adopt legacy entries
 _SIG = {}
 
 
@@ -397,77 +393,15 @@ def _defaults_part(fn, canon):
     return ('|dflt:' + ';'.join(d)) if d else ''
 
 
-def new_key(fn, args, kwargs):
-    """The content key alone (no legacy lookup)."""
-    c = _canon(fn, args, kwargs)
-    return hashlib.blake2b(f'{SALT}|{fn.__module__}.{fn.__qualname__}|{_code_part(fn)}{_defaults_part(fn, c)}|'
-                           f'{fingerprint(c)}'.encode(), digest_size=16).hexdigest()
-
-
-def legacy_key(fn, args, kwargs):
-    """The key vf/memo.py made before 2026-12-07 (frozen algorithm)."""
-    from . import memo_legacy
-    return memo_legacy.key_for(fn, args, kwargs, _VERSIONS)
-
-
-def _entries(fn, k, root=None):
-    tier, exts = _KIND[fn]
-    d = os.path.join(root if root else tier_dir(tier), fn.__qualname__)
-    return [os.path.join(d, k + e) for e in exts]
-
-
-_OLD_AT = {}   # new key -> an old entry in ANOTHER cache root that could not be adopted: read/returned where it is
-
-
-def _adopt_legacy(fn, k, args, kwargs):
-    """No entry under the new key: look for the old key's entry (this cache root, then, for the global tier, the old
-    roots of vf/fhash.legacy_roots) and adopt it (hard link + alias). Returns the key to use: k, or the OLD key when
-    its entry is in this cache root but could not be adopted (it is then read where it is - never regenerated). An
-    entry in another root that could not be adopted is used where it is too (_OLD_AT[k]).
-    Cheap: only runs on a miss; a miss of genuinely new work costs one stat-based legacy key + a few exists checks
-    (twice when an old path had a drive letter: fhash.legacy_try)."""
-    if fn not in _KIND or os.environ.get('VF_NO_CACHE') == '1':
-        return k
-    try:
-        new = _entries(fn, k)
-        if any(os.path.exists(p) for p in new):
-            return k
-        roots = [None] + (fhash.legacy_roots() if _KIND[fn][0] == 'global' else [])
-
-        def look():
-            lk = legacy_key(fn, args, kwargs)
-            if lk == k:
-                return None
-            for r in roots:
-                for o, n in zip(_entries(fn, lk, r), new):
-                    if os.path.exists(o):
-                        got = fhash.adopt_or_old(o, n, what=f'cache {fn.__qualname__}')
-                        if got == n:
-                            STATS['adopted'] += 1
-                            return k
-                        if r is None:
-                            return lk   # same folder: the old name serves as the key
-                        _OLD_AT[k] = o  # another root: use the old file itself
-                        return k
-            return None
-        return fhash.legacy_try(look) or k
-    except Exception as e:   # the legacy layer must never break a build: worst case is a regeneration
-        print(f'  cache: legacy lookup for {fn.__qualname__} failed ({type(e).__name__}: {e})')
-    return k
-
-
 def key_for(fn, args, kwargs):
     """Keyword arguments named `_xxx` are passed through but NOT part of the key (context objects, progress
     callbacks, QC collectors): everything that decides the output must be a normal argument.
     Functions decorated with `version=` key on that explicit version instead of their code (AI generators: their
     loaders/speed code change often but must not throw away minutes of generated media; bump the version when
-    the OUTPUT would change).
-    For a disk-tier function an entry cached under the OLD key is adopted under this key before it returns, so callers
-    that only test a path (gen/*.cached_path) find it too."""
-    k = new_key(fn, args, kwargs)
-    if fn in _KIND:
-        k = _adopt_legacy(fn, k, args, kwargs)
-    return k
+    the OUTPUT would change)."""
+    c = _canon(fn, args, kwargs)
+    return hashlib.blake2b(f'{SALT}|{fn.__module__}.{fn.__qualname__}|{_code_part(fn)}{_defaults_part(fn, c)}|'
+                           f'{fingerprint(c)}'.encode(), digest_size=16).hexdigest()
 
 
 # ------------------------------------------------------------------ decorators
@@ -503,8 +437,6 @@ def memo(tier='mem', version=None):
     def deco(fn):
         if version is not None:
             _VERSIONS[fn] = version
-        if tier != 'mem':
-            _KIND[fn] = (tier, ('.npy', '.pkl'))
 
         @functools.wraps(fn)
         def wrap(*args, **kwargs):
@@ -521,8 +453,6 @@ def memo(tier='mem', version=None):
             no_cache = os.environ.get('VF_NO_CACHE') == '1'
             d = os.path.join(tier_dir(tier), fn.__qualname__)
             paths = [os.path.join(d, k + e) for e in ('.npy', '.pkl')]
-            if k in _OLD_AT and os.path.exists(_OLD_AT[k]):
-                paths.append(_OLD_AT[k])   # an old entry in another cache root that could not be adopted
 
             def read():
                 for p in paths:
@@ -571,7 +501,6 @@ def memo_file(tier='global', suffix='', version=None):
     def deco(fn):
         if version is not None:
             _VERSIONS[fn] = version
-        _KIND[fn] = (tier, (suffix if suffix != '/' else '',))
 
         @functools.wraps(fn)
         def wrap(*args, **kwargs):
@@ -583,9 +512,6 @@ def memo_file(tier='global', suffix='', version=None):
             if os.path.exists(out) and not no_cache:
                 STATS['hit'] += 1
                 return touch(out)
-            if not no_cache and k in _OLD_AT and os.path.exists(_OLD_AT[k]):
-                STATS['hit'] += 1   # an old entry in another cache root that could not be adopted: used where it is
-                return touch(_OLD_AT[k])
             import glob as _g
             with fhash.key_lock(out):
                 if os.path.exists(out) and not no_cache:   # another thread/process made it while this one waited

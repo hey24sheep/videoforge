@@ -1,5 +1,5 @@
 """`profile: k6` video path (render-side orchestration; heavy work runs in the gen venv as separate processes so
-each model's RAM is returned before the next starts - running them together hung the GPU driver on 2026-11-02).
+each model's RAM is returned before the next starts - running them together can hang the GPU driver).
 
   generate:  Kandinsky 6.0 Lite distill (MIT), fp8 DiT resident + SageAttention, 6 steps, TAEHV decode
              384x672 (~1.3 min / 5 s clip) or `gen: {hires: true}` 480x864 (~4.3 min) for close-ups of faces
@@ -7,7 +7,7 @@ each model's RAM is returned before the next starts - running them together hung
              fps/speed -> RTX VSR 4x ULTRA (1536x2688: camera push-ins then DOWN-sample, staying sharp)
 
 Both stages are content-cached (global tier, cache/k6 and cache/k6fin): a shot regenerates only when its first frame,
-prompt, seed, size, frames, steps or finishing options change. Measured numbers: memory/film-pipeline-performance.
+prompt, seed, size, frames, steps or finishing options change.
 shot gen options: hires, steps, lipsync: {engine: musetalk|latentsync, mask: lips|face}, expo: false | target L.
 """
 import hashlib, json, os, shutil, subprocess, tempfile, time
@@ -16,21 +16,19 @@ import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GEN_PY = os.path.join(_AI, 'tools', 'envs', 'gen', 'Scripts', 'python.exe')
-K6_VERSION = 'k6lite-distill|fp8|sage1|vae-tiled-cap6.5|prelift2|v3'  # 2026-11-02: full VAE decode (TAEHV caused blocky skin)
-# 2026-11-10 A/B (docs/model_optimization_plan.md): the DiT in full bf16, block-offloaded, is FASTER than the fp8-stored
-# resident one (13.3 vs 16.9 s/step: layerwise fp8 casting costs more than streaming) and it IS the model's own precision
-# (fp8store vs bf16: SSIM 0.959-0.984). New clips use bf16; a clip already cached under the fp8 key is reused (approved
-# episodes stay identical). VF_K6_PREC=fp8store brings the old path back.
+K6_VERSION = 'k6lite-distill|fp8|sage1|vae-tiled-cap6.5|prelift2|v3'  # full VAE decode (TAEHV gave blocky skin)
+# Precision of the DiT (part of the clip key). bf16 (default), block-offloaded, is faster than the fp8-stored resident
+# DiT (13.3 vs 16.9 s/step: layerwise fp8 casting costs more than streaming) and is the model's own precision
+# (docs/model_optimization_plan.md). VF_K6_PREC=fp8store | int8 select the quantised paths.
 K6_PREC = os.environ.get('VF_K6_PREC', 'bf16')
-K6_VERSION_BF16 = 'k6lite-distill|bf16-offload|sage1|vae-tiled-cap6.5|prelift2|v3'
 EXPO_MODE = os.environ.get('VF_EXPO', 'filmic')  # filmic | linear (v9)
 SIZE = {False: (384, 672), True: (480, 864)}  # portrait (W, H); landscape swaps
 # `gen: {engine: wan}`: Wan 2.2 TI2V 5B (fast profile, vf/gen/video.py) makes the raw clip instead; everything after
-# (QC, start trim, lip-sync, finishing) is shared. Measured 2026-11-02: ~32 s/clip at 480x832, sharper faces.
+# (QC, start trim, lip-sync, finishing) is shared. ~32 s/clip at 480x832, sharper faces.
 WAN_SIZE = (480, 832)
 WAN_VERSION = 'wan22-ti2v5b-fast|v1'
 # `gen: {engine: ltx}`: LTX-2.5 distilled 22B int8 through WanGP (vf/gen/ltx_batch.py, talk venv) makes the raw clip.
-# Blind A/B 2026-11-11 on 5 hard shots (hands, walk, pour, grab, face), same keyframes: LTX 5.4 vs K6 3.0 mean critic
+# Blind A/B on 5 hard shots (hands, walk, pour, grab, face), same keyframes: LTX 5.4 vs K6 3.0 mean critic
 # score, LTX won 4 of 5; ~47 s/clip vs ~78 s. Sizes are multiples of 64 (LTX snaps others down).
 LTX_SIZE = tuple(int(x) for x in os.environ.get('VF_LTX_SIZE', '384x704').split('x'))
 LTX_VERSION = 'ltx25-22b-distilled|int8|8step|v1'
@@ -48,21 +46,15 @@ _WAN22_WGP = dict(num_inference_steps=4, guidance_phases=2, switch_threshold=900
                                    'wan22_i2v_lightning_seko_v1_low.safetensors'],
                   loras_multipliers='1;0 0;1')
 # engine facts (runner module, venv, fps, sizes, extra runner args): vf/engines.py
-UP = int(os.environ.get('VF_UP', 2))  # 2x HIGH beat 4x ULTRA on faces (2026-11-02: pores vs paint)  # final RTX VSR scale
+UP = int(os.environ.get('VF_UP', 2))  # final RTX VSR scale: 2x HIGH beats 4x ULTRA on faces (pores vs paint)
 UPQ = os.environ.get('VF_UPQ', 'HIGH')  # RTX VSR quality for that pass
 FIN_VERSION = f'fin|denoise-med|expo-{EXPO_MODE}|vfg-high|vsr{UP}-{UPQ.lower()}|v3'
 
 
+# Finish keys hash the finishing code itself: these files, the _expo/_grade helpers and, for a lip-synced clip, its
+# lip-sync script (only clips that use it), so an edit re-finishes exactly the clips it affects.
 _FIN_SRC = ('vf/gen/rtx_vsr.py', 'vf/gen/framegen.py')
 _LS_SRC = {'musetalk': 'vf/gen/lipsync.py', 'latentsync': 'vf/gen/latentsync_run.py'}
-# Source hash of the finishing code when this was introduced (2026-11-03). Finishes made before then were made by
-# this code, so they keep their keys; any later edit of these files or of _expo/_grade changes the key (the audit
-# found k6fin keyed on FIN_VERSION only: code edits silently served stale finishes). Note: finishes written before
-# 2026-11-03 13:00 are lossless h264, later ones near-lossless cq13 (rtx_vsr final pass) under the same keys: visually
-# identical after the compositor's own re-encode, so they were not invalidated.
-# 2026-11-03 (Q5): the lip-sync scripts only key clips that use them (editing lipsync.py re-finished all 15 clips).
-# _FIN_BASE = core hash (rtx_vsr + framegen + _expo/_grade helpers) at that split, so existing keys are unchanged.
-_FIN_BASE = '7cbeb4189b6a7aeb'
 
 
 def _src_hash(files, fns=()):
@@ -73,25 +65,18 @@ def _src_hash(files, fns=()):
             h.update(open(os.path.join(ROOT, f), 'rb').read().replace(bytes([13, 10]), bytes([10])))  # CRLF-proof
         except OSError:
             pass
-    for fn in fns:
-        h.update(inspect.getsource(fn).encode())
+    if fns:
+        from .memo import norm_source   # comments and docstrings are not part of the key
+        for fn in fns:
+            h.update(norm_source(inspect.getsource(fn)).encode())
     return h.hexdigest()[:16]
 
 
-# 2026-11-10: lipsync.py / latentsync_run.py got the VF_AI_ROOT path change (same default paths, no behaviour change);
-# their new file hashes map back to the old ones so finished lip-sync clips stay cached.
-# 2026-12-07: the default AI folder changed again (C:\videoforge-ai); same mapping.
-_LS_SAME = {'5ae0136235a4a682': '57fb48deb476cd83', '5ccb33d3659b6379': 'bc79a69324d53ee7',
-            'd73363f2a6c6f73f': '57fb48deb476cd83', 'e3398f2ccd920bc6': 'bc79a69324d53ee7'}
-
-
 def _fin_code(engine=None):
-    d = _src_hash(_FIN_SRC, (_expo, _grade, _mid_frame, _stream_lossless))
-    core = () if d == _FIN_BASE else (d,)
+    core = (_src_hash(_FIN_SRC, (_expo, _grade, _mid_frame, _stream_lossless)),)
     if engine not in _LS_SRC:
         return core
-    ls = _src_hash([_LS_SRC[engine]])
-    return core + (_LS_SAME.get(ls, ls),)
+    return core + (_src_hash([_LS_SRC[engine]]),)
 
 
 def _fhash(p):
@@ -100,18 +85,12 @@ def _fhash(p):
     return content_hash(p)
 
 
-def _fhash_legacy(p):
-    """FROZEN (keys made before 2026-12-07): absolute path | size | whole-second mtime, the old path of an adopted file."""
-    from .fhash import legacy_fh
-    return legacy_fh(p)
-
-
 def _key(*parts):
     return hashlib.sha1(json.dumps(parts, sort_keys=True, default=str).encode()).hexdigest()[:24]
 
 
 def _num(x):
-    """New keys: numbers by value (24 == 24.0), floats to 9 places; recursive through lists and dicts."""
+    """Numbers by value (24 == 24.0), floats to 9 places; recursive through lists and dicts."""
     if isinstance(x, bool) or x is None:
         return x
     if isinstance(x, float):
@@ -124,72 +103,8 @@ def _num(x):
     return x
 
 
-def _legacy_src(d, old_k):
-    """The old key's file: in folder d, else in the same-named folder of an old cache root (before 2026-12-07 k6 and
-    k6fin always lived in <repo>/cache, whatever VF_GLOBAL_CACHE said: vf/fhash.legacy_roots). None when absent."""
-    from .fhash import legacy_roots
-    p = os.path.join(d, old_k + '.mp4')
-    if os.path.exists(p):
-        return p
-    for r in legacy_roots():
-        q = os.path.join(r, os.path.basename(d), old_k + '.mp4')
-        if os.path.exists(q):
-            return q
-    return None
-
-
-def _adopt_out(d, old_k, new_k, what):
-    """Old entry -> the clip path to use: <d>/<new_k>.mp4 once it is adopted (hard link or copy + alias); the OLD file
-    itself when it could not be adopted (an I/O error: it is used where it is, in this folder or in an old cache root;
-    nothing regenerated); None when there is no old entry (or old_k is None)."""
-    from .fhash import adopt_or_old
-    src = _legacy_src(d, old_k) if old_k else None
-    if src is None:
-        return None
-    try:
-        return adopt_or_old(src, os.path.join(d, new_k + '.mp4'), what=what)
-    except Exception:   # never let the legacy layer break a build
-        return src
-
-
-def _adopt(d, old_k, new_k, what):
-    """_adopt_out as a key in folder d (new_k, or old_k when the old file is used where it is in d), the old file's
-    path when it stays in another cache root, None when there is no old entry."""
-    got = _adopt_out(d, old_k, new_k, what)
-    if got is None:
-        return None
-    if os.path.normcase(os.path.abspath(os.path.dirname(got))) == os.path.normcase(os.path.abspath(d)):
-        return os.path.splitext(os.path.basename(got))[0]
-    return got
-
-
-def _legacy_out(d, old_key_fn, new_k, what):
-    """fhash.legacy_try around one old-key lookup (old_key_fn() -> old key or None): the drive-letter variant of the
-    old paths is tried too."""
-    from .fhash import legacy_try
-    return legacy_try(lambda: _adopt_out(d, old_key_fn(), new_k, what))
-
-
 ENGINE_IDLE_S = int(os.environ.get('VF_ENGINE_IDLE', 2700))  # engine runner silent this long = hung
-CLIP_KEY = 'clip|v2'   # new clip keys: content of the stills, engine settings and precision are part of the key
-# What the old (pre 2026-12-07) clip keys implied about the engine settings: an old entry is only reused when the
-# current settings are still these (the old keys held no settings: a changed LoRA / step count would have hit them).
-_LEGACY_SETTINGS = {
-    'wan': dict(extra=dict(profile='fast'), fps=24),
-    'ltx': dict(extra={}, fps=24, model='ltx2_25_22B_distilled', steps=8),
-    'wan22': dict(extra=dict(model='i2v_2_2', round=4, fps=16, wgp=dict(
-        num_inference_steps=4, guidance_phases=2, switch_threshold=900, guidance_scale=1, guidance2_scale=1,
-        flow_shift=5, sample_solver='euler', activated_loras=['wan22_i2v_lightning_seko_v1_high.safetensors',
-                                                            'wan22_i2v_lightning_seko_v1_low.safetensors'],
-        loras_multipliers='1;0 0;1')), fps=16),
-}
-_ENGINE_VERSION = {'wan': WAN_VERSION, 'ltx': LTX_VERSION, 'wan22': WAN22_VERSION}   # FROZEN: legacy keys only
-
-
-def _engine_settings(eng):
-    """Everything that changes an engine's output besides the job itself (vf/engines.py Engine.settings)."""
-    from .engines import get
-    return get(eng).settings()
+CLIP_KEY = 'clip|v2'   # clip keys: content of the stills, engine settings and precision are part of the key
 
 
 def _batch_engine(j):
@@ -199,7 +114,8 @@ def _batch_engine(j):
     return None if E.runner == 'k6' else E
 
 
-def _clip_key_new(j, prec=None):
+def _clip_key(j, prec=None):
+    """Cache key of one raw clip. prec: the K6 DiT precision (K6 jobs only)."""
     E = _batch_engine(j)
     if E is not None:   # every registered engine, built-in or new: its own name, version and settings
         return _key(CLIP_KEY, E.name, E.version, _num(E.settings()), _fhash(j['image']), j['prompt'],
@@ -232,75 +148,24 @@ def _k6_env():
     return out
 
 
-def _clip_key_legacy(j, prec=None):
-    """FROZEN: the key the old clips() block made (k6: the fp8 key, or the bf16 one for prec='bf16'). None when the
-    current engine settings differ from what the old key stood for."""
-    E = _batch_engine(j)
-    eng = E.name if E is not None else None
-    f = _fhash_legacy
-    if E is not None:
-        if eng not in _ENGINE_VERSION or _engine_settings(eng) != _LEGACY_SETTINGS[eng]:
-            return None   # an engine added after 2026-12-07 has no old keys
-        if eng == 'wan22':
-            return _key(WAN22_VERSION, f(j['image']), j['prompt'], j['seed'], j['frames'], j['width'], j['height'],
-                        f(j['last_image']) if j.get('last_image') else None)
-        return _key(_ENGINE_VERSION[eng], f(j['image']), j['prompt'], j['seed'], j['frames'], j['width'], j['height'])
-    args = (f(j['image']), j['prompt'], j['seed'], j['frames'], j['width'], j['height'], j.get('steps', 6))
-    return _key(K6_VERSION_BF16 if prec == 'bf16' else K6_VERSION, *args)
-
-
-def _prec_order():
-    """New-key precisions a K6 clip is looked up under, in order. Before 2026-12-07 bf16 read the fp8 key, then its
-    own; every OTHER precision (int8, the default since 2026-11-10, and fp8store) read and WROTE the fp8 key. The new
-    fp8store key stands for that old fp8 key: an old fp8-key clip is adopted under it, and every precision looks it up
-    as the old code read the fp8 key, so switching VF_K6_PREC never regenerates an approved clip (even after gc binned
-    the old name). New clips of int8 (or any other) are made under their own key."""
-    return {'bf16': ['fp8store', 'bf16'], 'fp8store': ['fp8store']}.get(K6_PREC, [K6_PREC, 'fp8store'])
-
-
 def _clip_out(j, d):
-    """Path of one raw clip (folder d, or an old file used where it is). New key first; then the old key, adopted
-    under the new one (hard link, nothing regenerated)."""
-    has = lambda k: os.path.exists(os.path.join(d, k + '.mp4'))
-    if _batch_engine(j) is not None:
-        k = _clip_key_new(j)
-        if not has(k):
-            got = _legacy_out(d, lambda: _clip_key_legacy(j), k, f"clip {j['engine']}")
-            if got:
-                return got
-        return os.path.join(d, k + '.mp4')
-    for p in _prec_order():
-        k = _clip_key_new(j, p)
-        if has(k):
-            return os.path.join(d, k + '.mp4')
-    # old keys: the fp8 one (read by every precision) under the fp8store key; bf16 also its own bf16 key
-    for p in (['fp8store', 'bf16'] if K6_PREC == 'bf16' else ['fp8store']):
-        got = _legacy_out(d, lambda: _clip_key_legacy(j, p), _clip_key_new(j, p), f'clip k6 {p}')
-        if got:
-            return got
-    return os.path.join(d, _clip_key_new(j, K6_PREC) + '.mp4')
+    """Path of one raw clip in folder d."""
+    return os.path.join(d, _clip_key(j, K6_PREC) + '.mp4')
 
 
-def _clip_key(j, d):
-    """Cache key of one raw clip in folder d (the stem of _clip_out)."""
-    return os.path.splitext(os.path.basename(_clip_out(j, d)))[0]
-
-
-def _fin_key(raw, fps_in, fps_out, portrait, lipsync, expo, grade, legacy=False):
-    """Key of one finished clip. legacy=True: FROZEN old key (path + mtime of raw, the wav and the grade reference)."""
-    f = _fhash_legacy if legacy else _fhash
+def _fin_key(raw, fps_in, fps_out, portrait, lipsync, expo, grade):
+    """Key of one finished clip."""
+    f = _fhash
     ls = dict(lipsync, wav=f(lipsync['wav'])) if lipsync else None
     gr = (f(grade['ref']), float(grade.get('strength', 0.35))) if grade else None
     code = _fin_code(lipsync.get('engine', 'musetalk') if lipsync else None)
-    if legacy:
-        return _key(FIN_VERSION, f(raw), fps_in, round(fps_out, 4), ls, expo, portrait, gr, *code)
     return _key('fin|v2', FIN_VERSION, f(raw), _num(fps_in), _num(round(fps_out, 4)), _num(ls), _num(expo), portrait,
                 _num(gr), *code)
 
 
 def _gen(args, timeout=1800, **env):
-    """One finishing step in the gen venv. Holds the GPU lock (2026-11-03 audit: finishing ran next to the judge and
-    the next K6 batch -> spill) and a timeout (a hung step used to block the build forever)."""
+    """One finishing step in the gen venv. Holds the GPU lock (finishing next to the judge or the next K6 batch spills
+    out of VRAM) and a timeout (a hung step must not block the build forever)."""
     from .gpulock import gpu_lock
     from .proc import run
     e = dict(os.environ, **{k: str(v) for k, v in env.items()})
@@ -350,7 +215,7 @@ def _engine_clips(E, jobs, log, errors):
             else:
                 errors[j['out']] = f'{E.name} reported ok but wrote no file'
                 log(f"    {E.name} clip {i + 1} failed: reported ok but wrote no file")
-            # no finishing in parallel: the generator holds the GPU (2026-11-02: both crawl)
+            # no finishing in parallel: the generator holds the GPU (both would crawl)
         else:
             errors[j['out']] = f"{E.name}: {r.get('error')}"
             log(f"    {E.name} clip {i + 1} failed: {r.get('error')}")
@@ -426,8 +291,8 @@ def _run_watched(cmd, name, log, on_line, env=None):
 def _free_worker(log):
     """Stop the shared gen worker before an engine child loads: the keyframe stage / judge leave Z-Image, Klein or the
     VLM in it (VRAM, or ~8 GB of RAM when parked), and gpu_lock only serialises users, it does not mean VRAM is free.
-    Stopped, not parked: 2026-11-06 (an outro build) the parked worker's RAM made the K6 encode pass refuse to run
-    (14.2 GB free, needs 20). The worker reloads its models in ~6 s."""
+    Stopped, not parked: a parked worker's RAM can make the K6 encode pass refuse to run (it needs ~20 GB free). The
+    worker reloads its models in ~6 s."""
     try:
         from .gen import bridge as _br
         _br.stop_gen()
@@ -507,7 +372,7 @@ def _clips_make(jobs, todo, outs, engs, log, on_clip, errors):
         try:
             with gpu_lock('vf k6'):
                 # no tell() while generating: the full-VAE decode reserves ~6.3 GB, so finishing a clip (VSR + frame
-                # generation) on the GPU at the same time overflows the 8 GB card and both stall (2026-11-02, 30 min)
+                # generation) on the GPU at the same time overflows the 8 GB card and both stall
                 rc = _run_watched([GEN_PY, '-m', 'vf.gen.k6_batch', jf], 'k6', log, on_k6,
                                   env=dict(os.environ, K6_PREC=K6_PREC))
         except (OSError, TimeoutError) as e:
@@ -546,7 +411,7 @@ def _expo(src, out, target_l=0.36, strength=0.6):
         gain = float(np.clip((target_l / max(cur, 0.02)) ** strength, 0.8, 1.8))
         lut = (np.clip((np.arange(256) / 255.0) ** 2.2 * gain, 0, 1) ** (1 / 2.2) * 255).round().astype(np.uint8)
     else:  # filmic lift y = (1+k)x/(1+kx) after a small black point: mids up, highlights roll off, never clip,
-        # and the noise floor under the black point stays black (2026-11-02 Phase 1)
+        # and the noise floor under the black point stays black
         black = 0.012
         mb = max((cur - black) / (1 - black), 1e-3)
         gain = float(np.clip((target_l - mb) / (mb * (1 - target_l)), 0, 3.0))  # k; y(mb) = target_l
@@ -622,15 +487,12 @@ def _grade(src, out, ref, strength=0.35):
 def finish(raw, fps_in, fps_out, portrait=True, lipsync=None, expo=0.36, grade=None, log=print):
     """raw clip -> [lipsync] -> deblur -> exposure -> frame generation (fps_out) -> 4x upscale [-> lipsync]. Cached.
     lipsync `late: true` (MuseTalk only) runs it LAST, on the upscaled fps_out clip: frame generation otherwise blends
-    two mouth shapes into a doubled "ghost" mouth, and the 4x upscale magnifies a mouth drawn at 480p (2026-11-03)."""
+    two mouth shapes into a doubled "ghost" mouth, and the 4x upscale magnifies a mouth drawn at 480p."""
     from .fhash import cache_dir
     d = cache_dir('k6fin')
     os.makedirs(d, exist_ok=True)
     k = _fin_key(raw, fps_in, fps_out, portrait, lipsync, expo, grade)
     out = os.path.join(d, k + '.mp4')
-    if not os.path.exists(out):   # made before 2026-12-07: adopt the old key's finish (nothing is re-finished)
-        out = _legacy_out(d, lambda: _fin_key(raw, fps_in, fps_out, portrait, lipsync, expo, grade, legacy=True), k,
-                          'finish') or out
     from .memo import touch
     touch(out)
     if os.path.exists(out):
@@ -665,7 +527,7 @@ def _finish_make(raw, out, fps_in, fps_out, lipsync, expo, grade, log):
         w, h = int(c.get(3)), int(c.get(4))
         c.release()
         p = os.path.join(work, 'deblur.mp4')
-        # DENOISE_MEDIUM, not DEBLUR: measured 2026-11-02 on 3 clips, deblur + exposure gain doubled the
+        # DENOISE_MEDIUM, not DEBLUR: measured on 3 clips, deblur + exposure gain doubled the
         # high-frequency energy (Laplacian 3.7 -> 7.3) = crunchy, posterised "pixelated" faces; denoise kept detail
         _gen(['vf.gen.rtx_vsr', src, p, str(w), str(h), 'DENOISE_MEDIUM'])
         src = p

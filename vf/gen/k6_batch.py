@@ -1,10 +1,10 @@
-"""Kandinsky 6.0 Lite distill image-to-video, batch, tuned for an 8 GB laptop (RTX 4060, measured 2026-11-02).
+"""Kandinsky 6.0 Lite distill image-to-video, batch, tuned for an 8 GB laptop GPU (RTX 4060 class).
 Usage (gen venv): python -m vf.gen.k6_batch jobs.json   jobs = [{id, image, prompt, out, seed?, frames?, width?,
 height?, steps?}]. Skips jobs whose `out` exists. Writes lossless h264 (NVENC) at 24 fps.
 
 Speed: fp8-stored DiT resident on the GPU + SageAttention (auto kernel), prompt embeddings cached, TAEHV decode,
 no audio stream. 384x672 x 121 frames ~9-11 s/step; 480x864 ~43 s/step.
-Resources (user, 2026-11-02: "CPU, RAM and GPU temps go high"):
+Resources (keeps CPU, RAM and GPU temperatures down):
   - the 16 GB Qwen2.5-VL text encoder (+ CLIP) is loaded ONLY for prompts not in cache/k6_emb, then freed;
     the audio VAE + vocoder are never loaded (sample_audio=False)
   - CPU threads capped (K6_THREADS, default 4)
@@ -29,33 +29,31 @@ FFMPEG = os.environ.get('VF_FFMPEG') or 'ffmpeg'   # on PATH unless VF_FFMPEG na
 H0, W0 = int(os.environ.get('K6_H', 672)), int(os.environ.get('K6_W', 384))  # per-job width/height override
 STEPS = int(os.environ.get('K6_STEPS', 6))
 DECODE = os.environ.get('K6_DECODE', 'vae')  # vae (full, default) | tae (tiny, fast) | both (A/B test)
-# 2026-11-02 A/B: the TAEHV tiny decoder caused the blocky skin and crushed near-black frames; the full VAE fixes both.
+# A/B: the TAEHV tiny decoder gives blocky skin and crushed near-black frames; the full VAE fixes both.
 # The full VAE decode must never spill into shared system RAM (8 GB card): the DiT leaves the GPU during decode, the
 # VAE decodes in small tiles, and a hard allocator cap turns any overflow into an OOM that is retried with smaller tiles.
 # Kandinsky clips come out very dark (median luma 2-19/255). Lifting them after 8-bit quantisation stretches a few
-# code values into visible steps (blotchy shadows, 2026-11-02). So a fixed filmic lift y=(1+k)x/(1+kx) is applied
+# code values into visible steps (blotchy shadows). So a fixed filmic lift y=(1+k)x/(1+kx) is applied
 # here in float, before the 8-bit write; finishing (vf/k6._expo) only trims what is left.
 PRELIFT = float(os.environ.get('K6_PRELIFT', 2.0))
-# 2026-11-03 audit: sampling had NO cap, so the caching allocator grew past the 8 GB card and Windows paged the excess
-# to shared RAM (576x1024: 986 MB spilled, steps 45 -> 97 s; 480x864 builds spilled up to 476 MB unnoticed because only
-# max_memory_allocated was logged). Now the whole process runs under SAMPLE_CAP: at the cap the allocator frees its
-# cache and retries, and a real overflow raises OOM instead of spilling.
+# Without a cap the caching allocator grows past the 8 GB card and Windows pages the excess to shared RAM (576x1024:
+# 986 MB spilled, steps 45 -> 97 s; max_memory_allocated alone does not show it). So the whole process runs under
+# SAMPLE_CAP: at the cap the allocator frees its cache and retries, and a real overflow raises OOM instead of spilling.
 SAMPLE_CAP = float(os.environ.get('K6_SAMPLE_CAP', 6.9))  # GB for sampling (card 8 GB minus desktop/driver/context)
 VRAM_CAP = float(os.environ.get('K6_VRAM_CAP', 6.5))  # GB the decode may reserve (card 8 GB, desktop/driver ~0.5-1)
 # (tile px, tile stride px, tile frames, frame stride) from largest to smallest
 TILES = [(256, 192, 16, 12), (192, 160, 12, 8), (128, 96, 8, 4)]
-# measured 2026-11-02 (384x672 x 121 f, 4 steps) vs PyTorch SDPA: streamed 23.9 s/step; resident 20.6; resident +
+# measured (384x672 x 121 f, 4 steps) vs PyTorch SDPA: streamed 23.9 s/step; resident 20.6; resident +
 # SageAttention 1.0.6 (Triton) 12.6 s/step 42.5 dB; 2.2 auto (INT8 QK + FP8 PV) 11.4 s/step 42.4 dB; 2.2 explicit
 # FP16-PV/fp32-accum 14.0 s/step 39.1 dB (slower AND less faithful) -> sageattn auto dispatcher.
 RESIDENT = os.environ.get('K6_RESIDENT', '1') == '1'
-PREC = os.environ.get('K6_PREC', 'bf16')  # bf16 (default since 2026-11-10, block-offloaded) | fp8store (old; re-bakes on first use) | int8
+PREC = os.environ.get('K6_PREC', 'bf16')  # bf16 (default, block-offloaded) | fp8store (bakes on first use) | int8
 ATTN = os.environ.get('K6_ATTN', 'sage')  # 'sage' = sageattention.sageattn patched in; '' = PyTorch SDPA
 cuda, cpu = torch.device('cuda'), torch.device('cpu')
 
 
 class _Thermal:
-    """vf.thermal for the denoising loop. The old guard here paused only at 82 C, resumed after 300 s even when still
-    hot and read 0 C on a sensor error (fail open). Now: vf.thermal.wait_cool (pause from VF_TEMP_SOFT until every
+    """vf.thermal for the denoising loop: vf.thermal.wait_cool (pause from VF_TEMP_SOFT until every
     sensor is at/below VF_TEMP_RESUME, wait while no sensor reads). A sensor read takes ~1 s (PowerShell for the ACPI
     zone), so a daemon thread reads every VF_TEMP_POLL s and a step only blocks when the latest reading is hot,
     missing or stale."""
@@ -164,7 +162,7 @@ def encode_missing(jobs):
     try:
         for n in ('text_encoder', 'text_encoder_2'):
             # use_stream=False: streams pin host memory that the driver books as 'shared GPU memory' and keeps
-            # (2026-11-03: 2.6 GB shared for the rest of the run)
+            # (2.6 GB of shared memory for the rest of the run)
             apply_group_offloading(getattr(te, n), onload_device=cuda, offload_device=cpu, offload_type='leaf_level',
                                    use_stream=False, low_cpu_mem_usage=True)
         with encode_cap(), torch.no_grad():
@@ -219,7 +217,7 @@ def load():
         p = os.path.join(EMB, _emb_key(a, kw) + '.pt')
         if os.path.exists(p):
             return tuple(x.to(cuda) if torch.is_tensor(x) else x for x in torch.load(p, weights_only=True))
-        # guardrail (2026-11-03): never load the 16 GB text encoder next to the resident DiT. encode_missing() runs
+        # guardrail: never load the 16 GB text encoder next to the resident DiT. encode_missing() runs
         # before load(); a miss here means the call's arguments changed and the cache key no longer matches.
         raise RuntimeError(f'k6: prompt embedding missing after the encode pre-pass (key {os.path.basename(p)}); '
                            f'encode_prompt arguments changed: update _canon_kw')
@@ -290,9 +288,9 @@ def write(frames, out):
     a = (frames * 255).round().to(torch.uint8).permute(0, 2, 3, 1).contiguous().cpu().numpy()
     tmp = out + '.part.mp4'
     elog = out + '.ffmpeg.log'
-    # 2026-11-06: ffmpeg died mid-pipe (the whole process tree was killed when the Claude session exited) and the
-    # bare `OSError: [Errno 22]` lost a finished 5-min clip with no reason. Now: ffmpeg's stderr goes to a file, a
-    # failed encode is retried once from the frames still in RAM, and the error names ffmpeg's exit code + message.
+    # ffmpeg can die mid-pipe (e.g. its process tree is killed), and a bare `OSError: [Errno 22]` would lose a finished
+    # 5-min clip with no reason. So ffmpeg's stderr goes to a file, a failed encode is retried once from the frames
+    # still in RAM, and the error names ffmpeg's exit code + message.
     err = None
     for attempt in range(2):
         with open(elog, 'wb') as ef:
@@ -335,7 +333,7 @@ def main(path):
     t = time.time()
     if any(not os.path.exists(_emb_path(j['prompt'])) for j in jobs):
         # The encoder pass runs in its own process: freeing the 16 GB encoder in-process left RSS at 17.6 GB for the
-        # whole batch (2026-11-03, free RAM fell to 3.4 GB). A child returns all of it to Windows when it exits.
+        # whole batch (free RAM fell to 3.4 GB). A child returns all of it to the OS when it exits.
         import subprocess
         rc = subprocess.run([sys.executable, '-m', 'vf.gen.k6_batch', '--encode-only', path], timeout=1800).returncode
         if rc:

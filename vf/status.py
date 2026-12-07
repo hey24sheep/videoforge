@@ -96,7 +96,7 @@ def _shell_builds():
         if b.get('job'):   # a jobwatch job: listed under its own id
             continue
         if not _pid_alive(b.get('pid'), b.get('since')):   # ended without cleaning up (killed): keep its log as a job
-            # claimed by an atomic rename first: two vf status calls (the GUI polls) both adopted one dead record
+            # claimed by an atomic rename first: two vf status calls (the GUI polls) must not both take one dead record
             src = os.path.join(d, f)
             claim = f'{src}.{os.getpid()}.claim'
             try:

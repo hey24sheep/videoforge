@@ -19,8 +19,8 @@ series.yaml:
         description: "..."          # optional; defaults to characters.mara (the {mara} prompt text)
         refs: [cast/mara_ref.png]   # 1-3 images (series folder relative); the first face found in each is used
         aliases: [the woman]        # optional extra words that tag a shot
-        anchor: cast/mara.png       # optional: the legacy best-of-3 anchor (default cast/<key>.png)
-      host: cast/host.png           # legacy form: a path = one ref + the anchor
+        anchor: cast/mara.png       # optional: the best-of-3 anchor (default cast/<key>.png)
+      host: cast/host.png           # short form: a path = one ref + the anchor
 episode.yaml:
     cast_lock: true|false           # overrides the series switch
     cast: {mara: {refs: [...]}}     # per-episode overrides (new wardrobe, ageing) or episode-only characters
@@ -31,7 +31,7 @@ shot:
     cast_gate: clip | final         # clip: judge the clip only (keyframe never redrawn/flagged); final: the face is
                                     # composited later (e.g. a stamped photo): reported on the final media only,
                                     # never redrawn or re-rolled
-Automatic regeneration (2026-11-03): a supplied `image:` scoring below the threshold gets the Klein redraw + re-roll
+Automatic regeneration: a supplied `image:` scoring below the threshold gets the Klein redraw + re-roll
 (`cast_refine: false` opts out); a generated clip whose sampled-frame median falls below it re-rolls its seed up to
 `cast_rerolls` times even when `retries: 0`; still below -> best take kept and flagged (log + cast_qc.json).
                                     # cast_refine: also run the Klein identity pass on a supplied `image:`
@@ -45,7 +45,7 @@ import numpy as np
 import cv2
 import yaml
 from .memo import memo, tier_dir
-from .fhash import adopt_or_old, content_hash, find_legacy, legacy_abspath, legacy_try
+from .fhash import content_hash
 
 VERSION = 'cast-1'
 THRESHOLD = 0.40
@@ -236,18 +236,6 @@ def face_crop(path):
     stem = os.path.splitext(os.path.basename(path))[0]
     k = hashlib.blake2b(f'crop|v3|{content_hash(path)}'.encode(), digest_size=10).hexdigest()   # content key
     out = os.path.join(tier_dir('global'), 'cast_refs', f'{stem}_{k}.png')
-    if not os.path.exists(out):   # made before 2026-12-07: adopt it (the Klein legacy key hashes its old path + mtime)
-        st = os.stat(path)
-
-        def look():   # FROZEN key: the path as the old code got it (an absolute one seen from before a repo move)
-            la = legacy_abspath(path) if os.path.isabs(path) else path
-            p0 = path if la == os.path.abspath(path) else la   # unmoved: the string exactly as passed
-            ko = hashlib.blake2b(f'{p0}|{st.st_size}|{st.st_mtime_ns}|crop2'.encode(), digest_size=10).hexdigest()
-            old = find_legacy('cast_refs', f'{stem}_{ko}.png')
-            return adopt_or_old(old, out, log=None, what='cast ref crop') if old else None
-        got = legacy_try(look)
-        if got and got != out:
-            return got
     if not os.path.exists(out):
         os.makedirs(os.path.dirname(out), exist_ok=True)
         crop = img[y0:y1, x0:x1]
@@ -258,15 +246,8 @@ def face_crop(path):
 
 
 def _file_key(p):
-    """A file input of a Klein key = its CONTENT (vf/fhash.py, stat-cached): an adopted or moved still keeps its key."""
+    """A file input of a Klein key = its CONTENT (vf/fhash.py, stat-cached): a moved or copied still keeps its key."""
     return content_hash(p)
-
-
-def _file_key_legacy(p):
-    """FROZEN (keys made before 2026-12-07): absolute path | size | mtime_ns; an adopted file shows the path it had
-    then (vf/fhash.legacy_abspath), so a Z-Image still adopted under its new name still finds its old Klein frame."""
-    st = os.stat(p)
-    return f'{legacy_abspath(p)}|{st.st_size}|{st.st_mtime_ns}'
 
 
 def _h16(s):
@@ -274,26 +255,12 @@ def _h16(s):
 
 
 def klein_job(src, refs, prompt, seed, W, H, style=None, log=print):
-    """One Klein edit job. Its output is keyed on the CONTENT of the still and the reference crops (+ precision).
-    A frame made before 2026-12-07 (old key: path + mtime) is adopted under the new name (hard link keeps its mtime,
-    an alias keeps its old path), so the K6 clip keyed on it downstream is found too: nothing is redrawn."""
-    prec = os.environ.get('VF_KLEIN_PREC', 'int8')   # vf/gen/klein.py PREC (2026-11-10: int8 default)
+    """One Klein edit job. Its output is keyed on the CONTENT of the still and the reference crops (+ precision)."""
+    prec = os.environ.get('VF_KLEIN_PREC', 'int8')   # vf/gen/klein.py PREC (int8 default)
     tail = [prompt, str(seed), str(W), str(H), style or KLEIN_STYLE]
     d = os.path.join(tier_dir('global'), 'cast_kf')
     out = os.path.join(d, _h16('|'.join(['cast-kf|v2', VERSION, prec, _file_key(src)] + [_file_key(r) for r in refs]
                                         + tail)) + '.png')
-    if not os.path.exists(out):
-        def look():   # FROZEN old names: the fp8store frame (used for every precision, as before), then the precision's own
-            base = '|'.join([VERSION, _file_key_legacy(src)] + [_file_key_legacy(r) for r in refs] + tail)
-            for n in [_h16(base)] + ([] if prec == 'fp8store' else [_h16(f'{base}|{prec}')]):
-                old = find_legacy('cast_kf', n + '.png')
-                if old:
-                    return adopt_or_old(old, out, log=log, what='cast keyframe')
-            return None
-        try:
-            out = legacy_try(look) or out
-        except OSError as e:
-            log(f'    cast: legacy lookup failed ({type(e).__name__}: {e})')
     return dict(src=os.path.abspath(src), out=out, refs=refs, prompt=prompt, seed=int(seed), width=int(W),
                 height=int(H), style=style or KLEIN_STYLE)
 

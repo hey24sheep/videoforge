@@ -90,7 +90,7 @@ def test_crashed_build_partial_manifest_protects(gcenv):
     now = time.time()
     a = _episode(gcenv, 'series/s/epA')
     b = _episode(gcenv, 'series/s/epB')
-    new_a = _f(os.path.join(fhash.cache_dir('k6'), 'a_new.mp4'), 45, now)   # old mtime on purpose (adopted link)
+    new_a = _f(os.path.join(fhash.cache_dir('k6'), 'a_new.mp4'), 45, now)   # old mtime on purpose (a hard-linked copy)
     _manifest(a, [], now - 100 * DAY, label='short')
     _manifest(a, [new_a], now - 90 * DAY, final=False, label=None)          # partial, newer than A's last success
     _manifest(b, [], now, label='short')

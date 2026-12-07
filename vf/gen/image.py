@@ -25,9 +25,8 @@ MODEL_ID = 'z-image-turbo fp8-store bf16-compute flowmatch'
 STEPS = 9          # 9 scheduler steps = 8 DiT evaluations (the distill's target)
 ATTN_BACKEND = ''  # diffusers attention backend for the DiT ('' = PyTorch default; cuDNN measured no faster here)
 FP8_COMPUTE = os.environ.get('VF_FP8_COMPUTE', '0') == '1'  # fp8 tensor-core matmuls (-32 % per still, different but equal-quality pixels): own cache keys
-# 2026-11-10 A/B (docs/model_optimization_plan.md): W8A8 int8 is 30 % faster than fp8-store (12.6 vs 18.1 s per 560x976 still)
-# and much CLOSER to the model's own bf16 output (SSIM 0.92-0.97 vs 0.82-0.87). New stills use int8; a still already cached
-# under the fp8store key is reused (approved episodes stay identical). VF_ZIMAGE_PREC=fp8store brings the old path back.
+# A/B (docs/model_optimization_plan.md): W8A8 int8 is 30 % faster than fp8-store (12.6 vs 18.1 s per 560x976 still) and
+# much CLOSER to the model's own bf16 output (SSIM 0.92-0.97 vs 0.82-0.87). The precision is part of the still's key.
 PREC = os.environ.get('VF_ZIMAGE_PREC', 'int8')  # int8 (default) | fp8store | bf16 (reference, offloaded, slow)
 PARK_GB = 6.0      # RAM a parked DiT + VAE takes
 ENCODE_BATCH = 8
@@ -100,7 +99,7 @@ def _load_te():
     if 'te' in _M:
         return
     if 'pipe' in _M:  # never hold Qwen3-4B and the DiT together: free the DiT (reload from baked weights ~6 s).
-        # 2026-11-03: parking it in RAM next to the 8.5 GB encoder took free RAM down to 7.6 GB
+        # (parking it in RAM next to the 8.5 GB encoder leaves too little free RAM)
         release()
     torch = _torch()
     from transformers import AutoModel, AutoTokenizer
@@ -183,8 +182,6 @@ def _load_pipe():
     d = model_dir()
     t0 = time.time()
     from .video import load_baked, fp8_linears  # one-time bake: the repo ships fp32 shards (24 GB read)
-    if PREC in ('', 'fp8store'):
-        pass
     if PREC == 'int8':
         from .int8lin import int8_linears
         dit = load_baked(ZImageTransformer2DModel, d, 'transformer', f'zimage-{os.path.basename(d)[:12]}-int8', int8_linears)
@@ -201,7 +198,7 @@ def _load_pipe():
                          lambda m: m.enable_layerwise_casting(storage_dtype=torch.float8_e4m3fn,
                                                               compute_dtype=torch.bfloat16))
     if PREC == 'int8' and os.environ.get('VF_ZIMAGE_COMPILE', '1') == '1':
-        # 2026-11-10 A/B: regional torch.compile of the DiT blocks: 13.1 -> 10.9 s per still after a one-off ~17 s compile
+        # A/B: regional torch.compile of the DiT blocks: 13.1 -> 10.9 s per still after a one-off ~17 s compile
         # per process (the gen worker keeps it), and CLOSER to the bf16 model (SSIM 0.979 vs 0.967 eager). A compile
         # error falls back to eager instead of failing the still.
         import torch._dynamo
@@ -212,8 +209,8 @@ def _load_pipe():
             print(f'[t2i] compile skipped: {type(e).__name__}: {e}', file=sys.stderr, flush=True)
     gc.collect()
     vae = AutoencoderKL.from_pretrained(d, subfolder='vae', torch_dtype=torch.bfloat16).to('cuda')
-    # 2026-11-03: the full-frame decode after the resident DiT reached 7.9 GB and spilled 1.2 GB into shared memory;
-    # tiled decode keeps it small (seams are blended by diffusers' tile overlap)
+    # the full-frame decode after the resident DiT reaches 7.9 GB and spills 1.2 GB into shared memory; tiled decode
+    # keeps it small (seams are blended by diffusers' tile overlap)
     vae.enable_tiling()
     if ATTN_BACKEND:
         try:
@@ -229,7 +226,7 @@ def _load_pipe():
 
 
 # ------------------------------------------------------------------ the cached call
-@memo_file('global', '.png', version=lambda: f'{GEN_VERSION}|{MODEL_ID}|{STEPS}' + ('|fp8compute' if FP8_COMPUTE else '') + (f'|{PREC}' if PREC not in ('', 'fp8store') else ''))
+@memo_file('global', '.png', version=lambda: f'{GEN_VERSION}|{MODEL_ID}|{STEPS}' + ('|fp8compute' if FP8_COMPUTE else '') + f'|{PREC}')
 def _t2i(prompt, width=720, height=1280, seed=0, steps=None, out=None):
     """One still from `prompt`. Same prompt + seed + size + code -> same cached file."""
     torch = _torch()
@@ -246,7 +243,7 @@ def _t2i(prompt, width=720, height=1280, seed=0, steps=None, out=None):
         lat = pipe(prompt_embeds=[torch.from_numpy(np.array(emb)).to('cuda', torch.bfloat16)], height=H, width=W,
                    num_inference_steps=int(steps or STEPS), guidance_scale=0.0, output_type='latent',
                    generator=torch.Generator('cuda').manual_seed(int(seed))).images
-        # decode with the DiT off the card: DiT (~6.2 GB) + VAE decode overflowed the 6.8 GB cap (2026-11-03 OOM)
+        # decode with the DiT off the card: DiT (~6.2 GB) + VAE decode overflows the 6.8 GB cap
         dit = pipe.transformer
         if PREC != 'bf16':  # the bf16 reference is group-offloaded
             dit.to('cpu')
@@ -267,31 +264,17 @@ def _t2i(prompt, width=720, height=1280, seed=0, steps=None, out=None):
     LAST.update(gen_s=round(time.time() - t0, 1), peak_vram_gb=round(torch.cuda.max_memory_allocated() / 2**30, 2))
 
 
-_t2i.__wrapped__.__qualname__ = _t2i.__wrapped__.__name__ = 't2i'  # cache dir + keys stay those of the old t2i
-
-
-def _path(args, kw, prec):
-    global PREC
-    fn, keep = _t2i.__wrapped__, PREC
-    PREC = prec
-    try:
-        return os.path.join(tier_dir('global'), fn.__qualname__, key_for(fn, args, kw) + '.png')
-    finally:
-        PREC = keep
+_t2i.__wrapped__.__qualname__ = _t2i.__wrapped__.__name__ = 't2i'  # cache folder and key name: t2i
 
 
 def cached_path(job, args=()):
-    """The still this call resolves to: an old fp8store still if one is cached, else the current precision's."""
-    old = _path(args, job, 'fp8store')
-    return old if PREC != 'fp8store' and os.path.exists(old) else _path(args, job, PREC)
+    """The cache path of the still this call resolves to (it may not exist yet)."""
+    fn = _t2i.__wrapped__
+    return os.path.join(tier_dir('global'), fn.__qualname__, key_for(fn, args, job) + '.png')
 
 
 def t2i(*args, **kw):
-    """One still from `prompt` (cached; same arguments as before). Reuses a still cached under the old fp8store key."""
-    p = cached_path(kw, args)
-    if os.path.exists(p):
-        from ..memo import touch
-        return touch(p)
+    """One still from `prompt` (cached)."""
     return _t2i(*args, **kw)
 
 

@@ -1,27 +1,24 @@
-"""Cache garbage collection (2026-11-03: every re-roll, version bump and finishing change left its old outputs in the
-cache forever: ~14 GB of superseded clips, finishes and stamps).
+"""Cache garbage collection: every re-roll, version bump and finishing change leaves its superseded outputs (clips,
+finishes, stamps) in the cache; gc moves the ones no recent build used out of it.
 
     python -m vf gc            dry run: what would go, and how much
     python -m vf gc --apply    move it to the Recycle Bin (never a permanent delete)
 
 Every run of an episode records the cache files it read or wrote in a usage manifest (vf/manifests.py:
 <cache>/manifests/<episode id>/<run>.json, written progressively, finalized by a successful build). Safety rules
-(2026-12-07: removing a shot or swapping a pick binned approved clips, and a crashed build's new clips were binned by
-the next episode's build):
+(removing a shot or swapping a pick must not bin approved clips, and a crashed build's new clips must survive the next
+episode's build):
   - only the folders in GC_DIRS (written by the build process itself). Folders the gen worker writes (t2i keyframes,
     i2v, depth_maps, say, embeddings) and hand-made assets are never collected;
   - a file is KEPT when it was used within the grace period (VF_GC_DAYS, default 30 days): it is in any manifest of
     any episode written within it, or it was itself written within it. Beyond that, the newest successful build of
     every episode (per format) and a newer partial (crashed) run keep theirs too;
   - every episode that ever built is known from its manifests (series kept outside series/, nested
-    intro/outro episodes); old <episode>/.vfcache/manifest.json files still count;
+    intro/outro episodes); <episode>/.vfcache/manifest.json (written by every build) counts too;
   - any path written in an episode's or series' yaml files is kept (absolute Windows or POSIX paths, and relative ones
     resolved against the yaml's folder, its series folder and the repo);
   - manifests (v4) name cache files relative to the cache root, so a moved repo or cache keeps its protection; an
-    older (absolute) manifest is mapped through the recorded pre-move repo/cache folders (<cache>/_legacy_root.json),
-    and one still naming a path outside the current cache root, its episode and the old cache roots blocks the run;
-  - an old cache file adopted under a new name (vf/fhash.adopt) is kept while that new name is kept, and for the grace
-    period after the adoption (vf/fhash.aliases);
+    older (absolute) manifest naming a path outside the current cache root and its episode blocks the run;
   - an episode with AI shots but no manifest at all blocks the whole run (its files would look unused); nothing runs
     while another build is live or another process holds the GPU lock;
   - removal = Recycle Bin, after checking the bin has room (Windows deletes over-quota files for good). If it hasn't,
@@ -106,13 +103,11 @@ def _yaml_paths(yamls=None):
         for s in strs:
             for c in _candidates(s, (base, os.path.dirname(base), ROOT)):
                 keep.add(c)
-                keep.add(_norm(fhash.to_current(c)))   # a pin written before the repo/cache moved
     return keep
 
 
-def _legacy_manifest(ep):
-    """<episode>/.vfcache/manifest.json (written by builds before 2026-12-07 and still by build.py) as a final
-    manifest, or None. Raises ValueError for a v1 manifest (lists only render segments)."""
+def _project_manifest(ep):
+    """<episode>/.vfcache/manifest.json (written by build.py) as a final manifest, or None."""
     mp = os.path.join(ep, '.vfcache', 'manifest.json')
     if not os.path.exists(mp):
         return None
@@ -161,7 +156,7 @@ def plan(log=print, now=None):
         roots.setdefault(n, lst[0]['episode'])
     for n, ep in sorted(roots.items()):
         try:
-            lm = _legacy_manifest(ep)
+            lm = _project_manifest(ep)
         except (OSError, ValueError):
             lm = None
         y = os.path.join(ep, 'episode.yaml')
@@ -202,12 +197,6 @@ def plan(log=print, now=None):
         yamls |= set(glob.glob(os.path.join(glob.escape(ep), '**', '*.yaml'), recursive=True))
         yamls |= set(glob.glob(os.path.join(glob.escape(os.path.dirname(ep)), '*.yaml')))
     keep |= _yaml_paths(sorted(yamls))
-    # Adopted old names (vf/fhash.adopt): the old file stays while its new name is kept, and for the grace period after
-    # the adoption. The first build after the upgrade touches only the new names; binning the old ones would leave every
-    # other lookup of that entry (another K6 precision, a yaml pin, an older checkout) with nothing to find.
-    for new, src, made in fhash.aliases():
-        if src and (_norm(new) in keep or made >= now - grace):
-            keep.add(_norm(src))
     junk = []
 
     def recent(t):

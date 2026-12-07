@@ -1,6 +1,9 @@
 # videoforge changelog
 
 ## Unreleased
+- Cache: the compatibility layer for cache entries made by earlier versions (path+mtime keys, adoption under new names,
+  old cache roots, alias logs) is gone; keys hash file content only. One-time change: K6 finishes, Z-Image `fp8store`
+  stills and entries only reachable through an old key are made again on the next build.
 - Thermal guard pauses (and on a thermal kill stops) the shared GPU worker too: it may outlive the job that started it, so a pause used to stop only the script while the worker kept the GPU hot.
 - Thermal guard reads the CPU die temperature from the AMD Radeon driver (no admin, `VF_TEMP_AMD`); the ACPI zone becomes its own `zone` sensor without the +8 C margin (`VF_TEMP_ZONE=limit|watch`).
 - LTX clip stage runs on 2 cores (`VF_LTX_CORES`) and waits for a cool machine before each clip and each video decode (`VF_LTX_COOL_DECODE`); `vf.thermal.limit_self()` caps any stage process.
