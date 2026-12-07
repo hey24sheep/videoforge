@@ -28,6 +28,7 @@ import os, re, subprocess, sys
 import yaml
 
 from . import enc
+from .ui import UsageError
 
 PY = sys.executable
 
@@ -56,7 +57,7 @@ def _newest(d, fmt):
     o = os.path.join(d, 'out')
     c = [os.path.join(o, f) for f in (os.listdir(o) if os.path.isdir(o) else []) if f.endswith(f'_{fmt}.mp4')]
     if not c:
-        raise SystemExit(f'no {fmt} render under {o}: build it first (or drop --skip-build)')
+        raise UsageError(f'no {fmt} render under {o}: build it first (or drop --skip-build)')
     return max(c, key=os.path.getmtime)
 
 
@@ -92,11 +93,11 @@ def cut(episode_yaml, skip_build=False, no_check=False, phone_mb=28.0, log=print
     formats = check_formats(formats)
     episode_yaml = os.path.abspath(episode_yaml)
     if not os.path.exists(episode_yaml):
-        raise SystemExit(f'no such episode file: {episode_yaml}')
+        raise UsageError(f'no such episode file: {episode_yaml}')
     root = os.path.dirname(episode_yaml)
     sdir = os.path.dirname(root)
     if not os.path.exists(os.path.join(sdir, 'series.yaml')):
-        raise SystemExit(f'no series.yaml next to the episode folder ({sdir}): vf cut needs series/<name>/<ep>/episode.yaml')
+        raise UsageError(f'no series.yaml next to the episode folder ({sdir}): vf cut needs series/<name>/<ep>/episode.yaml')
     se = yaml.safe_load(open(os.path.join(sdir, 'series.yaml'), encoding='utf-8')) or {}
     ep = yaml.safe_load(open(episode_yaml, encoding='utf-8')) or {}
     label = _label(ep)
@@ -113,7 +114,7 @@ def cut(episode_yaml, skip_build=False, no_check=False, phone_mb=28.0, log=print
     if se.get('intro'):
         intro = yaml.safe_load(open(os.path.join(sdir, se['intro']), encoding='utf-8'))
         if not label and '{episode}' in yaml.safe_dump(intro):
-            raise SystemExit('the series intro shows {episode}: set episode: {no, title} in ' + episode_yaml)
+            raise UsageError('the series intro shows {episode}: set episode: {no, title} in ' + episode_yaml)
         intro = _fill(intro, label)
         intro['series'] = '../../series.yaml'
         intro['title'] = (intro.get('title') or 'intro') + (f' ({label})' if label else '')
@@ -153,7 +154,7 @@ def cut(episode_yaml, skip_build=False, no_check=False, phone_mb=28.0, log=print
             tl = json.load(open(os.path.join(root, 'out', 'timeline.json'), encoding='utf-8'))
             hit = [s for s in tl if s['id'] == after]
             if not hit:
-                raise SystemExit(f'release.intro_after: no shot {after!r} in the timeline')
+                raise UsageError(f'release.intro_after: no shot {after!r} in the timeline')
             t = round(hit[0]['start'] + hit[0]['dur'], 3)
             intro_part = parts.pop(0)
             i = parts.index(main)

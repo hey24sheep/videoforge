@@ -13,7 +13,7 @@ Generic pipeline for the user's YouTube / Instagram series. Read README.md first
 - Show a watchable video early; keep review rounds short (the user dislikes long slow loops); weight story and
   visible artifacts more than polish when judging.
 
-## Workflow and gates (2026-11-06): read `docs/workflow.md` before any episode work
+## Workflow and gates (2026-11-06): read `docs/workflow.md` + `docs/owner_rules.md` before any episode work
 - Script first: `python -m vf script-qa <drafts> --bible series/<s>/bible.md --ref <approved REF.md>` + blind Opus/Sonnet critics
   (`prompts/script_critic.md`); only the winner goes to production.
 - Judging v2 (2026-11-10, replaces the gap-list loop for drama decisions):
@@ -311,12 +311,18 @@ video are NOT caveman.
 ## CLI rules (UX pass 2026-12-07, scored Opus 4 / Sonnet 4.5 before)
 - Every render command needs `--formats` (no default; checked before any work). `vf run` stops after keyframes unless
   `--until cut`; text encoders load only with `--allow-encode` (run and cut used to force both short and encoders on).
-- `vf lint` exits 1 on errors. User mistakes print `FAIL` + hint (exit 2); piped logs keep the traceback for jobwatch;
-  `VF_DEBUG=1` always shows it.
-- Jobs: `vf status`, `vf logs [JOB] [-f]`, `vf stop JOB` (marks STOPPED, never auto-restarted), `vf restart [JOB]`.
+- Exit codes: 0 ok, 1 a gate failed (lint errors, check BLOCK, job failed), 2 a usage problem (`ui.UsageError`: one
+  `FAIL` line + hint). Tracebacks only inside jobwatch jobs (`VF_JOB=1`, jobwatch classifies from them) or `VF_DEBUG=1`.
+- Jobs: `vf status`, `vf logs [JOB] [-f]`, `vf wait [JOB]`, `vf stop JOB` (marks STOPPED, never auto-restarted),
+  `vf restart [JOB]` (newest that needs it). Job names are `<cmd>_<series>_<ep>`. jobwatch also runs on Linux (tests, cloud).
+- Progress: `vf/progress.py` is the one parser (status, wait, MCP job_status, GUI). Sources: `progress <stage> i/n eta Ns`
+  lines (ui.progress in plain output) and the clip generator's `k6: generating N clip(s)` + `DONE <id> Ns` lines.
+- `vf gui` (vf/gui/): local browser GUI on 127.0.0.1, same jobs underneath; every pipeline step is a checkpoint with its
+  preview. It runs the CLI commands, never its own pipeline code.
 - `vf config set` refuses unknown names, bad values and thermal limits above the default (`--force`).
-- MCP: `formats` required, `allow_encode` off, `run_pipeline` until keyframes, one GPU job at a time, `{ok: false, error,
-  hint}` on failure; new `job_stop`, `voices`, `list_formats`.
+- MCP (30 tools): `formats` required, `allow_encode` off, `run_pipeline` until keyframes, one GPU job at a time; quick
+  tools answer `{ok, exit, output[, error]}`, failures `{ok: false, error, hint}`.
+- Fonts: off Windows the default Windows fonts fall back to DejaVu/Arial in vf/spec.py (Windows names, keys unchanged).
 - The command table is `vf/ui.py` GROUPS (overview, `vf -h`, descriptions, examples). Add a new command there.
 - Never edit vf/layers.py, render.py, gpu.py, captions.py, camera.py or enc.py for UI text: they are hashed into the
   render cache key (renderer_code), so any change re-renders every segment.

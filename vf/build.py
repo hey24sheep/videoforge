@@ -125,7 +125,8 @@ def check_formats(formats):
     fs = [f.strip() for f in (formats.split(',') if isinstance(formats, str) else formats) if f and f.strip()]
     bad = [f for f in fs if f not in S.FORMATS]
     if not fs or bad:
-        raise SystemExit(f"unknown format {', '.join(map(repr, bad)) or '(none)'}: choose from {', '.join(S.FORMATS)}"
+        from .ui import UsageError
+        raise UsageError(f"unknown format {', '.join(map(repr, bad)) or '(none)'}: choose from {', '.join(S.FORMATS)}"
                          " (comma list, e.g. yt,short)")
     return fs
 
@@ -142,6 +143,10 @@ def _episode_arg(p):
     """argparse type= for an episode: an episode.yaml or its folder; a clear usage error when it is not there."""
     q = os.path.join(p, 'episode.yaml') if os.path.isdir(p) else p
     if not os.path.isfile(q):
+        gens = [f for f in (os.listdir(p) if os.path.isdir(p) else []) if f.endswith('_gen.py')]
+        if gens:   # a fresh `vf new` folder: the generator has not written episode.yaml yet
+            raise argparse.ArgumentTypeError(f'{p} has {gens[0]} but no episode.yaml yet: run '
+                                             f'vf run {os.path.join(p, gens[0])} --until lint  (writes it)')
         raise argparse.ArgumentTypeError(f'no episode file at {p} (expected series/<series>/<ep>/episode.yaml '
                                          'or that folder)')
     return q
@@ -206,6 +211,12 @@ def _build(path, formats, preview=False, force=False):
     _step(2, n_steps, 'ai clips')
     if any(s.get('gen') for s in spec['shots']):
         from .stages import generate
+        g = [s for s in spec['shots'] if s.get('gen')]
+        talk = sum(bool(s['gen'].get('talk')) for s in g)
+        still = sum(bool(s['gen'].get('still')) for s in g)
+        print(f'plan: {len(g)} AI shot(s): {len(g) - talk - still} clip(s), {talk} talking, {still} still; cached ones '
+              'return at once. Uncached: ~1-2 min per clip, ~8 min per talking shot (vf status shows progress + eta)',
+              flush=True)
         t = time.time()
         n = generate(spec, formats)
         print(f'ai stage: {n} shot(s) in {time.time() - t:.1f}s (cached results return instantly)')
@@ -322,7 +333,7 @@ def main(argv=None):
         return
     passthru = {'status': 'status', 'config': 'config', 'thermal': 'thermal', 'archive': 'archive', 'judge': 'judge', 'framecheck': 'framecheck',
                 'script-judge': 'scriptjudge'}
-    jobs = {'logs': 'logs_main', 'stop': 'stop_main', 'restart': 'restart_main'}
+    jobs = {'logs': 'logs_main', 'stop': 'stop_main', 'restart': 'restart_main', 'wait': 'wait_main'}
     if argv[0] in passthru or argv[0] in jobs:   # these parse their own arguments, so `vf judge -h` shows judge's help
         from importlib import import_module
         if argv[0] in jobs:
@@ -375,12 +386,12 @@ def main(argv=None):
     b.add_argument('--preview', action='store_true', help='half size, 30 fps: a quick review render')
     b.add_argument('--force', action='store_true',
                    help='write the video even with lint, layout or QC errors (they are still printed)')
-    b.add_argument('--no-cache', action='store_true', help='ignore the disk caches and recompute everything (slow)')
+    b.add_argument('--no-cache', action='store_true', help='ignore the memo disk caches: renders, mixes, voices and every cached step are recomputed (hours if AI steps go through it; K6 clips already on disk are kept)')
     b.add_argument('--no-watermark', action='store_true', help=wm_help)
     b.add_argument('--allow-encode', action='store_true', help=enc_help)
     _detachable(b)
-    cmd('formats')
-    cmd('styles')
+    cmd('formats').add_argument('--json', action='store_true', help='machine-readable output')
+    cmd('styles').add_argument('--json', action='store_true', help='machine-readable output')
     g = cmd('gc')
     g.add_argument('--apply', action='store_true',
                    help='move the files to the Recycle Bin (default: only list them, a dry run)')
@@ -393,10 +404,14 @@ def main(argv=None):
     episode(v)
     _detachable(v)
     li = cmd('lint')
+    li.add_argument('--json', action='store_true', help='print the findings as JSON ([{level, where, message}])')
     episode(li)
     ck = cmd('check')
     episode(ck)
-    ck.add_argument('--video', default=None, help='the video to check (default: newest non-phone mp4 in <episode>/out)')
+    ck.add_argument('--video', default=None, help='one video to check (default: the newest render of each format)')
+    ck.add_argument('--formats', type=_formats_arg, default=None,
+                    help='formats to check (default: every format rendered in <episode>/out; a final beats a preview)')
+    ck.add_argument('--json', action='store_true', help='print the results as JSON (also in out/check_<fmt>.json)')
     ck.add_argument('--no-sync', action='store_true', help='skip the SyncNet lip-sync model (no GPU needed)')
     ru = cmd('run')
     ru.add_argument('target', help='<ep>_gen.py (regenerates episode.yaml), an episode.yaml, or the episode folder')
@@ -455,7 +470,37 @@ def main(argv=None):
         os.environ['VF_ALLOW_ENCODE'] = '1'  # read by vf/gen/guard.py in every gen child and the gen worker
     if a.cmd == 'check':
         from .checks import check
-        sys.exit(0 if check(a.episode, a.video, not a.no_sync)['pass_'] else 1)
+        import shutil
+        if a.video:
+            vids = [(None, a.video)]
+        else:
+            o = os.path.join(os.path.dirname(os.path.abspath(a.episode)), 'out')
+            files = [f for f in (os.listdir(o) if os.path.isdir(o) else []) if f.endswith('.mp4') and 'phone' not in f
+                     and '_FULL' not in f]
+            vids = []
+            for fmt in (a.formats or S.FORMATS):
+                fin = [f for f in files if f.endswith(f'_{fmt}.mp4')]
+                pre = [f for f in files if f.endswith(f'_{fmt}_preview.mp4')]
+                pick = fin or pre
+                if pick:
+                    vids.append((fmt, os.path.join(o, max(pick, key=lambda f: os.path.getmtime(os.path.join(o, f))))))
+                elif a.formats:
+                    raise ui.UsageError(f'no {fmt} render under {o}: vf build {a.episode} --formats {fmt}')
+            if not vids:
+                raise ui.UsageError(f'nothing rendered yet under {o}: run vf build first, or pass --video <file.mp4>')
+        res = []
+        for fmt, v in vids:
+            r = check(a.episode, v, not a.no_sync, log=(lambda s: None) if a.json else print)
+            if fmt:
+                c = os.path.join(os.path.dirname(v), 'check.json')
+                shutil.copyfile(c, os.path.join(os.path.dirname(v), f'check_{fmt}.json'))
+            res.append(dict(format=fmt, **r))
+        if a.json:
+            print(json.dumps(res, indent=1, default=str))
+        elif len(res) > 1 or res[0]['format']:
+            print('checked: ' + ', '.join(f"{r['format'] or os.path.basename(r['video'])} "
+                                         f"{'PASS' if r['pass_'] else 'BLOCK'}" for r in res))
+        sys.exit(0 if all(r['pass_'] for r in res) else 1)
     if a.cmd in ('run', 'doctor', 'new'):
         from . import runner
         if a.cmd == 'run':
@@ -475,8 +520,15 @@ def main(argv=None):
         return
     if a.cmd == 'lint':
         from .lint import lint
-        spec = S.load(a.episode)
-        items = lint(spec)
+        try:
+            spec = S.load(a.episode)
+            items = lint(spec)
+        except ValueError as e:   # the spec itself is broken: list its problems like any other lint error
+            items = [('error', 'spec', p.strip()) for p in str(e).split('episode problems:')[-1].split(';') if p.strip()]
+            spec = dict(shots=[])
+        if a.json:
+            print(json.dumps([dict(level=l, where=w, message=m) for l, w, m in items], indent=1))
+            sys.exit(1 if any(i[0] == 'error' for i in items) else 0)
         for lvl, where, msg in items:
             if ui.live():
                 (ui.fail if lvl == 'error' else ui.warn)(f'{where}: {msg}')
@@ -526,10 +578,16 @@ def main(argv=None):
         sys.exit(1 if collect(apply=a.apply) == -1 else 0)
     if a.cmd == 'styles':
         from .styles import listing
+        if a.json:
+            print(json.dumps([dict(style=k, look=n, risk=r) for k, n, r in listing()], indent=1, default=str))
+            return
         ui.table(['style', 'look', 'artifact risk (8 GB)'], [(k, name, str(risk).replace('_', ' '))
                                                              for k, name, risk in listing()])
         return
     if a.cmd == 'formats':
+        if a.json:
+            print(json.dumps({k: dict(width=v['W'], height=v['H'], label=v['label']) for k, v in S.FORMATS.items()}, indent=1))
+            return
         ui.table(['format', 'size', 'for'], [(k, f'{v["W"]}x{v["H"]}', v['label']) for k, v in S.FORMATS.items()])
         return
     if a.no_cache:

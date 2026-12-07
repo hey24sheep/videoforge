@@ -15,7 +15,7 @@
   vf doctor   checks interpreters, venvs, GPU/VRAM, NVENC, ffmpeg, model folders, fonts, free disk
   vf new <series> <ep> --no N --title "Title"   scaffolds series/<series>/<ep>/<ep>_gen.py on vf/autolayout.py
 """
-import os, shutil, subprocess, sys, time
+import os, re, shutil, subprocess, sys, time
 _AI = os.environ.get('VF_AI_ROOT', r'D:\claude_work\hero_film')  # root of the AI venvs, tools and models (README: Configuration)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -42,7 +42,9 @@ def run(target, until='keyframes', preview=False, detach=False, log=print, forma
         g = os.path.join(target, os.path.basename(target) + '_gen.py')
         target = g if os.path.exists(g) else os.path.join(target, 'episode.yaml')
     if not os.path.exists(target):
-        log(f'no such file: {target}')
+        from . import ui
+        ui.fail(f'no such file or folder: {target}')
+        ui.info('vf run takes <ep>_gen.py, an episode.yaml or the episode folder (vf new makes one)')
         return 2
     fmts = ','.join(formats) if isinstance(formats, (list, tuple)) else (formats or '')
     if STAGES.index(until) >= STAGES.index('keyframes') and not fmts:
@@ -122,6 +124,14 @@ def _lint(ep, log):
 
 
 # ------------------------------------------------------------------ doctor
+def _wrap(line, indent):
+    """Wrap a doctor line to the terminal with a hanging indent (piped output: unchanged)."""
+    if not sys.stdout.isatty():
+        return line
+    import shutil, textwrap
+    return textwrap.fill(line, max(60, shutil.get_terminal_size().columns - 1), subsequent_indent=' ' * indent,
+                         break_on_hyphens=False)
+
 def doctor(log=print, as_json=False):
     """Every part videoforge uses, in three tiers: core (needed to render at all; a FAIL here = exit 1), GPU (speed:
     without it vf renders on the CPU, slowly) and AI (needed to make new voices, frames, clips). Optional parts are
@@ -172,7 +182,10 @@ def doctor(log=print, as_json=False):
     except Exception:
         GEN_PY = os.path.join(_AI, 'tools', 'envs', 'gen', 'Scripts', 'python.exe')
     from .checks import TALK_PY
-    venv = lambda k: f'py -3.12 -m venv <AI_ROOT>\\tools\\envs\\{k} + pip install -r setup/requirements-{k}.txt (README step 3)'
+    venv = lambda k: (f'py -3.12 -m venv {os.path.join(_AI, "tools", "envs", k)} + pip install -r '
+                      f'setup/requirements-{k}.txt (README step 3; or setup/install.ps1)')
+    item('ai', os.name == 'nt', 'Windows 10/11', f'{sys.platform}', 'the AI venvs, NVENC paths and tools are Windows '
+         'builds: on Linux/macOS vf lints, renders (CPU) and runs the GUI, but not the AI stages')
     for k, p_, opt in (('gen', GEN_PY, False),
                        ('tts', os.environ.get('VF_TTS_PYTHON', os.path.join(_AI, 'tools', 'envs', 'tts', 'Scripts', 'python.exe')), False),
                        ('talk', TALK_PY, False),
@@ -182,9 +195,9 @@ def doctor(log=print, as_json=False):
     models = os.environ.get('VF_HF_HOME', os.path.join(_AI, 'models', 'hf'))
     item('ai', os.path.isdir(models), 'model folder', models,
          'set VF_AI_ROOT (or VF_HF_HOME) to your models folder; weights download there on first use')
-    for sub, opt in (('flux2-klein-4b', False), ('ace-step-1.5', True)):
-        item('ai', os.path.isdir(os.path.join(models, sub)), f'model {sub}', '',
-             'downloads on first use, or <gen python> -m vf.gen.fetch_models', optional=opt)
+    for sub in ('flux2-klein-4b', 'ace-step-1.5'):   # both download on first use: not a blocker
+        item('ai', os.path.isdir(os.path.join(models, sub)), f'model {sub}', 'downloads on first use',
+             f'or now: {GEN_PY} -m vf.gen.fetch_models', optional=True)
     from .inktext import FONT_DIRS
     item('ai', any(os.path.exists(os.path.join(d, 'Inkfree.ttf')) for d in FONT_DIRS), 'ink font (Inkfree.ttf)',
          '', 'only for gen.ink text on props: copy Inkfree.ttf into fonts/', optional=True)
@@ -192,18 +205,19 @@ def doctor(log=print, as_json=False):
         from .thermal import read, limits
         t, L = read(), limits()
         ok_t = bool(t) or not L['on']
-        item('core', ok_t, 'temperature sensors', ', '.join(f'{k} {v[0]:.0f} C' for k, v in t.items()) or
+        item('jobs', ok_t, 'temperature sensors', ', '.join(f'{k} {v[0]:.0f} C' for k, v in t.items()) or
              'none readable: guarded jobs will PAUSE (fail closed)',
              'run LibreHardwareMonitor with its web server on (port 8085), or vf config set VF_THERMAL 0 --force')
     except Exception as e:
-        item('core', False, 'temperature sensors', str(e)[:70], 'see vf thermal')
+        item('jobs', False, 'temperature sensors', str(e)[:70], 'see vf thermal')
     jw = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'jobwatch.py'), 'check'], capture_output=True,
                         text=True, encoding='utf-8', errors='replace')
     running = [l for l in jw.stdout.splitlines() if l.startswith('[running]')]
     core_ok = all(r['status'] != 'FAIL' for r in rows if r['tier'] == 'core')
     gpu_ok = all(r['status'] == 'ok' for r in rows if r['tier'] == 'gpu')
     ai_ok = all(r['status'] in ('ok', 'opt') for r in rows if r['tier'] == 'ai')
-    verdict = dict(render=core_ok, gpu_render=core_ok and gpu_ok, ai=core_ok and gpu_ok and ai_ok,
+    jobs_ok = all(r['status'] == 'ok' for r in rows if r['tier'] == 'jobs')
+    verdict = dict(render=core_ok, gpu_render=core_ok and gpu_ok, ai=core_ok and gpu_ok and ai_ok, jobs=jobs_ok,
                    encoder=enc.name(), jobs_running=len(running))
     if as_json:
         import json
@@ -211,18 +225,19 @@ def doctor(log=print, as_json=False):
         return 0 if core_ok else 1
     log('videoforge doctor')
     for tier, title in (('core', 'core: needed to render'), ('gpu', 'GPU: speed (else CPU, slow)'),
-                        ('ai', 'AI: new voices, keyframes, clips')):
+                        ('ai', 'AI: new voices, keyframes, clips'),
+                        ('jobs', 'background jobs (--detach, GUI, MCP): the thermal guard')):
         log(f'  {title}')
         for r in rows:
             if r['tier'] == tier:
-                log(f"  {r['status']:4s} {r['what']}" + (f"  ({r['detail']})" if r['detail'] else ''))
+                log(_wrap(f"  {r['status']:4s} {r['what']}" + (f"  ({r['detail']})" if r['detail'] else ''), 7))
                 if r['fix']:
-                    log(f"       fix: {r['fix']}")
+                    log(_wrap(f"       fix: {r['fix']}", 12))
     log(f"  info encoder for build/cut: {enc.name()} (VF_ENCODER={os.environ.get('VF_ENCODER', 'auto')}); "
         f"{len(running)} job(s) running")
     yes = lambda b: 'yes' if b else 'no'
     log(f"doctor: render {yes(verdict['render'])} · GPU speed {yes(verdict['gpu_render'])} · "
-        f"AI stages {yes(verdict['ai'])}")
+        f"AI stages {yes(verdict['ai'])} · background jobs {yes(verdict['jobs'])}")
     return 0 if core_ok else 1
 
 
@@ -270,6 +285,10 @@ if __name__ == '__main__':
 
 
 def new(series, ep, no, title, log=print, force=False):
+    for what, v in (('series', series), ('episode', ep)):
+        if not re.fullmatch(r'[A-Za-z0-9][\w-]*', v or ''):
+            log(f'{what} name {v!r}: use letters, digits, - and _ only (one folder name, no / or spaces)')
+            return 2
     d = os.path.join(ROOT, 'series', series, ep)
     p = os.path.join(d, f'{ep}_gen.py')
     if os.path.exists(p):

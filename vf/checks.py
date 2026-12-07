@@ -301,7 +301,8 @@ def check(yaml_path, video=None, do_sync=True, log=print):
     if not video:
         c = [p for p in glob.glob(os.path.join(root, 'out', '*.mp4')) if 'phone' not in p]
         if not c:
-            raise SystemExit(f'nothing rendered yet under {os.path.join(root, "out")}: run vf build first, '
+            from .ui import UsageError
+            raise UsageError(f'nothing rendered yet under {os.path.join(root, "out")}: run vf build first, '
                              'or pass --video <file.mp4>')
         video = max(c, key=os.path.getmtime)
     shots = shots_of(yaml_path)

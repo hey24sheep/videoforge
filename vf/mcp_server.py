@@ -85,11 +85,17 @@ def tool(fn):
 
 
 def _vf(*args, timeout=600):
-    """Run `python -m vf ...` and return its output (stderr warnings from CuPy dropped)."""
+    """Run `python -m vf ...` -> {ok, exit, output[, error]}: exit 0 = ok, 1 = a gate failed (lint errors, check BLOCK),
+    2 = a usage problem (its FAIL line is `error`). CuPy's stderr warnings are dropped."""
     r = subprocess.run([PY, '-m', 'vf'] + [str(a) for a in args], cwd=ROOT, capture_output=True, text=True,
                        timeout=timeout, encoding='utf-8', errors='replace')
     err = '\n'.join(l for l in r.stderr.splitlines() if not _noise(l))
-    return (r.stdout + ('\n' + err if err.strip() else '')).strip() + f'\n[exit {r.returncode}]'
+    out = (r.stdout + ('\n' + err if err.strip() else '')).strip()
+    d = dict(ok=r.returncode == 0, exit=r.returncode, output=out)
+    fails = [l[5:].strip() for l in out.splitlines() if l.startswith('FAIL ')]
+    if r.returncode and fails:
+        d['error'] = fails[-1]
+    return d
 
 
 def _running():
@@ -146,13 +152,13 @@ def _ep(episode):
 
 # ------------------------------------------------------------------ discover
 @tool
-def doctor() -> str:
+def doctor() -> dict:
     """Check the machine: Python, venvs, GPU, NVENC (or the CPU encoder), ffmpeg, model folders, free disk."""
     return _vf('doctor', timeout=300)
 
 
 @tool
-def list_styles() -> str:
+def list_styles() -> dict:
     """Every visual style (series or per-shot `style:`), with its look and how risky it is on an 8 GB GPU."""
     return _vf('styles')
 
@@ -196,14 +202,14 @@ def write_file(path: str, content: str) -> str:
 
 
 @tool
-def new_episode(series: str, episode: str, number: int, title: str) -> str:
+def new_episode(series: str, episode: str, number: int, title: str) -> dict:
     """Scaffold series/<series>/<episode>/<episode>_gen.py (a generator that writes episode.yaml)."""
     return _vf('new', series, episode, '--no', number, '--title', title)
 
 
 # ------------------------------------------------------------------ author + render
 @tool
-def lint(episode: str) -> str:
+def lint(episode: str) -> dict:
     """Check an episode for authoring mistakes that cause artifacts (no GPU, seconds)."""
     return _vf('lint', _ep(episode))
 
@@ -254,10 +260,12 @@ def run_pipeline(target: str, formats: str = '', until: str = 'keyframes', previ
 
 
 @tool
-def check(episode: str, video: str = '') -> dict:
-    """GPU job: post-render gates on the newest render (or `video`): brightness dips, frozen frames, lip-sync,
-    loudness. Exit 1 in the log = BLOCK."""
-    argv = [PY, '-m', 'vf', 'check', _ep(episode)] + (['--video', _path(video)] if video else [])
+def check(episode: str, video: str = '', formats: str = '', lipsync: bool = True) -> dict:
+    """GPU job: post-render gates on the newest render of each format (or only `video`; `formats` narrows it):
+    brightness dips, frozen frames, lip-sync (lipsync=False skips the SyncNet model), loudness.
+    Exit 1 in the log = BLOCK; results in <episode>/out/check_<fmt>.json."""
+    argv = [PY, '-m', 'vf', 'check', _ep(episode)] + (['--video', _path(video)] if video else []) + \
+           (['--formats', _fmts(formats)] if formats else []) + ([] if lipsync else ['--no-sync'])
     return _job('mcp_check', argv)
 
 
@@ -285,7 +293,8 @@ def render_titles(spec: str, watermark: bool = True) -> dict:
 @tool
 def job_status(job: str = '') -> dict:
     """Recent jobs as data: id, status (running / ok / FAILED / STALLED / KILLED / STOPPED), vf run stage
-    {i, n, name}, elapsed seconds, last log line, failure cause; plus GPU and temperatures. job: one id (or part)."""
+    {i, n, name}, build step {i, n, name}, progress {stage, i, n, eta seconds} (AI clips, render), elapsed seconds, last
+    log line, failure cause; plus GPU and temperatures. job: one id (or part)."""
     from .status import collect
     d = collect(48, show_all=True)
     if job:
@@ -302,10 +311,54 @@ def job_log(job: str, lines: int = 60) -> str:
     from .status import _find, _jobwatch
     try:
         j = _find(_jobwatch(), job)
-    except SystemExit as e:
+    except (SystemExit, Exception) as e:
         raise ValueError(str(e))
     txt = open(j['log'], encoding='utf-8', errors='replace').read().replace('\r', '\n').splitlines()
     return '\n'.join([l for l in txt if not _noise(l)][-lines:])
+
+
+@tool
+def job_restart(job: str = '') -> dict:
+    """Rerun a job a reboot or session end killed (or one that failed on a transient cause), only when nothing else
+    runs and the GPU is clear. job: id or a unique part; empty = the newest that needs it. Cached work is reused."""
+    return _vf('restart', job) if job else _vf('restart')
+
+
+@tool
+def archive(episode: str) -> dict:
+    """After the FINAL build: keep the voice takes, refs, keyframes, cast refs and settings in <episode>/archive/, so a
+    lost render can be made again. Commit that folder with the episode."""
+    return _vf('archive', _ep(episode), timeout=900)
+
+
+@tool
+def framecheck(episode: str, video: str = '') -> dict:
+    """Learned frame checker (CPU): defect frames, a score per shot and a fix plan for the newest render (or `video`)."""
+    return _vf('framecheck', 'check', _ep(episode), *(['--video', _path(video)] if video else []), timeout=1800)
+
+
+@tool
+def script_transcript(episode: str) -> dict:
+    """The viewer transcript of a built episode (what a viewer sees and hears, shot by shot): the input the script
+    judges read. Returns it as `output`."""
+    return _vf('script-judge', 'transcript', _ep(episode))
+
+
+@tool
+def script_judge_prompts(premise: str, entries: dict[str, str], out_dir: str, kind: str = 'episode') -> dict:
+    """Persona judges for 2-3 script drafts (drama 70 % + logic 30 %). Writes <out_dir>/<persona>.prompt.txt; run each
+    in a FRESH subagent on the model named in <out_dir>/jobs.json (never Fable), save the reply as
+    <out_dir>/<persona>.answer.md, then call script_judge_table."""
+    args = ['script-judge', 'prompts', '--premise', _path(premise), '--out', _path(out_dir, write=True), '--kind', kind]
+    for n, p in entries.items():
+        args += ['--entry', f'{n}={_path(p)}']
+    return _vf(*args)
+
+
+@tool
+def script_judge_table(out_dir: str) -> dict:
+    """Per-draft scores, ranks and Borda total from the saved persona answers (script_judge_prompts)."""
+    return _vf('script-judge', 'table', _path(out_dir))
 
 
 @tool
@@ -314,7 +367,7 @@ def job_stop(job: str) -> dict:
     from .status import _find, _jobwatch
     try:
         j = _find(_jobwatch(), job, need_alive=True)
-    except SystemExit as e:
+    except (SystemExit, Exception) as e:
         return dict(ok=False, error=str(e))
     r = subprocess.run([PY, 'tools/jobwatch.py', 'stop', '--id', j['id']], cwd=ROOT, capture_output=True, text=True)
     return dict(ok=r.returncode == 0, job=j['id'], output=(r.stdout + r.stderr).strip())
@@ -335,7 +388,7 @@ def list_formats() -> dict:
 
 # ------------------------------------------------------------------ judges
 @tool
-def judge_music(files: list[str], target: str, avoid: list[str] | None = None) -> str:
+def judge_music(files: list[str], target: str, avoid: list[str] | None = None) -> dict:
     """Rank music takes: CLAP match to `target` minus `avoid`, plus each take's loudness per second (CPU)."""
     args = ['judge', 'music'] + [_path(f) for f in files] + ['--target', target]
     for a in avoid or []:
@@ -386,7 +439,7 @@ def critic_prompts(kind: str, entries: dict[str, str], out_dir: str, context: st
 
 
 @tool
-def critic_table(out_dir: str) -> str:
+def critic_table(out_dir: str) -> dict:
     """Scores from the critics' saved answers: per-entry mean over critics and criteria, and the lowest criterion."""
     return _vf('judge', 'table', _path(out_dir))
 

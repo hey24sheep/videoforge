@@ -249,8 +249,8 @@ def main(argv):
                 ui.warn(f'the environment sets {name}={os.environ[name]}, which wins over the file')
         else:
             if d.pop(name, None) is None:
-                ui.warn(f'{name} was not in {os.path.basename(FILE)}')
-                return 1
+                ui.fail(f'{name} was not in {os.path.basename(FILE)}')
+                return 2
             _save(d)
             ui.ok(f'{name} removed: back to the default')
         return 0

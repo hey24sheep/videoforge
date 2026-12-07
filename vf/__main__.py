@@ -9,9 +9,9 @@ def _main():
     if not a:
         from .ui import overview
         overview()
-    elif a[0] in ('status', 'config', 'thermal', 'logs', 'stop', 'restart'):
+    elif a[0] in ('status', 'config', 'thermal', 'logs', 'stop', 'restart', 'wait'):
         from importlib import import_module
-        if a[0] in ('logs', 'stop', 'restart'):
+        if a[0] in ('logs', 'stop', 'restart', 'wait'):
             sys.exit(getattr(import_module('.status', 'vf'), a[0] + '_main')(a[1:]))
         sys.exit(import_module('.' + a[0], 'vf').main(a[1:]))
     elif a[0] == '--version':
@@ -24,6 +24,11 @@ def _main():
 
 def cli():
     """The `vf` console script (pyproject.toml) and `python -m vf`."""
+    import os
+    cwd = os.environ.get('VF_CWD')   # vf.cmd runs from the repo root: read relative paths from where the user typed
+    if cwd and os.path.abspath(cwd) != os.getcwd():
+        sys.argv[1:] = [os.path.join(cwd, x) if x and not x.startswith('-') and not os.path.isabs(x)
+                        and os.path.exists(os.path.join(cwd, x)) else x for x in sys.argv[1:]]
     run_main(_main)
 
 

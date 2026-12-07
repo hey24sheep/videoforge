@@ -16,12 +16,28 @@
 
 <sub>Made end to end by videoforge on one 8 GB laptop GPU: script, AI shots, original music, grade and titles. Open models only, no stock footage. ▶ <a href="docs/media/showreel.mp4">Watch with sound</a> · spec: <a href="series/showreel/reel/episode.yaml">series/showreel/reel/episode.yaml</a></sub>
 
-[Features](#-features) · [How it works](#-how-it-works) · [Styles](#-supported-styles) · [Setup](#️-setup) ·
+[Quickstart](#-quickstart) · [Features](#-features) · [How it works](#-how-it-works) · [Styles](#-supported-styles) · [Setup](#️-setup) ·
 [Verify](#-verify-the-install) · [Create](#-create-a-series-and-an-episode) · [Release](#-render-check-release) ·
-[Watermark](#-watermark) · [MCP](#-mcp-server-let-an-ai-agent-run-the-studio) · [Judges](#️-judges) · [Titles](#️-title-sequences-intro--outro) · [Timings](#️-timings) · [Cloud](#️-running-in-the-cloud) · [Claude Code](#-working-with-claude-code) ·
+[GUI](#️-gui) · [Watermark](#-watermark) · [MCP](#-mcp-server-let-an-ai-agent-run-the-studio) · [Judges](#️-judges) · [Titles](#️-title-sequences-intro--outro) · [Timings](#️-timings) · [Cloud](#️-running-in-the-cloud) · [Claude Code](#-working-with-claude-code) ·
 [Reference](#-reference) · [License](#-license)
 
 </div>
+
+---
+
+## ⚡ Quickstart
+
+Five minutes to a first video, no AI models needed (the demo episode uses bundled media):
+```bash
+git clone https://github.com/hey24sheep/videoforge.git && cd videoforge
+pip install -e .                                          # adds the `vf` command
+vf doctor                                                 # what is ready, each problem with its fix
+vf build series/demo/ep01 --formats short --preview       # -> series/demo/ep01/out/*_short_preview.mp4
+vf gui                                                    # the same, in the browser, step by step
+```
+Then make your own: `vf new <series> <ep> --no 1 --title "Pilot"`, write the beats (a worked example:
+[series/demo/ep02/ep02_gen.py](series/demo/ep02/ep02_gen.py)), and `vf run series/<series>/<ep> --formats short`.
+New AI shots, voices and clips need the GPU machine and the AI environments from [Setup](#️-setup).
 
 ---
 
@@ -29,7 +45,7 @@
 
 | | |
 |---|---|
-| 🔌 **MCP server** | Any AI agent (Claude Code, Claude Desktop, ...) can write, render, check and judge videos through 24 tools. |
+| 🔌 **MCP server** | Any AI agent (Claude Code, Claude Desktop, ...) can write, render, check and judge videos through 30 tools. |
 | 📝 **Script to screen** | Describe a series once in YAML, write each episode as a spec (or a small generator script) and build. |
 | 🎭 **Consistent characters** | A cast sheet locks each character's face across every shot and episode, checked by face similarity. |
 | 🗣️ **Acted voices** | Every line is acted several times, transcribed and scored; only a take that passes every gate is used. |
@@ -66,7 +82,7 @@ environment and hands back files, so a crash in one model never takes the build 
 
 Pick a style per series or per episode (`style:`), or add your own to `styles/styles.yaml`. Each style sets the prompt
 wording, the colour grade, the motion timing and the default camera. The risk column says how likely small 8 GB models
-are to produce visible artifacts in that look. List them any time with `python -m vf styles`.
+are to produce visible artifacts in that look. List them any time with `vf styles`.
 
 | Style | Look | 8 GB artifact risk |
 |---|---|---|
@@ -82,7 +98,7 @@ are to produce visible artifacts in that look. List them any time with `python -
 | `papercraft` | 2.5D papercraft stop-motion: layered paper cut-outs | very low |
 | `pixel` | Retrowave pixel art: hi-fi pixel grid | low |
 
-Output formats (`python -m vf formats`): `yt` 1920x1080, `short` 1080x1920, `yt4k` 3840x2160.
+Output formats (`vf formats`): `yt` 1920x1080, `short` 1080x1920, `yt4k` 3840x2160.
 
 ---
 
@@ -137,7 +153,8 @@ First pick one folder for all AI venvs, tools and models, the **AI root**, and t
 ```bash
 setx VF_AI_ROOT "E:\ai"                 # any folder; default D:\claude_work\hero_film. Open a new terminal after setx.
 ```
-Then create the venvs inside it:
+Then create the venvs inside it. `setup/install.ps1` does all of this (venvs, tool repos, gguf) and prints each step;
+`-DryRun` only prints them. By hand:
 ```bash
 py -3.12 -m venv %VF_AI_ROOT%\tools\envs\gen
 %VF_AI_ROOT%\tools\envs\gen\Scripts\pip install -r setup/requirements-gen.txt --extra-index-url https://download.pytorch.org/whl/cu128
@@ -214,9 +231,9 @@ server on (port 8085): `vf thermal` uses it when it answers (`VF_TEMP_LHM`).
 vf                                                             # the commands, grouped
 vf doctor                                                      # core, GPU and AI parts, each with its fix
 vf status                                                      # running and recent jobs (--watch: live)
-python -m vf lint  series/demo/ep01/episode.yaml               # spec check, no GPU
-python -m vf build series/demo/ep01/episode.yaml --formats short --preview   # no AI models needed
-python -m vf check series/demo/ep01/episode.yaml               # quality gates on the render
+vf lint  series/demo/ep01/episode.yaml               # spec check, no GPU
+vf build series/demo/ep01/episode.yaml --formats short --preview   # no AI models needed
+vf check series/demo/ep01/episode.yaml               # quality gates on the render
 python -m vf.mograph render examples/titles/demo_titles.yaml   # title sequence, CPU only
 python -m vf.mcp_server --help                                 # MCP server installed (pip install -e ".[mcp]")
 ```
@@ -247,17 +264,25 @@ takes. To design shots with Claude, paste `prompts/director.md` with your premis
 with delivery notes, and music and sound cues as YAML. Every field is in [docs/reference.md](docs/reference.md).
 
 ### 3. Check the script before spending GPU time
+Which scorer when:
+
+| Tool | Use it for | Needs |
+|---|---|---|
+| `vf script-qa` | a quick local gate on drafts against the series bible (12 yes/no craft questions) | gen venv |
+| `vf script-judge prompts` + `table` | choosing between 2-3 drafts: persona judges, drama 70 % + logic 30 %, ranked | Claude subagents |
+| `vf script-judge transcript` | what a viewer actually sees and hears in a built episode, to judge the real cut | a build |
+| `vf judge script` / `vf judge critics script` | any script outside an episode (reels, ads), same rubric family | gen venv / Claude |
 ```bash
-python -m vf script-qa drafts/*.md --bible series/<series>/bible.md                 # local model rubric
-python -m vf script-judge prompts --premise P.md --entry A=a.md --entry B=b.md --out judge/
-python -m vf script-judge table judge/                                              # drama + logic score, ranking
+vf script-qa drafts/*.md --bible series/<series>/bible.md                 # local model rubric
+vf script-judge prompts --premise P.md --entry A=a.md --entry B=b.md --out judge/
+vf script-judge table judge/                                              # drama + logic score, ranking
 ```
 
 ### 4. Generate, step by step (each step is cached)
 ```bash
-python -m vf lint      series/<series>/<ep>/episode.yaml                  # authoring mistakes that cause artifacts
-python -m vf voices    series/<series>/<ep>/episode.yaml                  # acted, transcribed, scored takes + timings
-python -m vf keyframes series/<series>/<ep>/episode.yaml --formats short  # first frames -> out/keyframes_sheet.jpg
+vf lint      series/<series>/<ep>/episode.yaml                  # authoring mistakes that cause artifacts
+vf voices    series/<series>/<ep>/episode.yaml                  # acted, transcribed, scored takes + timings
+vf keyframes series/<series>/<ep>/episode.yaml --formats short  # first frames -> out/keyframes_sheet.jpg
 ```
 Review `out/keyframes_sheet.jpg` before animating; pin a frame you like with `keyframe_seed:`. Or run the whole
 path in one go: `vf run series/<series>/<ep>/<ep>_gen.py --formats short --detach` (it stops after the key frames;
@@ -269,9 +294,9 @@ free RAM, so a run stops early and says so without it).
 ## 🚀 Render, check, release
 
 ```bash
-python -m vf build series/<series>/<ep>/episode.yaml --formats yt --preview   # half resolution, 30 fps
-python -m vf build series/<series>/<ep>/episode.yaml --formats yt,short       # final
-python -m vf check series/<series>/<ep>/episode.yaml                          # exit 1 = blocked
+vf build series/<series>/<ep>/episode.yaml --formats yt --preview   # half resolution, 30 fps
+vf build series/<series>/<ep>/episode.yaml --formats yt,short       # final
+vf check series/<series>/<ep>/episode.yaml                          # exit 1 = blocked
 vf cut series/<series>/<ep>/episode.yaml --formats short                      # intro + episode + outro + phone copy
 ```
 Outputs land in `series/<series>/<ep>/out/`. Captions are burned in: subtitles on 16:9, large word chunks on 9:16.
@@ -285,6 +310,7 @@ runs under the thermal guard and is resumable.
 vf build series/<series>/<ep> --formats short --detach   # prints the job id
 vf status                                                # running and recent jobs, stage, GPU, temperatures
 vf logs <id or part of it> -f                            # follow a job's log
+vf wait <id>                                             # block until it ends (progress + eta; exit code = result)
 vf stop <id>                                             # stop it (cached work is kept)
 vf restart                                               # rerun a job a reboot or a closed session killed
 ```
@@ -337,15 +363,17 @@ own tunnel and auth).
 | discover | `doctor`, `list_styles`, `list_formats`, `list_series`, `read_file` |
 | author | `write_file` (series/ and examples/ only, YAML validated), `new_episode`, `lint` |
 | render (GPU jobs) | `voices`, `keyframes`, `build`, `run_pipeline`, `check`, `release_cut`, `render_titles` |
-| jobs | `job_status`, `job_log`, `job_stop` |
-| judge | `judge_music`, `judge_clip`, `judge_script`, `judge_dialogue`, `critic_prompts`, `critic_table` |
+| after the build | `framecheck`, `archive` |
+| jobs | `job_status` (stage, progress, eta), `job_log`, `job_stop`, `job_restart` |
+| judge | `judge_music`, `judge_clip`, `judge_script`, `judge_dialogue`, `critic_prompts`, `critic_table`, `script_transcript`, `script_judge_prompts`, `script_judge_table` |
 
 Resources: `videoforge://docs/readme`, `videoforge://docs/workflow`, `videoforge://docs/reference`,
 `videoforge://styles`. Prompt: `make_video(idea, format, seconds)` starts the whole flow.
 
 GPU tools return a job id at once and keep running if the client disconnects; the agent polls `job_status`. One GPU
 job runs at a time: a second is refused with the running job's id. Render tools need `formats` (the agent asks you),
-and text encoders load only with `allow_encode=True`. A failed call answers `{ok: false, error, hint}`. Paths cannot
+and text encoders load only with `allow_encode=True`. Quick tools answer `{ok, exit, output}` (exit 1 = a gate failed,
+2 = a usage problem, with its `error`); any failed call answers `{ok: false, error, hint}`. Paths cannot
 leave the repo. Try it: *"Make a 15-second 16:9 video of a lighthouse in a storm, realistic style. Show me the
 key frames before you build."*
 
@@ -419,8 +447,9 @@ A cloud machine without the NVIDIA GPU and the model weights can still do a lot:
 | Works in the cloud | Needs the GPU machine |
 |---|---|
 | writing and judging scripts (`script-judge`, story skills) | voices, key frames, clips, talking shots |
-| editing specs, generator scripts, docs | `vf build`, `vf cut`, `vf check` |
-| `vf lint` | music generation |
+| editing specs, generator scripts, docs, `vf lint` | music generation |
+| `vf build`, `vf check --no-sync`, `vf cut` from finished clips: CPU only, slow (see [CPU only?](#cpu-only)) | lip-sync checks (`vf check` without `--no-sync`) |
+| `vf gui` (local browser GUI; GPU steps fail with their reason) | |
 | title sequences with `vf.mograph` (`pip install numpy opencv-python-headless pillow pyyaml`, ffmpeg) | |
 | a cloud agent driving the GPU machine through the MCP server (`python -m vf.mcp_server --http 8765` on the GPU machine, behind your own tunnel and auth) | |
 

@@ -112,6 +112,25 @@ def lint(spec):
             for L in s.get('layers', []):
                 if L.get('type') == 'text' and abs(float(L.get('x', 0.5)) - 0.5) > 1e-3 and not L.get('anchor_left'):
                     out.append(('warn', sid, f'title text "{L.get("text")}" at x={L.get("x")} is off-centre (use 0.5)'))
+    # the `vf new` template's placeholder text still in a shot: it would spend GPU time on "..."
+    for s in spec['shots']:
+        g = s.get('gen') or {}
+        for k in ('keyframe', 'motion', 'prompt'):
+            v = str(g.get(k, ''))
+            if '...' in v or v.strip() in ('Slow ambient motion only. No people.',):
+                out.append(('error', s['id'], f'gen.{k} is still the template placeholder ("{v[:60]}"): write the shot'))
+                break
+    if not (spec.get('series') or {}):
+        out.append(('warn', 'series', f'no series.yaml in {spec.get("series_dir")}: no cast, voices, intro or style '
+                                      'defaults (vf new <series> <ep> scaffolds one episode; copy series/demo/series.yaml)'))
+    from .build import voice_of
+    mute = {}
+    for d in spec.get('dialogue', []):
+        if not d.get('wav') and voice_of(spec, d) is None:
+            mute.setdefault(str(d.get('who') or '?'), []).append(d)
+    for who, ds in mute.items():
+        out.append(('warn', 'dialogue', f'{len(ds)} line(s) of {who!r} have no voice (series.yaml voices) and no wav:, '
+                                         'so they are captions without audio'))
     # dialogue: lines must not overlap or start after the end
     ds = sorted(spec.get('dialogue', []), key=lambda d: float(d.get('at', 0)))
     for d in ds:

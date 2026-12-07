@@ -231,6 +231,12 @@ def wait_cool(log=None, what='', start_at=None):
         if t and not hot(t, L['resume'] + 1e-6):
             log(f"[thermal] cool again after {time.time() - t0:.0f} s: {describe(t)}")
             return time.time() - t0
+        if not t and sys.stdin.isatty() and time.time() - t0 > 120:
+            # a person at a terminal, and no sensor has read for 2 min: stop (still closed: nothing ran hot) and say
+            # how to fix it, instead of waiting for ever. Background jobs keep waiting (a sensor may come back).
+            from .ui import UsageError
+            raise UsageError('no temperature sensor read for 2 min, so nothing was started (fail closed). '
+                             'Check with vf thermal; on a machine with no sensors at all, rerun with VF_THERMAL=0')
         if time.time() - last > 300:
             log(f"[thermal] still waiting ({time.time() - t0:.0f} s): {describe(t)}")
             last = time.time()

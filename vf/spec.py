@@ -22,6 +22,27 @@ def _merge(a, b):
     return out
 
 
+# open fonts used when a named font is in neither C:\Windows\Fonts nor the repo's fonts/ folder (Linux, macOS):
+# the default fonts are Windows ones, so the README demo failed with "cannot open resource" off Windows.
+# On Windows the names resolve as before, so render cache keys there do not change.
+_FALLBACK = {'bold': ['/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', '/Library/Fonts/Arial Bold.ttf',
+                      '/System/Library/Fonts/Supplemental/Arial Bold.ttf'],
+             'regular': ['/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf', '/Library/Fonts/Arial.ttf',
+                         '/System/Library/Fonts/Supplemental/Arial.ttf']}
+
+
+def _font_fallback(fonts):
+    from .layers import FONT_DIRS
+    out = dict(fonts)
+    for k, name in fonts.items():
+        if not isinstance(name, str) or os.path.isabs(name) or any(os.path.exists(os.path.join(d, name)) for d in FONT_DIRS):
+            continue
+        kind = 'bold' if k in ('title', 'caption') or 'b.ttf' in name.lower() or 'bold' in name.lower() else 'regular'
+        alt = next((p for p in _FALLBACK[kind] if os.path.exists(p)), None)
+        if alt:
+            out[k] = alt
+    return out
+
 def load(episode_path):
     episode_path = os.path.abspath(episode_path)
     root = os.path.dirname(episode_path)
@@ -44,8 +65,8 @@ def load(episode_path):
         talk_look=_merge(se.get('talk_look'), ep.get('talk_look')) or None,   # look overrides for gen.talk shots (vf/talk.py)
         motion=_merge(_merge(style.get('motion'), se.get('motion')), ep.get('motion')),
         models=_merge(_merge(style.get('models'), se.get('models')), ep.get('models')),
-        fonts=_merge({'title': 'bahnschrift.ttf', 'caption': 'segoeuib.ttf', 'body': 'segoeui.ttf'},
-                     _merge(se.get('fonts'), ep.get('fonts'))),
+        fonts=_font_fallback(_merge({'title': 'bahnschrift.ttf', 'caption': 'segoeuib.ttf', 'body': 'segoeui.ttf'},
+                                    _merge(se.get('fonts'), ep.get('fonts')))),
         captions=_merge(_merge({'yt': 'subtitle', 'short': 'shorts', 'yt4k': 'subtitle'}, style.get('captions')),
                         _merge(se.get('captions'), ep.get('captions'))),
         audio=ep.get('audio', {}) or {},

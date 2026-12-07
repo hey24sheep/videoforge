@@ -148,6 +148,7 @@ def cmd_runner(a):
     job = _load(path)
     env = dict(os.environ)
     env['PYTHONUNBUFFERED'] = '1'
+    env['VF_JOB'] = '1'   # vf keeps full tracebacks in job logs: check/watch classify failures from them
     try:   # thread pools match the thermal guard's core cap (torch/numpy default to every core and spin on fewer)
         n = str(_vf_module('thermal').limits()['cores'])
         for k in ('OMP_NUM_THREADS', 'MKL_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'NUMEXPR_NUM_THREADS'):
@@ -248,7 +249,8 @@ def _recent(hours):
     for f in sorted(os.listdir(JOBS)):
         if f.endswith('.json'):
             j = _load(os.path.join(JOBS, f))
-            if j and time.time() - j.get('started', 0) < hours * 3600:
+            # a half-written record (a crash mid-start) is skipped, so one bad file cannot break status/stop/restart
+            if isinstance(j, dict) and j.get('id') and j.get('log') and time.time() - j.get('started', 0) < hours * 3600:
                 out.append(j)
     return out
 
@@ -318,7 +320,7 @@ def cmd_restart(a):
     gpu = _gpu_used_mib()
     if gpu is None or gpu > 600:
         sys.exit(f'GPU not clear ({gpu if gpu is not None else "no nvidia-smi"} MiB used): not restarting')
-    for j in jobs:
+    for j in reversed(jobs):   # newest first: a restart without an id takes the most recent job that needs it
         if a.id and j['id'] != a.id:
             continue
         c = classify(j, 10 ** 9)

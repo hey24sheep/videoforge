@@ -49,6 +49,7 @@ GROUPS = [
     ('Jobs', [
         ('status', 'running and recent jobs, stage, GPU, temperatures', 'vf status --watch'),
         ('logs', "a job's log; -f follows it", 'vf logs ep02 -f'),
+        ('wait', 'wait for a job to end, with its progress and ETA', 'vf wait ep02'),
         ('stop', 'stop a running job (cached work is kept)', 'vf stop ep02'),
         ('restart', 'rerun a job a reboot or session end killed', 'vf restart'),
     ]),
@@ -113,6 +114,11 @@ def warn(msg):
     _line('yellow', 'warn', msg)
 
 
+class UsageError(Exception):
+    """A user mistake or missing input (bad argument, no such file, nothing rendered yet): run_main prints one FAIL
+    line and exits 2, never a traceback. Exit 1 stays for a gate that failed (lint errors, check BLOCK)."""
+
+
 def fail(msg):
     _line('bold red', 'FAIL', msg)
 
@@ -162,12 +168,14 @@ HINTS = [   # (exception type name, text in the message, hint)
 
 
 def run_main(fn):
-    """Run a CLI entry point. A user-facing failure prints one FAIL line plus a hint (exit 2) on a terminal; piped
-    output (job logs) still gets the full traceback first, because tools/jobwatch.py classifies failures from it.
-    VF_DEBUG=1: always the traceback."""
+    """Run a CLI entry point. A failure prints one FAIL line plus a hint (exit 2). Inside a jobwatch job (VF_JOB=1) the
+    full traceback comes first, because tools/jobwatch.py classifies failures from it. VF_DEBUG=1: always the traceback."""
     import traceback
     try:
         return fn()
+    except UsageError as e:
+        fail(str(e))
+        sys.exit(2)
     except BrokenPipeError:   # `vf ... | head`: the reader left; stop quietly
         try:
             sys.stdout = open(os.devnull, 'w')
@@ -179,7 +187,7 @@ def run_main(fn):
         warn('stopped (Ctrl+C); cached work is kept')
         sys.exit(130)
     except Exception as e:   # SystemExit passes through untouched
-        if os.environ.get('VF_DEBUG') == '1' or not live():
+        if os.environ.get('VF_DEBUG') == '1' or os.environ.get('VF_JOB') == '1':   # job logs keep it (jobwatch)
             traceback.print_exc()
         kind = type(e).__name__
         msg = str(e.args[0]) if isinstance(e, KeyError) and e.args else str(e)
@@ -188,7 +196,7 @@ def run_main(fn):
         hint = next((h for k, t, h in HINTS if k in bases and t in msg), None)
         if hint:
             _line('dim', 'hint', hint)
-        if live() and os.environ.get('VF_DEBUG') != '1':
+        if os.environ.get('VF_DEBUG') != '1' and os.environ.get('VF_JOB') != '1':
             _line('dim', '    ', 'VF_DEBUG=1 shows the full traceback')
         sys.exit(2)
 
@@ -279,9 +287,21 @@ def config_table(rows, path):
 
 @contextlib.contextmanager
 def progress(total, label):
-    """Progress bar over `total` steps; yields advance(n=1, note=''). Plain output: a no-op."""
-    if not live() or total <= 0:
+    """Progress bar over `total` steps; yields advance(n=1, note=''). Plain output (job logs): one
+    `progress <label> i/n eta Ns` line per step, which vf/progress.py reads for vf status and vf gui."""
+    if total <= 0:
         yield lambda n=1, note='': None
+        return
+    if not live():
+        import time
+        t0, done = time.time(), [0]
+
+        def adv(n=1, note=''):
+            done[0] += n
+            el = time.time() - t0
+            eta = f' eta {round(el / done[0] * (total - done[0]))}s' if done[0] < total else ''
+            print(f'progress {label} {min(done[0], total)}/{total}{eta}', flush=True)
+        yield adv
         return
     from rich.progress import (Progress, BarColumn, TextColumn, TimeElapsedColumn, TimeRemainingColumn,
                                MofNCompleteColumn, SpinnerColumn)

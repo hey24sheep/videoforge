@@ -77,7 +77,9 @@ def collect(hours=48, show_all=False):
         sp = [m for m in STEP.finditer(tail) if m.start() > last_run]
         step = dict(i=int(sp[-1][1]), n=int(sp[-1][2]), name=sp[-1][3].strip()) if sp else None
         end = j.get('ended') or time.time()
-        rows.append(dict(id=j['id'], name=j.get('name', ''), status=c['status'], stage=stage, step=step,
+        from .progress import parse as _pp
+        prog = _pp(tail[(max(last_run, sp[-1].start()) if sp else last_run) + 1:]) if c['status'] in ('running', 'STALLED') else None
+        rows.append(dict(id=j['id'], name=j.get('name', ''), status=c['status'], stage=stage, step=step, progress=prog,
                          elapsed=end - j.get('started', end), log_age_min=c['log_age_min'],
                          last=(c['last'][-1] if c['last'] else '').strip(), cause=(c['cause'] or {}).get('label'),
                          log=j['log']))
@@ -105,6 +107,10 @@ def render(d):
                   + (f" (pause at {d['temp_limit']['max']:.0f} C)" if d.get('temp_limit') else ''))
         for r in d['jobs']:
             s = ' / '.join(f"{x['i']}/{x['n']} {x['name']}" for x in (r['stage'], r.get('step')) if x) or '-'
+            p = r.get('progress')
+            if p:
+                from .progress import fmt_eta
+                s += f" / {p['i']}/{p['n']} {p['stage']}" + (f" eta {fmt_eta(p['eta'])}" if p['eta'] is not None else '')
             print(f"[{r['status']}] {r['id']}  stage {s}  {_ago(r['elapsed'])}  {r['cause'] or r['last'][:100]}")
         if not d['jobs']:
             print('no jobs in this window')
@@ -134,6 +140,13 @@ def render(d):
             if s:
                 done = s['i'] - (1 if r['status'] == 'running' else 0)
                 bars.append(f"[magenta]{'━' * done}[/][dim]{'━' * (s['n'] - done)}[/] {s['i']}/{s['n']} {s['name']}")
+        p = r.get('progress')
+        if p and p['n']:
+            from .progress import fmt_eta
+            w = 20
+            k = round(w * p['i'] / p['n'])
+            bars.append(f"[cyan]{'━' * k}[/][dim]{'━' * (w - k)}[/] {p['i']}/{p['n']} {p['stage']}"
+                        + (f" [dim]eta {fmt_eta(p['eta'])}[/]" if p['eta'] is not None else ''))
         stage = '\n'.join(bars) or '[dim]-[/]'
         col = COLOUR.get(r['status'], 'white')
         quiet = f" [dim](quiet {r['log_age_min']:.0f} min)[/]" if r['status'] in ('running', 'STALLED') and r[
@@ -195,10 +208,12 @@ def _find(jw, key, hours=48, need_alive=False):
     if len(hit) == 1:
         return hit[0]
     if not hit:
-        raise SystemExit(f"no {'running ' if need_alive else ''}job" + (f' matching {key!r}' if key else '') +
+        from .ui import UsageError
+        raise UsageError(f"no {'running ' if need_alive else ''}job" + (f' matching {key!r}' if key else '') +
                          (f" in the last {hours:g} h " if hours < 24 * 365 else ' ') +
                          "(vf status --hours N lists older ones)")
-    raise SystemExit(f'{len(hit)} jobs match {key!r}: ' + ', '.join(j['id'] for j in hit[:6]) + ' - be more specific')
+    from .ui import UsageError
+    raise UsageError(f'{len(hit)} jobs match {key!r}: ' + ', '.join(j['id'] for j in hit[:6]) + ' - be more specific')
 
 
 def logs_main(argv):
@@ -230,6 +245,42 @@ def logs_main(argv):
                 time.sleep(1)
         except KeyboardInterrupt:
             return 0
+
+
+def wait_main(argv):
+    import argparse
+    ap = argparse.ArgumentParser(prog='vf wait', description='wait until a job ends, showing its progress; the exit code '
+                                 'is the job\'s (0 ok, 1 failed or stopped)')
+    ap.add_argument('job', nargs='?', default='', help='job id or a unique part of it (default: newest job)')
+    a = ap.parse_args(argv)
+    jw = _jobwatch()
+    j = _find(jw, a.job)
+    from . import ui
+    from .progress import parse, fmt_eta
+    path = os.path.join(jw.JOBS, j['id'] + '.json')
+    ui.info(f"waiting for {j['id']} (Ctrl+C stops waiting, not the job)")
+    last = None
+    try:
+        while True:
+            jj = jw._load(path) or j
+            c = jw.classify(jj, 12)
+            if not c['alive'] and c['status'] != 'running':
+                break
+            p = parse(jw._tail(jj['log'], 200000))
+            line = f"{p['stage']} {p['i']}/{p['n']}" + (f" eta {fmt_eta(p['eta'])}" if p['eta'] is not None else '') if p else (c['last'][-1].strip()[:100] if c['last'] else '')
+            if line != last:
+                if ui.live():
+                    ui.CON.print(f'[dim]{time.strftime("%H:%M")}[/] {line}', highlight=False)
+                else:
+                    print(f'{time.strftime("%H:%M")} {line}', flush=True)
+                last = line
+            time.sleep(5)
+    except KeyboardInterrupt:
+        return 130
+    (ui.ok if c['status'] == 'ok' else ui.fail)(f"{j['id']}: {c['status']}" + (f" ({c['cause']['label']})" if c.get('cause') else ''))
+    if ui.live():
+        print('\a', end='', flush=True)   # terminal bell: the job ended
+    return 0 if c['status'] == 'ok' else 1
 
 
 def stop_main(argv):
