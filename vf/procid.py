@@ -20,9 +20,18 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 # ------------------------------------------------------------------ identity
+def repo_path(v, default):
+    """A path setting: a relative value is relative to the REPO folder, never the working directory (two processes
+    started from different folders resolved a relative VF_STATE_DIR to two different slot locks)."""
+    v = os.path.expanduser(v or default)
+    if os.sep == '/' and '\\' in v and not os.path.isabs(v):
+        v = v.replace('\\', '/')   # `.\cache` from a Windows config file
+    return os.path.normpath(os.path.join(ROOT, v))
+
+
 def state_dir():
     """Where the slot lock, its owner record and terminal-build records live (VF_STATE_DIR: tests, other checkouts)."""
-    return os.environ.get('VF_STATE_DIR') or os.path.join(ROOT, 'cache')
+    return repo_path(os.environ.get('VF_STATE_DIR'), 'cache')
 
 
 def builds_dir():

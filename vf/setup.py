@@ -394,8 +394,8 @@ def apply(sugg):
             d[s['name']] = s['value']
         done.append(dict(name=s['name'], value=s['value'], error=err, note=note))
     if any(x['error'] is None for x in done):
-        if os.path.exists(config.FILE) and not os.path.exists(config.FILE + '.bak'):   # keep the first original
-            shutil.copyfile(config.FILE, config.FILE + '.bak')
+        if os.path.exists(config.path()) and not os.path.exists(config.path() + '.bak'):   # keep the first original
+            shutil.copyfile(config.path(), config.path() + '.bak')
         config._save(d)
     return done
 

@@ -5,7 +5,7 @@ Builds started straight from a shell (not detached) are listed too, from cache/b
     vf logs [JOB] [-f] [-n 40]     a job's log (default: the newest job); -f follows it
     vf stop JOB                    stop a running job (cached work is kept)
     vf restart [JOB]               rerun a job that was killed (session end, reboot) or failed on a transient cause
-JOB is a job id or any unique part of it (e.g. the episode name).
+JOB is a job id, its start, or whole `_` parts of it (e.g. the episode name `demo_ep01`); a number is a terminal pid.
 """
 import importlib.util, json, os, re, sys, time
 
@@ -266,21 +266,25 @@ def _shell(key):
 
 
 def _find(jw, key, hours=48, need_alive=False):
-    """The job whose id contains `key` (newest when key is empty); SystemExit with the choices otherwise."""
+    """The job `key` names (jobwatch match_id: the exact id, a prefix, or whole `_` parts such as the episode name;
+    the newest job when key is empty); UsageError with the choices otherwise. An all-digit key (`1234`, `pid 1234`)
+    is a terminal command's pid and never falls through to job ids: `vf stop 1234` once stopped an unrelated job."""
+    from .ui import UsageError
+    k = key.replace('pid', '').strip() if key else ''
+    if k.isdigit():
+        raise UsageError(f'no running terminal command with pid {k} (vf status lists the jobs and their ids)')
     jobs = list(reversed(jw._recent(hours)))
-    if key and not any(key in j['id'] for j in jobs):   # a named job older than the window: look through all of jobs/
+    if key and not any(jw.match_id(key, j['id']) for j in jobs):   # older than the window: look through all of jobs/
         jobs, hours = list(reversed(jw._recent(24 * 365 * 10))), 24 * 365 * 10
     if need_alive:
         jobs = [j for j in jobs if jw.classify(j, 10 ** 9)['alive']]
-    hit = [j for j in jobs if key in j['id']] if key else jobs[:1]
+    hit = [j for j in jobs if jw.match_id(key, j['id'])] if key else jobs[:1]
     if len(hit) == 1:
         return hit[0]
     if not hit:
-        from .ui import UsageError
         raise UsageError(f"no {'running ' if need_alive else ''}job" + (f' matching {key!r}' if key else '') +
                          (f" in the last {hours:g} h " if hours < 24 * 365 else ' ') +
                          "(vf status --hours N lists older ones)")
-    from .ui import UsageError
     raise UsageError(f'{len(hit)} jobs match {key!r}: ' + ', '.join(j['id'] for j in hit[:6]) + ' - be more specific')
 
 
@@ -421,7 +425,7 @@ def stop_main(argv):
         return 0
     j = _find(_jobwatch(), a.job, need_alive=True)
     return subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'jobwatch.py'), 'stop', '--id', j['id'],
-                           '--grace', str(a.grace)]).returncode
+                           '--grace', str(a.grace), '--hours', str(24 * 365 * 10)]).returncode   # any age
 
 
 def restart_main(argv):

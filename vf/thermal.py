@@ -19,7 +19,12 @@ Layers (tools/jobwatch.py runs every job under `Guard`; settings in `vf config`,
                    After a pause the job runs at half speed for VF_TEMP_RECOVER s (60) before full speed.
   5. emergency     at VF_TEMP_CRIT (88 C), or over VF_TEMP_MAX for VF_TEMP_HOT_MIN minutes while paused, the tree is
                    killed: `=== THERMAL KILL` (jobwatch reports FAILED with the cause; builds are cached, rerun when cool).
-  6. fail closed   when no sensor can be read for VF_TEMP_BLIND polls in a row, the tree is paused until one reads again.
+  6. fail closed   when no sensor can be read, or a sensor that read when the job started is gone, for VF_TEMP_BLIND
+                   polls in a row, the tree is paused until every one reads again. An error inside the guard pauses
+                   the job too, and the runner stops a job whose guard thread has died.
+Process control: Windows (NtSuspendProcess / NtResumeProcess) and POSIX (SIGSTOP / SIGCONT / SIGKILL, nice, affinity).
+Settings that loosen the guard (higher limits, slower polls, longer holds, more blind polls, VF_TEMP_ZONE=watch) are
+capped at their defaults unless VF_TEMP_FORCE=1 (`vf config set ... --force`).
 gpu_lock (vf/gpulock.py) also waits for a cool machine (below VF_TEMP_SOFT) before a GPU step, so runs outside jobwatch
 are covered between steps.
 
@@ -59,20 +64,26 @@ def limits():
     e = os.environ.get
     forced = e('VF_TEMP_FORCE') == '1'
 
+    def cap(x, default):   # slower polls, longer holds, more blind polls loosen the guard too: same --force rule
+        return x if forced else min(x, default)
+
     def safe(name, lo, hi):
-        x = _num(name, SAFE[name], lo, hi)
-        return x if forced else min(x, SAFE[name])
+        return cap(_num(name, SAFE[name], lo, hi), SAFE[name])
     mx = safe('VF_TEMP_MAX', 30, 110)
     soft = min(safe('VF_TEMP_SOFT', 25, 110), mx - 1)
     cores = os.cpu_count() or 2
     return dict(on=e('VF_THERMAL', '1') != '0', max=mx, soft=soft,
                 resume=min(safe('VF_TEMP_RESUME', 20, 110), soft - 1),
                 crit=max(safe('VF_TEMP_CRIT', 30, 120), mx + 1), hot_min=safe('VF_TEMP_HOT_MIN', 0.5, 240),
-                poll=max(2.0, _num('VF_TEMP_POLL', 10.0, 0, 600)), blind=_num('VF_TEMP_BLIND', 3, 1, 1000, int),
+                poll=max(2.0, cap(_num('VF_TEMP_POLL', 10.0, 0, 600), 10.0)),
+                fast_poll=max(0.5, cap(_num('VF_TEMP_FAST_POLL', 2.0, 0, 600), 2.0)),   # a bad value once killed the guard
+                blind=cap(_num('VF_TEMP_BLIND', 3, 1, 1000, int), 3),
                 cpu_offset=_num('VF_TEMP_CPU_OFFSET', 8.0, 0, 40),
                 cores=max(2, min(cores, _num('VF_CPU_CORES', 0, 0, 4096, int) or cores // 4)),
                 recover=_num('VF_TEMP_RECOVER', 60.0, 0, 3600),
-                hold=_num('VF_TEMP_HOLD', 10.0, 0, 600), crit_hold=_num('VF_TEMP_CRIT_HOLD', 3.0, 0, 600),
+                hold=cap(_num('VF_TEMP_HOLD', 10.0, 0, 600), 10.0),
+                crit_hold=cap(_num('VF_TEMP_CRIT_HOLD', 3.0, 0, 600), 3.0),
+                zone=e('VF_TEMP_ZONE', 'limit') if forced else 'limit',
                 priority=e('VF_JOB_PRIORITY', 'below_normal'))
 
 
@@ -209,7 +220,7 @@ def read():
         if amd:   # a real CPU sensor: the ACPI zone becomes its own sensor, read as is (no margin)
             t.update(amd)
             z = _acpi_cpu(0).get('cpu')
-            if z and os.environ.get('VF_TEMP_ZONE', 'limit') == 'limit':
+            if z and limits()['zone'] != 'watch':   # `watch` (ignore the zone) only with VF_TEMP_FORCE=1
                 t['zone'] = (z[0], z[1].replace(' + 0 C margin', ''))
         else:
             t.update(_acpi_cpu(limits()['cpu_offset']))
@@ -265,8 +276,52 @@ def wait_cool(log=None, what='', start_at=None):
             last = time.time()
 
 
-# ---------------------------------------------------------------- process tree control (Windows)
+# ---------------------------------------------------------------- process tree control
+# Windows: Toolhelp snapshot + NtSuspendProcess / NtResumeProcess / TerminateProcess.
+# POSIX (Linux, macOS): /proc (or ps) for the tree, SIGSTOP / SIGCONT / SIGKILL, nice + sched_setaffinity.
+POSIX = os.name != 'nt'
+
+
+def _posix_children():
+    """{parent pid: [child pids]} of every process (Linux /proc, else `ps`)."""
+    kids = {}
+    if os.path.isdir('/proc'):
+        for d in os.listdir('/proc'):
+            if not d.isdigit():
+                continue
+            try:
+                with open(f'/proc/{d}/stat') as f:
+                    st = f.read()
+                ppid = int(st[st.rindex(')') + 2:].split()[1])   # "pid (comm) state ppid ...": comm may hold spaces
+            except (OSError, ValueError, IndexError):
+                continue
+            kids.setdefault(ppid, []).append(int(d))
+        return kids
+    for line in _run(['ps', '-A', '-o', 'pid=', '-o', 'ppid=']).splitlines():
+        try:
+            pid, ppid = (int(x) for x in line.split())
+        except ValueError:
+            continue
+        kids.setdefault(ppid, []).append(pid)
+    return kids
+
+
 def _tree(root):
+    """root pid and all its descendants, never this process."""
+    if POSIX:
+        kids, me = _posix_children(), os.getpid()
+        out, todo = [], [int(root)]
+        while todo:
+            p = todo.pop()
+            if p in out or p == me:
+                continue
+            out.append(p)
+            todo.extend(kids.get(p, []))
+        return out
+    return _tree_nt(root)
+
+
+def _tree_nt(root):
     """root pid and all its descendants (Toolhelp snapshot; works for DETACHED children, they keep their parent id)."""
     import ctypes
     from ctypes import wintypes
@@ -376,6 +431,11 @@ def _worker_pids():
 
 
 def _exe(pid):
+    if POSIX:
+        try:
+            return os.readlink(f'/proc/{int(pid)}/exe')
+        except OSError:
+            return _run(['ps', '-p', str(int(pid)), '-o', 'comm=']).strip()
     import ctypes
     from ctypes import wintypes
     k32 = _api()[0]
@@ -391,21 +451,40 @@ def _exe(pid):
         k32.CloseHandle(h)
 
 
+def _signal(pids, sig):
+    done = []
+    for pid in pids:
+        try:
+            os.kill(int(pid), sig)
+            done.append(pid)
+        except OSError:
+            pass
+    return done
+
+
 def suspend_tree(root):
     pids = list(dict.fromkeys(_tree(root) + _worker_pids()))
+    if POSIX:
+        import signal
+        return _signal(pids, signal.SIGSTOP)
     return _each(pids, 0x0800, lambda h: _api()[1].NtSuspendProcess(h) == 0)
 
 
 def resume_tree(pids, log=None):
     """Resume every pid suspend_tree returned; retry a failed one, and say which could not be resumed."""
     pids = list(pids)
-    done = _each(pids, 0x0800, lambda h: _api()[1].NtResumeProcess(h) == 0)
+    if POSIX:
+        import signal
+        go = lambda ps: _signal(ps, signal.SIGCONT)
+    else:
+        go = lambda ps: _each(ps, 0x0800, lambda h: _api()[1].NtResumeProcess(h) == 0)
+    done = go(pids)
     for _ in range(3):
         left = [p for p in pids if p not in done and _alive(p)]
         if not left:
             break
         time.sleep(0.2)
-        done += _each(left, 0x0800, lambda h: _api()[1].NtResumeProcess(h) == 0)
+        done += go(left)
     left = [p for p in pids if p not in done and _alive(p)]
     if left and log:
         log(f'=== THERMAL resume FAILED for pid(s) {left}: the job may stay suspended')
@@ -413,6 +492,21 @@ def resume_tree(pids, log=None):
 
 
 def _alive(pid):
+    if POSIX:
+        try:
+            os.kill(int(pid), 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+        except (OSError, ValueError):
+            return False
+        try:
+            with open(f'/proc/{int(pid)}/stat') as f:
+                st = f.read()
+            return st[st.rindex(')') + 2] != 'Z'   # a zombie has ended
+        except (OSError, ValueError, IndexError):
+            return True
     k32 = _api()[0]
     h = k32.OpenProcess(0x1000, False, int(pid))   # PROCESS_QUERY_LIMITED_INFORMATION
     if not h:
@@ -424,10 +518,14 @@ def _alive(pid):
 def kill_tree(root, worker=False):
     """Stop the job's tree; worker=True also stops the shared GPU worker (thermal kill: it holds the GPU busy)."""
     pids = list(reversed(_tree(root))) + (list(reversed(_worker_pids())) if worker else [])
+    if POSIX:
+        import signal
+        return _signal(pids, signal.SIGKILL)
     return _each(pids, 0x0001, lambda h: _api()[0].TerminateProcess(h, 99) != 0)
 
 
 PRIORITY = {'idle': 0x40, 'below_normal': 0x4000, 'normal': 0x20}
+NICE = {'idle': 19, 'below_normal': 10, 'normal': 0}
 
 
 def limit_self(cores, label='job'):
@@ -452,11 +550,28 @@ def limit_self(cores, label='job'):
 
 def cap_tree(root, cores, priority='below_normal', seen=None):
     """Below-normal priority + the first `cores` logical cores for every process of the tree not capped yet."""
+    seen = set() if seen is None else seen
+    if POSIX:
+        new = [p for p in _tree(root) if p not in seen]
+        done = []
+        for p in new:
+            try:
+                if os.getpriority(os.PRIO_PROCESS, p) < NICE.get(priority, 10):
+                    os.setpriority(os.PRIO_PROCESS, p, NICE.get(priority, 10))
+                if hasattr(os, 'sched_setaffinity'):   # Linux; macOS has no affinity call
+                    cur = os.sched_getaffinity(p)
+                    want = set(sorted(cur)[:cores]) or cur
+                    if len(cur) > cores:   # keep a narrower set a stage chose itself
+                        os.sched_setaffinity(p, want)
+                done.append(p)
+            except OSError:
+                pass
+        seen.update(new)
+        return done
     import ctypes
     k32 = _api()[0]
     mask = (1 << cores) - 1
     pri = PRIORITY.get(priority, 0x4000)
-    seen = set() if seen is None else seen
     new = [p for p in _tree(root) if p not in seen]
 
     def cap(h):
@@ -472,9 +587,11 @@ def cap_tree(root, cores, priority='below_normal', seen=None):
 
 
 class Guard:
-    """Background thread for tools/jobwatch.py: load caps, soft throttle, hard pause, emergency kill, fail closed."""
+    """Background thread for tools/jobwatch.py: load caps, soft throttle, hard pause, emergency kill, fail closed.
+    Windows and POSIX (SIGSTOP / SIGCONT). Fail closed everywhere: no sensor, a sensor that was there at the start
+    and is gone, or an error inside the guard pauses the job; the runner stops a job whose guard thread died."""
 
-    def __init__(self, pid, log):
+    def __init__(self, pid, log, sensors=None):
         import threading
         self.pid, self.log, self.stop = pid, log, threading.Event()
         self.paused = None          # (since, pids, reason)
@@ -483,21 +600,35 @@ class Guard:
         self.capped = set()
         self.killed = None
         self.recover_until = 0.0
+        self.expect = None if sensors is None else set(sensors)   # the sensors that must keep reading
+        self.errors = 0
+        self.started = False
         self.th = threading.Thread(target=self._loop, daemon=True)
 
     def start(self):
         L = limits()
-        if L['on'] and os.name == 'nt':
+        if L['on']:
             try:
                 cap_tree(self.pid, L['cores'], L['priority'], self.capped)
-                self.log(f"[thermal] guard on: {L['cores']} of {os.cpu_count()} cores, {L['priority']} priority; "
-                         f"acts after {L['hold']:.0f} s high (critical {L['crit_hold']:.0f} s); "
-                         f"throttle from {L['soft']:.0f} C, pause at {L['max']:.0f} C, resume at {L['resume']:.0f} C, "
-                         f"kill at {L['crit']:.0f} C or {L['hot_min']:.0f} min over {L['max']:.0f} C")
             except Exception as e:
                 self.log(f'[thermal] load caps failed: {e}')
+            if self.expect is None:
+                try:
+                    self.expect = set(read())
+                except Exception:
+                    self.expect = set()
+            self.log(f"[thermal] guard on: {L['cores']} of {os.cpu_count()} cores, {L['priority']} priority; "
+                     f"acts after {L['hold']:.0f} s high (critical {L['crit_hold']:.0f} s); "
+                     f"throttle from {L['soft']:.0f} C, pause at {L['max']:.0f} C, resume at {L['resume']:.0f} C, "
+                     f"kill at {L['crit']:.0f} C or {L['hot_min']:.0f} min over {L['max']:.0f} C; "
+                     f"sensors {', '.join(sorted(self.expect)) or 'none yet'} (any of them lost = pause)")
             self.th.start()
+            self.started = True
         return self
+
+    def alive(self):
+        """False once a started guard thread has ended (after a thermal kill, or a crash): the job is unguarded."""
+        return not self.started or self.th.is_alive()
 
     def _pause(self, reason):
         pids = suspend_tree(self.pid)
@@ -513,9 +644,42 @@ class Guard:
                  f"{limits()['recover']:.0f} s")
 
     def _loop(self):
-        last_note = throttle_s = 0.0
-        since = {}    # level -> first time of the current unbroken run at or above it (spikes shorter than the hold
-                      # are ignored: the ACPI zone jumps 15 C for a second or two)
+        st = dict(last_note=0.0, throttle_s=0.0, since={})
+        while not self.stop.is_set():
+            try:
+                wait = self._tick(st)
+                self.errors = 0
+            except Exception as e:   # fail closed: an error in the guard pauses the job, it never runs unguarded
+                wait = self._failed(e)
+            if wait is None:
+                return
+            self.stop.wait(wait)
+
+    def _failed(self, e):
+        """An exception inside the guard: pause the job (kill it if even that fails). Seconds to wait, or None."""
+        self.errors += 1
+        why = f'{type(e).__name__}: {e}'
+        if self.paused is None:
+            try:
+                self._pause(f'thermal guard error ({why}) (fail closed)')
+            except Exception as e2:
+                try:
+                    kill_tree(self.pid, worker=True)
+                finally:
+                    self.killed = f'guard error ({why}) and the pause failed ({e2})'
+                    self.log(f'=== THERMAL KILL: {self.killed}; job stopped (fail closed)')
+                return None
+        elif self.errors == 1 or self.errors % 30 == 0:
+            self.log(f'[thermal] guard error ({why}); the job stays paused (fail closed)')
+        try:
+            return limits()['poll']
+        except Exception:
+            return 10.0
+
+    def _tick(self, st):
+        """One poll. Returns the seconds to wait before the next, or None when the guard is done (killed the job)."""
+        since = st['since']   # level -> first time of the current unbroken run at or above it (spikes shorter than
+                              # the hold are ignored: the ACPI zone jumps 15 C for a second or two)
 
         def held(level, secs, hi, now):
             if hi < level:
@@ -523,78 +687,80 @@ class Guard:
                 return False
             since.setdefault(level, now)
             return now - since[level] >= secs
-        while not self.stop.is_set():
-            L = limits()
-            try:
-                cap_tree(self.pid, L['cores'], L['priority'], self.capped)
-            except Exception:
-                pass
-            try:
-                t = read()
-            except Exception:
-                t = {}
-            hi = hottest(t)
-            now = time.time()
-            # 6. fail closed: no sensor -> pause until one reads again
-            if hi is None:
-                self.blind += 1
-                if self.blind >= L['blind'] and self.paused is None:
-                    self._pause(f"no temperature sensor readable for {self.blind} polls (fail closed)")
-                self.stop.wait(L['poll'])
-                continue
+        L = limits()
+        try:
+            cap_tree(self.pid, L['cores'], L['priority'], self.capped)
+        except Exception:
+            pass
+        try:
+            t = read()
+        except Exception:
+            t = {}
+        hi = hottest(t)
+        now = time.time()
+        # 6. fail closed: no sensor, or one that read at the start is gone -> pause until every one reads again
+        missing = sorted((self.expect or set()) - set(t))
+        if hi is None or missing:
+            self.blind += 1
+            if self.blind >= L['blind'] and self.paused is None:
+                what = ("no temperature sensor readable" if hi is None else
+                        f"sensor {', '.join(missing)} unreadable (others: {describe(t)})")
+                self._pause(f"{what} for {self.blind} polls (fail closed)")
+            if hi is None or self.paused:   # never resume while a sensor is missing
+                return L['poll']
+            # not paused yet: the sensors that still read keep the limits below in force
+        else:
             self.blind = 0
-            # warm: read every VF_TEMP_FAST_POLL s (a 10 s poll let a CPU spike pass 80 C between two reads)
-            fast = hi >= L['soft'] - 6
-            poll = min(L['poll'], float(os.environ.get('VF_TEMP_FAST_POLL', 2))) if fast else L['poll']
-            crit_held = held(L['crit'], L['crit_hold'], hi, now)
-            max_held = held(L['max'], L['hold'], hi, now)
-            soft_held = held(L['soft'], L['hold'], hi, now)
-            # 5. emergency kill (crit for VF_TEMP_CRIT_HOLD s, or over the limit for VF_TEMP_HOT_MIN while paused)
-            if crit_held or (self.over_since and now - self.over_since > L['hot_min'] * 60):
-                why = (f"{describe(t)} >= {L['crit']:.0f} C" if hi >= L['crit'] else
-                       f"over {L['max']:.0f} C for {(now - self.over_since) / 60:.1f} min while paused ({describe(t)})")
-                if self.paused:
-                    resume_tree(self.paused[1])   # a suspended process cannot die cleanly on every Windows build
-                n = kill_tree(self.pid, worker=True)
-                self.killed = why
-                self.log(f"=== THERMAL KILL: {why}; {len(n)} process(es) stopped. Let the machine cool, then rerun "
-                         f"(builds are cached)")
-                return
+        # warm: read every VF_TEMP_FAST_POLL s (a 10 s poll let a CPU spike pass 80 C between two reads)
+        poll = min(L['poll'], L['fast_poll']) if hi >= L['soft'] - 6 else L['poll']
+        crit_held = held(L['crit'], L['crit_hold'], hi, now)
+        max_held = held(L['max'], L['hold'], hi, now)
+        soft_held = held(L['soft'], L['hold'], hi, now)
+        # 5. emergency kill (crit for VF_TEMP_CRIT_HOLD s, or over the limit for VF_TEMP_HOT_MIN while paused)
+        if crit_held or (self.over_since and now - self.over_since > L['hot_min'] * 60):
+            why = (f"{describe(t)} >= {L['crit']:.0f} C" if hi >= L['crit'] else
+                   f"over {L['max']:.0f} C for {(now - self.over_since) / 60:.1f} min while paused ({describe(t)})")
             if self.paused:
-                last_note = max(last_note, self.paused[0])
-                if hi >= L['max'] and self.over_since is None:
-                    self.over_since = now
-                if hi <= L['resume']:
-                    self._resume(t)
-                elif now - last_note > 300:
-                    last_note = now
-                    self.log(f"=== THERMAL still paused ({now - self.paused[0]:.0f} s): {describe(t)}")
-                self.stop.wait(poll)
-                continue
-            # 4. hard limit: at or above VF_TEMP_MAX for VF_TEMP_HOLD s in a row
-            if max_held:
+                resume_tree(self.paused[1])   # a suspended process cannot die cleanly on every Windows build
+            n = kill_tree(self.pid, worker=True)
+            self.killed = why
+            self.log(f"=== THERMAL KILL: {why}; {len(n)} process(es) stopped. Let the machine cool, then rerun "
+                     f"(builds are cached)")
+            return None
+        if self.paused:
+            st['last_note'] = max(st['last_note'], self.paused[0])
+            if hi >= L['max'] and self.over_since is None:
                 self.over_since = now
-                self._pause(f"{', '.join(f'{k} {c:.0f} C' for k, c in hot(t, L['max']))} >= {L['max']:.0f} C for "
-                            f"{now - since[L['max']]:.0f} s ({describe(t)}), resume at {L['resume']:.0f} C")
-                self.stop.wait(poll)
-                continue
-            # 3. soft limit: duty cycle, rest share grows from 0 to 1 between soft and max
-            recovering = now < self.recover_until
-            if soft_held or recovering:
-                share = min(1.0, max(0.5 if recovering else 0.0,
-                                     (hi - L['soft']) / max(1.0, L['max'] - L['soft']) + 0.2))
-                rest = poll * share
-                pids = suspend_tree(self.pid)
+            if hi <= L['resume']:
+                self._resume(t)
+            elif now - st['last_note'] > 300:
+                st['last_note'] = now
+                self.log(f"=== THERMAL still paused ({now - self.paused[0]:.0f} s): {describe(t)}")
+            return poll
+        # 4. hard limit: at or above VF_TEMP_MAX for VF_TEMP_HOLD s in a row
+        if max_held:
+            self.over_since = now
+            self._pause(f"{', '.join(f'{k} {c:.0f} C' for k, c in hot(t, L['max']))} >= {L['max']:.0f} C for "
+                        f"{now - since[L['max']]:.0f} s ({describe(t)}), resume at {L['resume']:.0f} C")
+            return poll
+        # 3. soft limit: duty cycle, rest share grows from 0 to 1 between soft and max
+        recovering = now < self.recover_until
+        if soft_held or recovering:
+            share = min(1.0, max(0.5 if recovering else 0.0,
+                                 (hi - L['soft']) / max(1.0, L['max'] - L['soft']) + 0.2))
+            rest = poll * share
+            pids = suspend_tree(self.pid)
+            try:
                 self.stop.wait(rest)
+            finally:
                 resume_tree(pids, self.log)
-                throttle_s += rest
-                if now - last_note > 120:
-                    last_note = now
-                    self.log(f"[thermal] throttle: {describe(t)}, resting {share * 100:.0f} % "
-                             f"({throttle_s:.0f} s of rest so far)")
-                self.stop.wait(max(0.0, poll - rest))
-                continue
-            self.stop.wait(poll)
+            st['throttle_s'] += rest
+            if now - st['last_note'] > 120:
+                st['last_note'] = now
+                self.log(f"[thermal] throttle: {describe(t)}, resting {share * 100:.0f} % "
+                         f"({st['throttle_s']:.0f} s of rest so far)")
+            return max(0.0, poll - rest)
+        return poll
 
     def close(self):
         self.stop.set()

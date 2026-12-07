@@ -15,7 +15,14 @@ Standard library only: the gen venvs import the vf package too.
 import json, math, os
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-FILE = os.path.join(ROOT, 'vf.config.json')
+FILE = os.path.join(ROOT, 'vf.config.json')   # the default; VF_CONFIG_FILE (environment only) overrides it: path()
+
+
+def path():
+    """The settings file: VF_CONFIG_FILE when the environment sets it (tests, a second setup; relative = to the repo
+    folder), else vf.config.json in the repo root."""
+    v = os.environ.get('VF_CONFIG_FILE')
+    return os.path.normpath(os.path.join(ROOT, os.path.expanduser(v))) if v else FILE
 _AI = '<AI_ROOT>'
 
 # (name, default as shown, group, what it sets). Defaults mirror the code; the code stays the source of truth.
@@ -26,8 +33,9 @@ SETTINGS = [
     ('VF_HF_HOME', _AI + r'\models\hf', 'paths', 'Hugging Face model cache'),
     ('VF_GLOBAL_CACHE', r'.\cache', 'paths', 'shared cache of AI clips, voices, stills (relative = to the repo folder)'),
     ('VF_FRAMECHECK_DIR', r'.\cache\framecheck', 'paths', 'learned frame checker: features, labels, model'),
-    ('VF_JOBS_DIR', r'.\jobs', 'paths', 'background job records and logs (tools/jobwatch.py)'),
-    ('VF_STATE_DIR', r'.\cache', 'paths', 'GPU job slot lock and terminal-command records (vf/procid.py)'),
+    ('VF_JOBS_DIR', r'.\jobs', 'paths', 'background job records and logs (tools/jobwatch.py; relative = to the repo folder)'),
+    ('VF_STATE_DIR', r'.\cache', 'paths', 'GPU job slot lock and terminal-command records (vf/procid.py; relative = to the repo folder)'),
+    ('VF_CONFIG_FILE', r'.\vf.config.json', 'paths', 'this settings file (environment only; relative = to the repo folder)'),
     ('VF_FFMPEG', 'a local ffmpeg build', 'paths', 'ffmpeg used by the clip generator'),
     ('VF_RIFE', _AI + r'\tools\rife', 'paths', 'frame interpolation binary'),
     ('VF_ESRGAN', _AI + r'\tools\esrgan', 'paths', 'anime upscaler binary'),
@@ -100,23 +108,42 @@ KINDS.update({
 })
 for _n in ('VF_HOST_CACHE_GB', 'VF_DEV_CACHE_GB', 'VF_ENCODE_MIN_RAM', 'VF_ENCODE_VRAM_CAP', 'VF_PROC_VRAM_GB',
            'VF_TEMP_CPU_OFFSET', 'VF_TEMP_RECOVER', 'VF_TEMP_HOLD', 'VF_TEMP_CRIT_HOLD', 'VF_TEMP_POLL',
-           'VF_TEMP_FAST_POLL', 'VF_GEN_IDLE', 'VF_GEN_PARK_IDLE', 'VF_GEN_TIMEOUT', 'VF_TALK_PRELOAD', 'VF_GC_DAYS',
+           'VF_GEN_IDLE', 'VF_GEN_PARK_IDLE', 'VF_GEN_TIMEOUT', 'VF_TALK_PRELOAD', 'VF_GC_DAYS',
            'VF_MEMO_LOCK_WAIT'):
     KINDS[_n] = ('num', 0, None)
 for _n in ('VF_LTX_STEPS', 'VF_TEMP_BLIND', 'VF_CPU_CORES', 'VF_TALK_CORES', 'VF_LTX_CORES'):
     KINDS[_n] = ('int', 0, None)
 KINDS['VF_GEN_PORT'] = ('int', 1024, 65535)
+KINDS['VF_TEMP_FAST_POLL'] = ('num', 0.5, None)   # faster than 0.5 s only burns CPU on nvidia-smi / powershell
+KINDS['VF_TEMP_BLIND'] = ('int', 1, None)
 KINDS['VF_TEMP_FORCE'] = ('choice',) + _FLAGS
 for _n in ('VF_TEMP_MAX', 'VF_TEMP_RESUME', 'VF_TEMP_SOFT', 'VF_TEMP_CRIT', 'VF_TEMP_HOT_MIN'):
     KINDS[_n] = ('num', 20, 110)
 # Owner rule (2026-11-14): CPU, GPU and RAM never pass 80 C. Raising a thermal limit above its default, or turning the
 # guard off, needs --force.
-SAFETY = {'VF_TEMP_MAX', 'VF_TEMP_RESUME', 'VF_TEMP_SOFT', 'VF_TEMP_CRIT', 'VF_TEMP_HOT_MIN'}
+SAFETY = {'VF_TEMP_MAX', 'VF_TEMP_RESUME', 'VF_TEMP_SOFT', 'VF_TEMP_CRIT', 'VF_TEMP_HOT_MIN',
+          # slower reads, longer holds, more blind polls also loosen the guard: capped at their defaults the same way
+          # (vf/thermal.py limits()); a lower (tighter) value is always allowed
+          'VF_TEMP_HOLD', 'VF_TEMP_CRIT_HOLD', 'VF_TEMP_POLL', 'VF_TEMP_FAST_POLL', 'VF_TEMP_BLIND'}
+UNITS = {'VF_TEMP_HOT_MIN': 'min', 'VF_TEMP_HOLD': 's', 'VF_TEMP_CRIT_HOLD': 's', 'VF_TEMP_POLL': 's',
+         'VF_TEMP_FAST_POLL': 's', 'VF_TEMP_BLIND': 'polls'}
 ORDER = ('VF_TEMP_RESUME', 'VF_TEMP_SOFT', 'VF_TEMP_MAX', 'VF_TEMP_CRIT')   # each strictly below the next
 
 
 def _unit(name):
-    return 'min' if name == 'VF_TEMP_HOT_MIN' else 'C'
+    return UNITS.get(name, 'C')
+
+
+def _looser(name, value):
+    """Does `name = value` loosen the thermal guard past its safe default (needs --force, and VF_TEMP_FORCE=1)?"""
+    if name == 'VF_TEMP_ZONE':
+        return value == 'watch'   # the ACPI zone no longer pauses or kills (owner 2026-11-15: limit)
+    if name not in SAFETY:
+        return False
+    try:
+        return float(value) > float({s[0]: s[1] for s in SETTINGS}[name])
+    except ValueError:
+        return False
 
 
 def _order(name, value):
@@ -142,6 +169,8 @@ def validate(name, value, force=False):
         import difflib
         near = difflib.get_close_matches(name, NAMES, 3, 0.6)
         return f'{name} is not a setting' + (f'; did you mean {" / ".join(near)}?' if near else '; see vf config')
+    if name == 'VF_CONFIG_FILE':
+        return 'VF_CONFIG_FILE names the settings file itself: set it in the environment, not in the file'
     k = KINDS.get(name, ('text',))
     if k[0] == 'choice' and value not in k[1:]:
         return f'{name} takes {" | ".join(k[1:])}, not {value!r}'
@@ -154,12 +183,20 @@ def validate(name, value, force=False):
             return f'{name} takes a finite number, not {value!r}'
         if (k[1] is not None and x < k[1]) or (k[2] is not None and x > k[2]):
             return f'{name} must be between {k[1]} and {k[2] if k[2] is not None else "any"}, not {value}'
+    if k[0] == 'path' and name in ('VF_JOBS_DIR', 'VF_STATE_DIR', 'VF_GLOBAL_CACHE', 'VF_FRAMECHECK_DIR'):
+        p = value.replace('\\', '/') if os.sep == '/' and not os.path.isabs(value) else value
+        p = os.path.normpath(os.path.join(ROOT, os.path.expanduser(p)))   # relative = to the repo, as the code reads it
+        if os.path.exists(p) and not os.path.isdir(p):
+            return f'{name} {value} resolves to {p}, which is a file, not a folder'
     why = _order(name, value)
     if why:
         return why
     if not force:
         default = {s[0]: s[1] for s in SETTINGS}[name]
-        if name in SAFETY and float(value) > float(default):
+        if name == 'VF_TEMP_ZONE' and _looser(name, value):
+            return ('VF_TEMP_ZONE watch stops the ACPI zone from pausing or stopping jobs (owner limit: never past '
+                    '80 C); add --force if you really mean it')
+        if _looser(name, value):
             return (f'{name} {value} is above the safe default {default} {_unit(name)} (owner limit: never past '
                     '80 C); add --force if you really mean it')
         if name == 'VF_TEMP_FORCE' and value == '1':
@@ -174,7 +211,7 @@ def validate(name, value, force=False):
 
 def load_file():
     try:
-        with open(FILE, encoding='utf-8') as f:
+        with open(path(), encoding='utf-8') as f:
             d = json.load(f)
         return {str(k): str(v) for k, v in d.items()} if isinstance(d, dict) else {}
     except (OSError, ValueError):
@@ -182,10 +219,11 @@ def load_file():
 
 
 def _save(d):
-    tmp = FILE + '.tmp'
+    dst = path()
+    tmp = dst + '.tmp'
     with open(tmp, 'w', encoding='utf-8') as f:
         json.dump(dict(sorted(d.items())), f, indent=1)
-    os.replace(tmp, FILE)
+    os.replace(tmp, dst)
 
 
 _FROM_ENV = set()   # VF_* names the environment set before apply() read the file
@@ -236,17 +274,25 @@ def main(argv):
     a = ap.parse_args(argv)
     from . import ui
     if a.action == 'path':
-        print(FILE)
+        print(path())
         return 0
     if a.action == 'export':   # every setting with its current value (env > file > default): a machine's whole setup
         dst = a.name or 'vf.settings.json'
-        json.dump({n: v for n, v, s, d, g, h in rows()}, open(dst, 'w', encoding='utf-8'), indent=1, sort_keys=True)
+        json.dump({n: v for n, v, s, d, g, h in rows() if n != 'VF_CONFIG_FILE'}, open(dst, 'w', encoding='utf-8'), indent=1, sort_keys=True)
         ui.ok(f'{len(rows())} settings exported to {os.path.abspath(dst)}')
         return 0
     if a.action == 'import':   # values that differ from the code default go into vf.config.json
         if not a.name:
             ap.error('import needs a file, e.g. vf config import vf.settings.json')
-        src = json.load(open(a.name, encoding='utf-8'))
+        try:
+            src = json.load(open(a.name, encoding='utf-8'))
+        except FileNotFoundError:
+            raise ui.UsageError(f'no such settings file: {os.path.abspath(a.name)} '
+                                '(vf config export FILE writes one; check the name)')
+        except (OSError, ValueError) as e:
+            raise ui.UsageError(f'cannot read {a.name} as a settings file: {e}')
+        if not isinstance(src, dict):
+            raise ui.UsageError(f'{a.name} is not a settings file (a JSON object of VF_* names to values)')
         defaults = {s[0]: s[1] for s in SETTINGS}
         d = load_file()
         n = 0
@@ -259,7 +305,7 @@ def main(argv):
                 d[k] = str(v)
                 n += 1
         _save(d)
-        ui.ok(f'{n} setting(s) imported into {os.path.basename(FILE)} (the rest match the defaults)')
+        ui.ok(f'{n} setting(s) imported into {os.path.basename(path())} (the rest match the defaults)')
         return 0
     if a.action in ('get', 'set', 'unset'):
         if not a.name:
@@ -283,18 +329,18 @@ def main(argv):
                 ui.fail(why)
                 return 2
             d[name] = a.value
-            forced = name in SAFETY and float(a.value) > float({s[0]: s[1] for s in SETTINGS}[name])
+            forced = _looser(name, a.value)
             if forced:   # vf/thermal.py caps every thermal limit at its default unless this says it was meant
                 d['VF_TEMP_FORCE'] = '1'
             _save(d)
-            ui.ok(f'{name} = {a.value}  (saved to {os.path.basename(FILE)})')
+            ui.ok(f'{name} = {a.value}  (saved to {os.path.basename(path())})')
             if forced:
                 ui.warn('VF_TEMP_FORCE = 1 saved too: thermal limits above the safe defaults now apply')
             if name in _FROM_ENV and os.environ.get(name) != a.value:
                 ui.warn(f'the environment sets {name}={os.environ[name]}, which wins over the file')
         else:
             if d.pop(name, None) is None:
-                ui.fail(f'{name} was not in {os.path.basename(FILE)}')
+                ui.fail(f'{name} was not in {os.path.basename(path())}')
                 return 2
             _save(d)
             ui.ok(f'{name} removed: back to the default')
@@ -308,5 +354,5 @@ def main(argv):
         print(json.dumps([dict(name=n, value=v, source=s, default=d, group=g, help=h) for n, v, s, d, g, h in r],
                          indent=1))
         return 0
-    ui.config_table(r, FILE)
+    ui.config_table(r, path())
     return 0
