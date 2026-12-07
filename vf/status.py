@@ -10,7 +10,8 @@ JOB is a job id or any unique part of it (e.g. the episode name).
 import importlib.util, json, os, re, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-STAGE = re.compile(r'^=== \[(\d+)/(\d+)\] (\S+)', re.M)
+STAGE = re.compile(r'^=== \[(\d+)/(\d+)\] (\S+)', re.M)   # vf run stages
+STEP = re.compile(r'^--- \[(\d+)/(\d+)\] (.+)$', re.M)      # vf build steps (inside a run's cut stage, or alone)
 
 
 def _jobwatch():
@@ -72,8 +73,11 @@ def collect(hours=48, show_all=False):
         tail = jw._tail(j['log'], 200000)
         st = STAGE.findall(tail)
         stage = dict(i=int(st[-1][0]), n=int(st[-1][1]), name=st[-1][2]) if st else None
+        last_run = max((m.start() for m in STAGE.finditer(tail)), default=-1)
+        sp = [m for m in STEP.finditer(tail) if m.start() > last_run]
+        step = dict(i=int(sp[-1][1]), n=int(sp[-1][2]), name=sp[-1][3].strip()) if sp else None
         end = j.get('ended') or time.time()
-        rows.append(dict(id=j['id'], name=j.get('name', ''), status=c['status'], stage=stage,
+        rows.append(dict(id=j['id'], name=j.get('name', ''), status=c['status'], stage=stage, step=step,
                          elapsed=end - j.get('started', end), log_age_min=c['log_age_min'],
                          last=(c['last'][-1] if c['last'] else '').strip(), cause=(c['cause'] or {}).get('label'),
                          log=j['log']))
@@ -100,7 +104,7 @@ def render(d):
             print('temps: ' + ', '.join(f'{k} {v:.0f} C' for k, v in sorted(d['temps'].items()))
                   + (f" (pause at {d['temp_limit']['max']:.0f} C)" if d.get('temp_limit') else ''))
         for r in d['jobs']:
-            s = f"{r['stage']['i']}/{r['stage']['n']} {r['stage']['name']}" if r['stage'] else '-'
+            s = ' / '.join(f"{x['i']}/{x['n']} {x['name']}" for x in (r['stage'], r.get('step')) if x) or '-'
             print(f"[{r['status']}] {r['id']}  stage {s}  {_ago(r['elapsed'])}  {r['cause'] or r['last'][:100]}")
         if not d['jobs']:
             print('no jobs in this window')
@@ -125,12 +129,12 @@ def render(d):
     for c in ('job', 'status', 'stage', 'time', 'last line'):
         t.add_column(c, no_wrap=c != 'last line', overflow='fold' if c == 'last line' else 'ellipsis')
     for r in d['jobs']:
-        if r['stage']:
-            s = r['stage']
-            done = s['i'] - (1 if r['status'] == 'running' else 0)
-            stage = f"{'█' * done}{'░' * (s['n'] - done)} {s['i']}/{s['n']} {s['name']}"
-        else:
-            stage = '[dim]-[/]'
+        bars = []
+        for s in (r['stage'], r.get('step')):
+            if s:
+                done = s['i'] - (1 if r['status'] == 'running' else 0)
+                bars.append(f"[magenta]{'━' * done}[/][dim]{'━' * (s['n'] - done)}[/] {s['i']}/{s['n']} {s['name']}")
+        stage = '\n'.join(bars) or '[dim]-[/]'
         col = COLOUR.get(r['status'], 'white')
         quiet = f" [dim](quiet {r['log_age_min']:.0f} min)[/]" if r['status'] in ('running', 'STALLED') and r[
             'log_age_min'] else ''

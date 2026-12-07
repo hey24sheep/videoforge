@@ -199,18 +199,20 @@ def table(out):
 
 def main(argv):
     import argparse
-    ap = argparse.ArgumentParser(prog='vf script-judge')
-    sub = ap.add_subparsers(dest='c', required=True)
-    t = sub.add_parser('transcript')
-    t.add_argument('episode')
-    t.add_argument('--out')
-    p = sub.add_parser('prompts')
+    ap = argparse.ArgumentParser(prog='vf script-judge', description=__doc__.split('\n\n')[0] + '\n\n' +
+                                 __doc__.split('\n\n')[3].replace('python -m vf ', 'vf '),
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest='c', required=True, metavar='<step>')
+    t = sub.add_parser('transcript', help='viewer transcript of a built episode')
+    t.add_argument('episode', help='episode.yaml')
+    t.add_argument('--out', help='output .md (default: print)')
+    p = sub.add_parser('prompts', help='persona judge prompts for several drafts')
     p.add_argument('--premise', required=True, help='text file: the series premise the judges get')
     p.add_argument('--entry', action='append', required=True, help='NAME=path (repeat)')
     p.add_argument('--out', required=True)
     p.add_argument('--kind', default='episode', choices=list(KINDS))
-    tb = sub.add_parser('table')
-    tb.add_argument('dir')
+    tb = sub.add_parser('table', help='per-entry scores, ranks, Borda total from the saved answers')
+    tb.add_argument('dir', help='folder with <persona>.answer.md files')
     for sp in (t, p, tb):
         sp.add_argument('--rubric', help='series judge.yaml: its own criteria wording, speaker labels, personas')
     a = ap.parse_args(argv)

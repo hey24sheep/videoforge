@@ -111,61 +111,108 @@ def _lint(ep, log):
 
 
 # ------------------------------------------------------------------ doctor
-def doctor(log=print):
-    ok = True
+def doctor(log=print, as_json=False):
+    """Every part videoforge uses, in three tiers: core (needed to render at all; a FAIL here = exit 1), GPU (speed:
+    without it vf renders on the CPU, slowly) and AI (needed to make new voices, frames, clips). Optional parts are
+    listed as 'opt'. Every line that is not ok carries the fix."""
+    rows = []
 
-    def item(good, what, detail=''):
-        nonlocal ok
-        ok &= bool(good)
-        log(f"  {'ok  ' if good else 'FAIL'} {what}" + (f'  ({detail})' if detail else ''))
+    def item(tier, good, what, detail='', fix='', optional=False):
+        st = 'ok' if good else ('opt' if optional else ('FAIL' if tier == 'core' else 'warn'))
+        rows.append(dict(tier=tier, status=st, what=what, detail=str(detail or ''), fix='' if good else fix))
 
-    log('videoforge doctor')
-    item(sys.version_info >= (3, 11), 'render python', sys.version.split()[0] + ' ' + sys.executable)
-    for mod in ('cupy', 'cv2', 'yaml', 'scipy', 'PIL', 'numpy'):
+    pip = 'pip install -e .  (README Setup step 2)'
+    item('core', sys.version_info >= (3, 11), 'python', sys.version.split()[0] + ' ' + sys.executable,
+         'install Python 3.12')
+    for mod, need in (('yaml', 'core'), ('numpy', 'core'), ('PIL', 'core'), ('scipy', 'core'), ('cv2', 'core'),
+                      ('cupy', 'gpu')):
         try:
             __import__(mod)
-            item(True, f'import {mod}')
+            item(need, True, f'import {mod}')
         except Exception as e:
-            item(False, f'import {mod}', str(e)[:80])
-    try:
-        from .gen.bridge import GEN_PY
-    except Exception:
-        GEN_PY = None
-    from .checks import TALK_PY
-    venvs = dict(gen=GEN_PY, talk=TALK_PY,
-                 tts=os.path.join(_AI, 'tools', 'envs', 'tts', 'Scripts', 'python.exe'),
-                 music=os.path.join(_AI, 'tools', 'envs', 'music', 'Scripts', 'python.exe'))
-    for k, p in venvs.items():
-        item(p and os.path.exists(p), f'{k} venv', p)
-    for exe in ('ffmpeg', 'ffprobe', 'nvidia-smi'):
-        item(shutil.which(exe), exe, shutil.which(exe) or 'not on PATH')
-    try:
-        q = subprocess.run(['nvidia-smi', '--query-gpu=name,memory.total,memory.used,temperature.gpu',
-                            '--format=csv,noheader'], capture_output=True, text=True, timeout=20).stdout.strip()
-        item(bool(q), 'GPU', q)
-    except Exception as e:
-        item(False, 'GPU', str(e)[:80])
+            item(need, False, f'import {mod}', str(e)[:70],
+                 pip if mod != 'cupy' else 'pip install cupy-cuda12x (without it the compositor uses NumPy: ~19x slower)')
+    for exe in ('ffmpeg', 'ffprobe'):
+        item('core', shutil.which(exe), exe, shutil.which(exe) or 'not on PATH', 'install ffmpeg 7+ and put it on PATH')
+    free = shutil.disk_usage(ROOT).free / 2 ** 30
+    item('core', free > 40, 'free disk', f'{free:.0f} GB free at {os.path.splitdrive(ROOT)[0] or ROOT}',
+         'free space: vf gc --apply, or move VF_GLOBAL_CACHE to a bigger disk (~150 GB for models + cache)')
+    smi = shutil.which('nvidia-smi')
+    q = ''
+    if smi:
+        try:
+            q = subprocess.run([smi, '--query-gpu=name,memory.total,temperature.gpu', '--format=csv,noheader'],
+                               capture_output=True, text=True, timeout=20).stdout.strip()
+        except Exception as e:
+            q = ''
+    item('gpu', bool(q), 'NVIDIA GPU', q or ('nvidia-smi failed' if smi else 'nvidia-smi not on PATH'),
+         'install the NVIDIA driver (8 GB+ VRAM card); CPU-only renders work, AI stages do not')
     try:
         r = subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=black:s=256x256:d=0.2', '-c:v',
                             'hevc_nvenc', '-f', 'null', '-'], capture_output=True, text=True, timeout=60)
-        item(r.returncode == 0, 'NVENC (hevc)', (r.stderr or '').strip()[:80])
+        err = ' '.join((r.stderr or '').split())
+        item('gpu', r.returncode == 0, 'NVENC encoder', err[:70] + ('...' if len(err) > 70 else ''),
+             'needs an NVIDIA GPU + an ffmpeg built with NVENC; else libx264/libx265 are used (VF_ENCODER)')
     except Exception as e:
-        item(False, 'NVENC', str(e)[:80])
+        item('gpu', False, 'NVENC encoder', str(e)[:70], 'install ffmpeg 7+')
     from . import enc
-    log(f'  info build/cut encoder: {enc.name()}  (VF_ENCODER={os.environ.get("VF_ENCODER", "auto")})')
-    models = os.path.join(_AI, 'models', 'hf')
-    item(os.path.isdir(models), 'model folder', models)
-    for sub in ('flux2-klein-4b', 'ace-step-1.5'):
-        item(os.path.isdir(os.path.join(models, sub)), f'model {sub}')
-    item(os.path.exists(r'C:\Windows\Fonts\Inkfree.ttf'), 'ink font (Inkfree.ttf)')
-    free = shutil.disk_usage(ROOT).free / 2 ** 30
-    item(free > 40, 'free disk', f'{free:.0f} GB on {os.path.splitdrive(ROOT)[0]}')
+    try:
+        from .gen.bridge import GEN_PY
+    except Exception:
+        GEN_PY = os.path.join(_AI, 'tools', 'envs', 'gen', 'Scripts', 'python.exe')
+    from .checks import TALK_PY
+    venv = lambda k: f'py -3.12 -m venv <AI_ROOT>\\tools\\envs\\{k} + pip install -r setup/requirements-{k}.txt (README step 3)'
+    for k, p_, opt in (('gen', GEN_PY, False),
+                       ('tts', os.environ.get('VF_TTS_PYTHON', os.path.join(_AI, 'tools', 'envs', 'tts', 'Scripts', 'python.exe')), False),
+                       ('talk', TALK_PY, False),
+                       ('music', os.path.join(_AI, 'tools', 'envs', 'music', 'Scripts', 'python.exe'), True),
+                       ('judge', os.path.join(_AI, 'tools', 'envs', 'judge', 'Scripts', 'python.exe'), True)):
+        item('ai', p_ and os.path.exists(p_), f'{k} venv', p_, venv(k), optional=opt)
+    models = os.environ.get('VF_HF_HOME', os.path.join(_AI, 'models', 'hf'))
+    item('ai', os.path.isdir(models), 'model folder', models,
+         'set VF_AI_ROOT (or VF_HF_HOME) to your models folder; weights download there on first use')
+    for sub, opt in (('flux2-klein-4b', False), ('ace-step-1.5', True)):
+        item('ai', os.path.isdir(os.path.join(models, sub)), f'model {sub}', '',
+             'downloads on first use, or <gen python> -m vf.gen.fetch_models', optional=opt)
+    from .inktext import FONT_DIRS
+    item('ai', any(os.path.exists(os.path.join(d, 'Inkfree.ttf')) for d in FONT_DIRS), 'ink font (Inkfree.ttf)',
+         '', 'only for gen.ink text on props: copy Inkfree.ttf into fonts/', optional=True)
+    try:
+        from .thermal import read, limits
+        t, L = read(), limits()
+        ok_t = bool(t) or not L['on']
+        item('core', ok_t, 'temperature sensors', ', '.join(f'{k} {v[0]:.0f} C' for k, v in t.items()) or
+             'none readable: guarded jobs will PAUSE (fail closed)',
+             'run LibreHardwareMonitor with its web server on (port 8085), or vf config set VF_THERMAL 0 --force')
+    except Exception as e:
+        item('core', False, 'temperature sensors', str(e)[:70], 'see vf thermal')
     jw = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'jobwatch.py'), 'check'], capture_output=True,
                         text=True, encoding='utf-8', errors='replace')
     running = [l for l in jw.stdout.splitlines() if l.startswith('[running]')]
-    log(f"  info {len(running)} job(s) running" + (': ' + '; '.join(running) if running else ''))
-    log('doctor: ' + ('all ok' if ok else 'PROBLEMS above'))
-    return 0 if ok else 1
+    core_ok = all(r['status'] != 'FAIL' for r in rows if r['tier'] == 'core')
+    gpu_ok = all(r['status'] == 'ok' for r in rows if r['tier'] == 'gpu')
+    ai_ok = all(r['status'] in ('ok', 'opt') for r in rows if r['tier'] == 'ai')
+    verdict = dict(render=core_ok, gpu_render=core_ok and gpu_ok, ai=core_ok and gpu_ok and ai_ok,
+                   encoder=enc.name(), jobs_running=len(running))
+    if as_json:
+        import json
+        print(json.dumps(dict(checks=rows, ready=verdict), indent=1))
+        return 0 if core_ok else 1
+    log('videoforge doctor')
+    for tier, title in (('core', 'core: needed to render'), ('gpu', 'GPU: speed (else CPU, slow)'),
+                        ('ai', 'AI: new voices, keyframes, clips')):
+        log(f'  {title}')
+        for r in rows:
+            if r['tier'] == tier:
+                log(f"  {r['status']:4s} {r['what']}" + (f"  ({r['detail']})" if r['detail'] else ''))
+                if r['fix']:
+                    log(f"       fix: {r['fix']}")
+    log(f"  info encoder for build/cut: {enc.name()} (VF_ENCODER={os.environ.get('VF_ENCODER', 'auto')}); "
+        f"{len(running)} job(s) running")
+    yes = lambda b: 'yes' if b else 'no'
+    log(f"doctor: render {yes(verdict['render'])} · GPU speed {yes(verdict['gpu_render'])} · "
+        f"AI stages {yes(verdict['ai'])}")
+    return 0 if core_ok else 1
 
 
 # ------------------------------------------------------------------ new episode scaffold

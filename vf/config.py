@@ -180,10 +180,13 @@ def rows():
 
 def main(argv):
     import argparse
-    ap = argparse.ArgumentParser(prog='vf config', description=__doc__.split('\n\n')[0])
-    ap.add_argument('action', nargs='?', default='show', choices=['show', 'get', 'set', 'unset', 'path', 'export', 'import'])
-    ap.add_argument('name', nargs='?')
-    ap.add_argument('value', nargs='?')
+    ap = argparse.ArgumentParser(prog='vf config', description=__doc__.split('\n\n')[0],
+                                 formatter_class=argparse.RawDescriptionHelpFormatter,
+                                 epilog='examples:\n' + __doc__.split('\n\n')[1])
+    ap.add_argument('action', nargs='?', default='show', choices=['show', 'get', 'set', 'unset', 'path', 'export', 'import'],
+                    metavar='ACTION', help='show (default), get, set, unset, path, export or import')
+    ap.add_argument('name', nargs='?', help='setting name; the VF_ prefix and case are optional (encoder = VF_ENCODER)')
+    ap.add_argument('value', nargs='?', help='set: the new value (checked: choices, numbers, safety limits)')
     ap.add_argument('--json', action='store_true', help='print the table as JSON')
     ap.add_argument('--group', default=None, help='only this group: ' + ', '.join(sorted({s[2] for s in SETTINGS})))
     ap.add_argument('--force', action='store_true', help='set: save a value above a safety default anyway')

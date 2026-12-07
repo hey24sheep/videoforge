@@ -41,6 +41,8 @@ def _yaml_paths():
 
 def plan(log=print):
     """-> (junk [(path, bytes)], reason-if-refused or None)"""
+    if not any(os.path.isdir(os.path.join(CACHE, d)) and os.listdir(os.path.join(CACHE, d)) for d in GC_DIRS):
+        return [], None   # nothing collectable exists (a fresh clone): no need to judge any episode
     from .gpulock import owner, _alive
     for b in glob.glob(os.path.join(CACHE, 'builds', '*.json')):  # other builds running: their new files are unlisted
         try:
@@ -168,7 +170,7 @@ def collect(apply=False, log=print, quiet=False):
     junk, why = plan(log)
     if why:
         log(f'gc: skipped - {why}')
-        return 0
+        return -1
     total = sum(b for _, b in junk)
     if not junk:
         if not quiet:

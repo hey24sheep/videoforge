@@ -176,23 +176,40 @@ def table(a):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog='vf judge', description=__doc__.split('\n\n')[0])
-    sub = ap.add_subparsers(dest='kind', required=True)
-    s = sub.add_parser('script'); s.add_argument('files', nargs='+'); s.add_argument('--context'); s.add_argument('--ref')
-    s.add_argument('--json')
-    d = sub.add_parser('dialogue'); d.add_argument('files', nargs='+'); d.add_argument('--text', required=True)
-    d.add_argument('--direction'); d.add_argument('--who', default='speaker'); d.add_argument('--json')
-    m = sub.add_parser('music'); m.add_argument('files', nargs='+'); m.add_argument('--target', required=True)
-    m.add_argument('--avoid', action='append'); m.add_argument('--key', action='store_true')
+    ap = argparse.ArgumentParser(prog='vf judge', description='\n\n'.join(__doc__.split('\n\n')[:2]),
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest='kind', required=True, metavar='<kind>')
+    _add = sub.add_parser
+    hl = dict(script='rubric model scores script drafts', dialogue='voice takes: words heard, same voice, acting',
+              music='rank music takes against a target sound', clip='VLM yes/no answers + description of a clip',
+              image='VLM on one picture', video='post-render gates (vf check)',
+              critics='write blind Opus/Sonnet critic prompts', table='scores from the critics\' saved answers')
+    sub.add_parser = lambda name, **k: _add(name, help=hl.get(name), description=hl.get(name), **k)
+    s = sub.add_parser('script'); s.add_argument('files', nargs='+', help='draft files')
+    s.add_argument('--context', help='text file the judge reads first (premise, earlier episodes)')
+    s.add_argument('--ref', help='an approved script scored alongside, as the bar')
+    s.add_argument('--json', metavar='FILE', help='also write the scores to FILE')
+    d = sub.add_parser('dialogue'); d.add_argument('files', nargs='+', help='voice take files (wav)')
+    d.add_argument('--text', required=True, help='the scripted line')
+    d.add_argument('--direction', help='acting note, e.g. "quiet, tired"')
+    d.add_argument('--who', default='speaker', help='speaker name in the report (default speaker)')
+    d.add_argument('--json', metavar='FILE', help='also write the scores to FILE')
+    m = sub.add_parser('music'); m.add_argument('files', nargs='+', help='music take files')
+    m.add_argument('--target', required=True, help='what it should sound like')
+    m.add_argument('--avoid', action='append', help='what it must not sound like (repeatable)')
+    m.add_argument('--key', action='store_true', help='add key / bpm / caption (ACE-Step LM, GPU)')
     for k in ('clip', 'image'):
-        c = sub.add_parser(k); c.add_argument('files', nargs='+')
+        c = sub.add_parser(k); c.add_argument('files', nargs='+', help='video' if k == 'clip' else 'image')
         c.add_argument('--q', action='append', help='question, optionally ending =yes or =no (the expected answer)')
-        c.add_argument('--frames', type=int, default=8)
-    v = sub.add_parser('video'); v.add_argument('files', nargs=1); v.add_argument('--video')
+        c.add_argument('--frames', type=int, default=8, help='frames sampled per clip (default 8)')
+    v = sub.add_parser('video'); v.add_argument('files', nargs=1, help='episode.yaml')
+    v.add_argument('--video', help='video to check (default: newest render)')
     cr = sub.add_parser('critics'); cr.add_argument('kind_', choices=['script', 'dialogue', 'video'])
     cr.add_argument('--entry', action='append', required=True, help='NAME=path (text file, or a frame sheet image)')
-    cr.add_argument('--context'); cr.add_argument('--out', required=True); cr.add_argument('--seed', type=int, default=0)
-    t = sub.add_parser('table'); t.add_argument('dir')
+    cr.add_argument('--context', help='text file every critic reads first')
+    cr.add_argument('--out', required=True, help='folder for the prompts (and later the answers)')
+    cr.add_argument('--seed', type=int, default=0, help='shuffle seed for the blind labels (default 0)')
+    t = sub.add_parser('table'); t.add_argument('dir', help='folder with <critic>.answer.md files')
     a = ap.parse_args(argv)
     if a.kind == 'critics':
         a.kind = a.kind_

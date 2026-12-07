@@ -115,8 +115,10 @@ def archive(yaml_path, out_dir=None, log=print):
 def main(argv=None):
     import argparse
     ap = argparse.ArgumentParser(prog='vf archive', description=__doc__.split('\n\n')[0])
-    ap.add_argument('episode')
-    ap.add_argument('--out', default=None)
+    ap.epilog = 'example:\n  vf archive series/myseries/ep02/episode.yaml'
+    ap.formatter_class = argparse.RawDescriptionHelpFormatter
+    ap.add_argument('episode', help='episode.yaml of a finished build')
+    ap.add_argument('--out', default=None, metavar='DIR', help='where to write (default <episode folder>/archive)')
     a = ap.parse_args(argv)
     archive(a.episode, a.out)
     return 0

@@ -9,33 +9,75 @@ try:
     from rich.console import Console
     from rich.table import Table
     from rich.panel import Panel
+    from rich.console import Group
     from rich import box
     RICH = True
 except ImportError:   # plain-text fallback
     RICH = False
 
+# The one command table: the `vf` overview, `vf -h` and every subcommand's description and examples come from it.
+# (command, one-line help, examples)
 GROUPS = [
-    ('Make', [('run', 'whole path: gen, lint, voices, keyframes, cut, framecheck'),
-              ('new', 'scaffold series/<series>/<ep>/<ep>_gen.py'),
-              ('build', 'render an episode.yaml to one or more formats'),
-              ('keyframes', 'first frames of AI shots + a review contact sheet'),
-              ('voices', 'dialogue takes only, with timings'),
-              ('cut', 'release cut: intro + episode + outro, check, join, phone copy')]),
-    ('Check', [('lint', 'authoring mistakes that cause artifacts (no GPU)'),
-               ('check', 'post-render gates: dips, frozen frames, lip-sync'),
-               ('framecheck', 'learned frame checker: defect frames, shot scores, fix plan'),
-               ('judge', 'every judge: script, dialogue, music, clip, image, video'),
-               ('script-qa', 'score script drafts with the local rubric'),
-               ('script-judge', 'persona prompts + score table')]),
-    ('Look after', [('status', 'running and recent jobs, stage progress, GPU'),
-                    ('config', 'every VF_* setting: value, source, default; set / unset'),
-                    ('archive', 'keep voices, keyframes, refs and settings so lost renders can be remade'),
-                    ('thermal', 'CPU / GPU / RAM temperatures; jobs pause at VF_TEMP_MAX (80 C)'),
-                    ('doctor', 'interpreters, venvs, GPU, NVENC, ffmpeg, models, disk'),
-                    ('gc', 'cache files no latest build uses (--apply: Recycle Bin)'),
-                    ('formats', 'output formats'),
-                    ('styles', 'visual styles')]),
+    ('Make', [
+        ('new', 'start an episode: series/<series>/<ep>/<ep>_gen.py from a template',
+         'vf new myseries ep02 --no 2 --title "The Visitor"'),
+        ('run', 'the path in one go: gen, lint, voices, keyframes (stops there), cut, framecheck',
+         'vf run series/myseries/ep02/ep02_gen.py --formats short\n'
+         'vf run series/myseries/ep02/ep02_gen.py --formats short --until cut --detach'),
+        ('voices', 'act and check every dialogue line; print their timings',
+         'vf voices series/myseries/ep02'),
+        ('keyframes', 'first frame of every AI shot + a contact sheet to review',
+         'vf keyframes series/myseries/ep02 --formats short'),
+        ('build', 'render an episode to one or more formats',
+         'vf build series/myseries/ep02 --formats short --preview\n'
+         'vf build series/myseries/ep02 --formats yt,short --detach'),
+        ('cut', 'release: intro + episode + outro, checked, joined, phone copy',
+         'vf cut series/myseries/ep02 --formats short'),
+    ]),
+    ('Check', [
+        ('lint', 'authoring mistakes that cause artifacts (no GPU, seconds)', 'vf lint series/myseries/ep02'),
+        ('check', 'gates on a render: dips, frozen frames, lip-sync, loudness', 'vf check series/myseries/ep02'),
+        ('framecheck', 'learned frame checker: defect frames, shot scores, fix plan',
+         'vf framecheck check series/myseries/ep02/episode.yaml'),
+        ('judge', 'open-model judges: script, dialogue, music, clip, image, video',
+         'vf judge clip out/shot03.mp4 --q "Is there a person in frame?=no"'),
+        ('script-qa', 'score script drafts with the local rubric',
+         'vf script-qa draft_a.md draft_b.md --bible series/myseries/bible.md'),
+        ('script-judge', 'persona judge prompts + score table',
+         'vf script-judge transcript series/myseries/ep02/episode.yaml'),
+    ]),
+    ('Jobs', [
+        ('status', 'running and recent jobs, stage, GPU, temperatures', 'vf status --watch'),
+        ('logs', "a job's log; -f follows it", 'vf logs ep02 -f'),
+        ('stop', 'stop a running job (cached work is kept)', 'vf stop ep02'),
+        ('restart', 'rerun a job a reboot or session end killed', 'vf restart'),
+    ]),
+    ('Setup', [
+        ('doctor', 'is everything installed? one line per part, with the fix', 'vf doctor'),
+        ('config', 'every VF_* setting: value, source, default; get / set / unset',
+         'vf config --group thermal\nvf config set VF_ENCODER cpu'),
+        ('thermal', 'CPU / GPU / RAM temperatures and the limits jobs keep to', 'vf thermal --watch'),
+        ('archive', 'keep what an episode was made from, so a lost render can be remade',
+         'vf archive series/myseries/ep02/episode.yaml'),
+        ('gc', 'cache files no build uses any more (--apply: move to the bin)', 'vf gc\nvf gc --apply'),
+        ('formats', 'output formats', 'vf formats'),
+        ('styles', 'visual styles', 'vf styles'),
+    ]),
 ]
+COMMANDS = {c: (h, ex) for _, cmds in GROUPS for c, h, ex in cmds}
+FLOW = 'new  ->  run --formats short  ->  review the sheet  ->  build --preview  ->  check  ->  cut'
+
+
+def suggest(word):
+    """'did you mean' for a mistyped command."""
+    import difflib
+    return difflib.get_close_matches(word, list(COMMANDS) + ['clean'], 3, 0.5)
+
+
+def examples(cmd):
+    """argparse epilog: the command's examples."""
+    ex = COMMANDS.get(cmd, ('', ''))[1]
+    return ('examples:\n' + '\n'.join('  ' + x for x in ex.split('\n'))) if ex else None
 
 
 def _console():
@@ -78,7 +120,8 @@ def info(msg):
 HINTS = [   # (exception type name, text in the message, hint)
     ('ModuleNotFoundError', '', 'a Python package is missing: run `vf doctor` (README Setup step 2 installs the render deps)'),
     ('FileNotFoundError', 'series.yaml', 'an episode lives at series/<series>/<ep>/episode.yaml, next to series.yaml'),
-    ('FileNotFoundError', "font '", ''),   # the message already says what to do
+    ('OSError', 'cannot open resource', 'a font named by a text layer is missing: install it, put the .ttf in '
+                                        'fonts/, or set the layer font: to a .ttf path'),
     ('FileNotFoundError', '', 'check the path (vf takes an episode.yaml or its folder)'),
     ('YAMLError', '', 'the YAML is malformed at the line above: fix the indentation or quoting'),
     ('ScannerError', '', 'the YAML is malformed at the line above: fix the indentation or quoting'),
@@ -131,27 +174,36 @@ def version():
 
 
 def overview():
-    """`vf` with no command: what it is, the commands by group, where to look next."""
+    """`vf` with no command (and `vf -h`): what it is, the usual path, the commands by group, where to look next."""
     if not live():
         print(f'videoforge {version()}: cached local GPU pipeline for AI series episodes')
+        print(f'\nusual path: {FLOW}')
         for g, cmds in GROUPS:
             print(f'\n{g}:')
-            for c, h in cmds:
+            for c, h, _ in cmds:
                 print(f'  {c:13s} {h}')
-        print('\nvf <command> -h for options.  vf status: jobs.  vf config: settings.')
+        print('\nvf <command> -h: options and examples.   VF_DEBUG=1: full tracebacks.')
         return
-    CON.print(Panel.fit(f'[bold]videoforge[/] [dim]{version()}[/]\n'
-                        '[dim]cached local GPU pipeline: script -> voices -> keyframes -> clips -> checks -> release[/]',
-                        border_style='magenta', box=box.ROUNDED))
+    from rich.text import Text
+    head = Text.assemble(('videoforge', 'bold magenta'), ('  ' + version(), 'dim'), '\n',
+                         ('cached local GPU pipeline for AI series episodes', 'dim'))
+    flow = Text()
+    for i, step in enumerate(FLOW.split('  ->  ')):
+        flow.append(('  →  ' if i else ''), style='dim')
+        flow.append(step, style='italic' if step.startswith('review') else 'bold cyan')
+    CON.print(Panel(Group(head, Text(), Text('usual path', style='bold'), flow), border_style='magenta',
+                    box=box.ROUNDED, expand=False, padding=(0, 2)))
+    t = Table(box=None, show_header=False, padding=(0, 1), pad_edge=False)
+    t.add_column(no_wrap=True, min_width=14)
+    t.add_column()
     for g, cmds in GROUPS:
-        t = Table(box=None, show_header=False, padding=(0, 2), pad_edge=False)
-        t.add_column(style='bold cyan', no_wrap=True, min_width=13)
-        t.add_column()
-        for c, h in cmds:
-            t.add_row(c, h)
-        CON.print(f'\n[bold magenta]{g}[/]')
-        CON.print(t)
-    CON.print('\n[dim]vf <command> -h for options   ·   vf status: jobs   ·   vf config: settings[/]')
+        t.add_row('', '')
+        t.add_row(f'[bold magenta]{g}[/]', '')
+        for c, h, _ in cmds:
+            t.add_row(f'  [bold cyan]{c}[/]', h)
+    CON.print(t)
+    CON.print()
+    CON.print('[dim]vf <command> -h  options and examples   ·   VF_DEBUG=1  full tracebacks[/]')
 
 
 def config_table(rows, path):
@@ -194,26 +246,43 @@ def progress(total, label):
 
 
 def help_formatter():
-    """argparse formatter class: colour help with rich-argparse when installed."""
+    """argparse formatter class: colour help with rich-argparse when installed; examples (epilog) keep their lines."""
     try:
-        from rich_argparse import RichHelpFormatter
+        from rich_argparse import RawDescriptionRichHelpFormatter as F
         if not live():
             raise ImportError
-        RichHelpFormatter.styles['argparse.prog'] = 'bold magenta'
-        RichHelpFormatter.styles['argparse.groups'] = 'bold magenta'
-        return RichHelpFormatter
+        F.styles['argparse.prog'] = 'bold magenta'
+        F.styles['argparse.groups'] = 'bold magenta'
+        F.styles['argparse.args'] = 'cyan'
+        F.styles['argparse.metavar'] = 'dark_cyan'
+        return F
     except ImportError:
         import argparse
-        return argparse.HelpFormatter
+        return argparse.RawDescriptionHelpFormatter
 
 
 def doctor_line(s):
-    """log= for runner.doctor: same text, coloured by its ok / FAIL / info prefix."""
+    """log= for runner.doctor: on a terminal each status word becomes a coloured mark; plain text stays as it is."""
     if not live():
         print(s)
         return
     from rich.markup import escape
     t = s.strip()
-    style = ('green' if t.startswith('ok') else 'bold red' if t.startswith('FAIL') else 'cyan' if t.startswith('info')
-             else 'bold magenta' if t.startswith(('videoforge', 'doctor')) else None)
-    CON.print(f'[{style}]{escape(s)}[/]' if style else escape(s))
+    marks = {'ok': '[green]✔[/]', 'FAIL': '[bold red]✘[/]', 'warn': '[yellow]![/]', 'opt': '[dim]·[/]',
+             'info': '[cyan]i[/]'}
+    word = t.split(' ', 1)[0]
+    if word in marks and t != word:
+        rest = t[len(word):].strip()
+        name, _, detail = rest.partition('  (')
+        style = {'FAIL': 'bold', 'warn': '', 'opt': 'dim'}.get(word, '')
+        CON.print(f"  {marks[word]} [{style or 'default'}]{escape(name)}[/]" +
+                  (f"  [dim]{escape(detail[:-1])}[/]" if detail else ''))
+    elif t.startswith('fix:'):
+        CON.print(f"      [dim]→[/] [italic]{escape(t[4:].strip())}[/]")
+    elif t.startswith('doctor:'):
+        CON.print('\n' + ' · '.join(
+            f"[{'green' if p.endswith('yes') else 'bold red'}]{escape(p.strip())}[/]" for p in t[7:].split('·')))
+    elif t == 'videoforge doctor':
+        CON.print(f'[bold magenta]videoforge doctor[/]')
+    else:   # a tier heading
+        CON.print(f'\n[bold]{escape(t)}[/]')

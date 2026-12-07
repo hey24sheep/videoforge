@@ -574,8 +574,9 @@ class Guard:
 def main(argv=None):
     import argparse
     ap = argparse.ArgumentParser(prog='vf thermal', description='CPU / GPU / RAM temperatures and the thermal limits')
-    ap.add_argument('--watch', nargs='?', type=float, const=5, default=None, metavar='SECONDS')
-    ap.add_argument('--json', action='store_true')
+    ap.add_argument('--watch', nargs='?', type=float, const=5, default=None, metavar='SECONDS',
+                    help='refresh until Ctrl+C (default every 5 s)')
+    ap.add_argument('--json', action='store_true', help='machine-readable output')
     a = ap.parse_args(argv)
     while True:
         t, L = read(), limits()
@@ -592,8 +593,12 @@ def main(argv=None):
             elif k in ('cpu', 'gpu', 'ram'):
                 print(f'  --   {k:5s}   n/a    no readable sensor' + (' (LibreHardwareMonitor web server gives RAM)'
                                                                        if k == 'ram' else ''))
+        if not t and L['on']:
+            print('  no sensor reads: jobs started through jobwatch PAUSE until one does (fail closed), and GPU steps\n'
+                  '  wait for a cool reading. Fix: run LibreHardwareMonitor with its web server on (port 8085), or\n'
+                  '  turn the guard off on purpose: vf config set VF_THERMAL 0 --force')
         if a.watch is None:
-            return 1 if hot(t, L['max']) else 0
+            return 1 if hot(t, L['max']) or (not t and L['on']) else 0
         time.sleep(a.watch)
         print()
 

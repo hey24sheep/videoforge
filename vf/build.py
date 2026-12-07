@@ -102,13 +102,6 @@ def _record_manifest(spec, results, wav, preview=False):
     os.replace(tmp, p)
 
 
-def clean(path=None, apply=True):
-    """Old `vf clean` (permanent os.remove of project-cache files) now goes through vf/gc.py: every episode's
-    manifest is honoured and files go to the Recycle Bin."""
-    from .gc import collect
-    collect(apply=apply)
-
-
 BUILDS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'cache', 'builds')
 
 
@@ -187,8 +180,18 @@ def build(path, formats, preview=False, force=False):
         _unregister_build()
 
 
+def _step(i, n, name):
+    """Build step marker: `--- [i/n] name` in logs (vf status shows it as the build's progress), a rule on a terminal."""
+    from . import ui
+    if ui.live():
+        ui.CON.rule(f'[bold cyan][{i}/{n}] {name}[/]', align='left', style='cyan')
+    else:
+        print(f'--- [{i}/{n}] {name}', flush=True)
+
+
 def _build(path, formats, preview=False, force=False):
     t_all = time.time()
+    n_steps = 3 + len(formats)
     spec = S.load(path)
     memo.set_project(spec['root'])
     fps = 30 if preview else spec['fps']
@@ -197,7 +200,9 @@ def _build(path, formats, preview=False, force=False):
     lerrs = lint_report(spec)  # authoring mistakes that cause artifacts: stop before spending GPU time
     if lerrs and not force:
         sys.exit(f'{len(lerrs)} lint error(s): fix the episode (or rebuild with --force)')
+    _step(1, n_steps, 'voices')
     dialogue_files(spec)  # before the AI stage: lip-synced shots need the voice takes
+    _step(2, n_steps, 'ai clips')
     if any(s.get('gen') for s in spec['shots']):
         from .stages import generate
         t = time.time()
@@ -226,6 +231,7 @@ def _build(path, formats, preview=False, force=False):
             for it in errs:
                 print(f"  QC error: {it['where']}: {it['msg']}")
             sys.exit(f'{len(errs)} layout error(s): fix the episode or rebuild with --force')
+    _step(3, n_steps, 'audio mix')
     t = time.time()
     a = spec['audio']
     from . import synth
@@ -252,7 +258,8 @@ def _build(path, formats, preview=False, force=False):
     os.makedirs(outdir, exist_ok=True)
     code = renderer_code()
     results = {}
-    for fmt in formats:
+    for fi, fmt in enumerate(formats):
+        _step(4 + fi, n_steps, f'render {fmt}' + (' (preview)' if preview else ''))
         q = QCmod.QC(spec, fmt)
         q.layout()
         q.sources()
@@ -295,6 +302,11 @@ def _build(path, formats, preview=False, force=False):
     return results
 
 
+def runner_stages():
+    from .runner import STAGES
+    return STAGES
+
+
 def _detachable(p):
     p.add_argument('--detach', action='store_true', help='run as a background job: survives the terminal; '
                    'follow with vf logs -f, stop with vf stop')
@@ -319,90 +331,100 @@ def main(argv=None):
         sys.exit(rc if isinstance(rc, int) else 0)
     if '--detach' in argv and argv[0] in ('build', 'keyframes', 'voices', 'cut'):
         sys.exit(_detach(argv))
+    if argv[0] in ('-h', '--help'):
+        ui.overview()
+        return
+    if not argv[0].startswith('-') and argv[0] not in ui.COMMANDS and argv[0] != 'clean':
+        near = ui.suggest(argv[0])
+        ui.fail(f"vf: no command {argv[0]!r}" + (f" - did you mean {' / '.join(near)}?" if near else ''))
+        print('run vf for the list of commands')
+        sys.exit(2)
+    if argv[0] == 'clean':   # old name: now the same as gc (a dry run unless --apply)
+        ui.warn('vf clean is now vf gc (a dry run unless --apply)')
+        argv = ['gc'] + [x for x in argv[1:] if x == '--apply']
     fmt = ui.help_formatter()
-    ap = argparse.ArgumentParser(prog='vf', formatter_class=fmt,
-                                 description='videoforge: cached local GPU pipeline for AI series episodes. '
-                                             'Run vf with no arguments for the grouped command list.')
+    ap = argparse.ArgumentParser(prog='vf', formatter_class=fmt, add_help=False,
+                                 description='videoforge: cached local GPU pipeline for AI series episodes.')
     ap.add_argument('--version', action='version', version=f'videoforge {ui.version()}')
     sub = ap.add_subparsers(dest='cmd', required=True, metavar='<command>')
-    _add = sub.add_parser
-    sub.add_parser = lambda *x, **k: _add(*x, formatter_class=fmt, **k)   # colour help on every subcommand
-    sub.add_parser('archive', help='keep voice takes, keyframes, cast refs and settings of an episode (vf/archive.py)')
-    sub.add_parser('thermal', help='CPU / GPU / RAM temperatures and the thermal limit (vf/thermal.py)')
-    st = sub.add_parser('status', help='running and recent jobs, stage progress, GPU (vf/status.py)')
-    st.add_argument('rest', nargs=argparse.REMAINDER)
-    cf = sub.add_parser('config', help='every VF_* setting: value, source, default; get / set / unset (vf/config.py)')
-    cf.add_argument('rest', nargs=argparse.REMAINDER)
-    b = sub.add_parser('build', help='render an episode.yaml to one or more formats')
-    b.add_argument('episode', type=_episode_arg, help='episode.yaml (or its folder)')
-    b.add_argument('--formats', type=_formats_arg, required=True, help='comma list: ' + ','.join(S.FORMATS))
-    b.add_argument('--preview', action='store_true')
-    b.add_argument('--force', action='store_true')
-    b.add_argument('--no-cache', action='store_true')
-    b.add_argument('--no-watermark', action='store_true', help='leave out the small hey24sheep.com/videoforge corner mark (please keep it: README Watermark)')
-    enc_help = ('allow text encoders to load for new or changed prompts (off by default: a build whose prompt '
-                'embeddings are not all cached stops before anything heavy loads; vf/gen/guard.py)')
+
+    def cmd(name):
+        h, _ = ui.COMMANDS[name]
+        return sub.add_parser(name, help=h, description=h, epilog=ui.examples(name), formatter_class=fmt)
+
+    def episode(p):
+        p.add_argument('episode', type=_episode_arg, help='episode.yaml, or its folder')
+
+    def formats(p, required=True, extra=''):
+        p.add_argument('--formats', type=_formats_arg, required=required, default=None, metavar='F',
+                       help=f"comma list of {', '.join(S.FORMATS)} (vf formats){extra}")
+
+    enc_help = ('let text encoders load for new or changed prompts (~20 GB free RAM). Off: a run whose prompts are '
+                'not all cached stops before anything heavy loads and says so')
+    wm_help = 'leave out the small corner mark (see README: Watermark)'
+
+    b = cmd('build')
+    episode(b)
+    formats(b)
+    b.add_argument('--preview', action='store_true', help='half size, 30 fps: a quick review render')
+    b.add_argument('--force', action='store_true',
+                   help='write the video even with lint, layout or QC errors (they are still printed)')
+    b.add_argument('--no-cache', action='store_true', help='ignore the disk caches and recompute everything (slow)')
+    b.add_argument('--no-watermark', action='store_true', help=wm_help)
     b.add_argument('--allow-encode', action='store_true', help=enc_help)
     _detachable(b)
-    sub.add_parser('formats', help='output formats')
-    sub.add_parser('styles', help='visual styles')
-    c = sub.add_parser('clean', help='same as gc --apply (kept for old scripts)')
-    c.add_argument('episode', nargs='?')
-    g = sub.add_parser('gc', help='list (or --apply: move to the Recycle Bin) cache files no latest build uses')
-    g.add_argument('--apply', action='store_true')
-    k = sub.add_parser('keyframes', help='generate only the first frames of AI shots + a review contact sheet')
-    k.add_argument('episode', type=_episode_arg, help='episode.yaml (or its folder)')
-    k.add_argument('--formats', type=_formats_arg, required=True, help='comma list: ' + ','.join(S.FORMATS) +
-                   ' (clip aspect follows it: short = 9:16)')
+    cmd('formats')
+    cmd('styles')
+    g = cmd('gc')
+    g.add_argument('--apply', action='store_true',
+                   help='move the files to the Recycle Bin (default: only list them, a dry run)')
+    k = cmd('keyframes')
+    episode(k)
+    formats(k, extra='; clip aspect follows it: short = 9:16')
     k.add_argument('--allow-encode', action='store_true', help=enc_help)
     _detachable(k)
-    v = sub.add_parser('voices', help='generate (and ASR-check) only the dialogue lines; print their timings')
-    v.add_argument('episode', type=_episode_arg, help='episode.yaml (or its folder)')
+    v = cmd('voices')
+    episode(v)
     _detachable(v)
-    li = sub.add_parser('lint', help='check an episode for authoring mistakes that cause artifacts (no GPU)')
-    li.add_argument('episode', type=_episode_arg, help='episode.yaml (or its folder)')
-    ck = sub.add_parser('check', help='post-render gates: brightness dips, frozen frames, SyncNet lip-sync offset')
-    ck.add_argument('episode', type=_episode_arg, help='episode.yaml (or its folder)')
-    ck.add_argument('--video', default=None, help='default: newest non-phone mp4 under <episode>/out')
-    ck.add_argument('--no-sync', action='store_true', help='skip the SyncNet model run (no GPU)')
-    ru = sub.add_parser('run', help='whole path: gen -> lint -> voices -> keyframes -> cut (vf/runner.py)')
-    ru.add_argument('target', help='<ep>_gen.py or episode.yaml')
-    ru.add_argument('--until', default='keyframes', choices=['gen', 'lint', 'voices', 'keyframes', 'cut', 'framecheck'],
-                    help='last stage to run (default keyframes: stop for the sheet review)')
-    ru.add_argument('--formats', type=_formats_arg, default=None,
-                    help='comma list: ' + ','.join(S.FORMATS) + ' (needed from keyframes on)')
+    li = cmd('lint')
+    episode(li)
+    ck = cmd('check')
+    episode(ck)
+    ck.add_argument('--video', default=None, help='the video to check (default: newest non-phone mp4 in <episode>/out)')
+    ck.add_argument('--no-sync', action='store_true', help='skip the SyncNet lip-sync model (no GPU needed)')
+    ru = cmd('run')
+    ru.add_argument('target', help='<ep>_gen.py (regenerates episode.yaml) or an episode.yaml')
+    ru.add_argument('--until', default='keyframes', choices=runner_stages(), metavar='STAGE',
+                    help=f"last stage: {', '.join(runner_stages())} (default keyframes: stop for the sheet review)")
+    formats(ru, required=False, extra='; needed from keyframes on')
     ru.add_argument('--allow-encode', action='store_true', help=enc_help)
-    ru.add_argument('--preview', action='store_true')
-    ru.add_argument('--detach', action='store_true', help='run under tools/jobwatch.py (survives the session)')
-    ru.add_argument('--no-watermark', action='store_true', help='leave out the small hey24sheep.com/videoforge corner mark (please keep it: README Watermark)')
-    sub.add_parser('doctor', help='check interpreters, venvs, GPU, NVENC, ffmpeg, models, disk')
-    nw = sub.add_parser('new', help='scaffold series/<series>/<ep>/<ep>_gen.py')
-    nw.add_argument('series')
-    nw.add_argument('ep')
-    nw.add_argument('--no', type=int, required=True)
-    nw.add_argument('--title', required=True)
+    ru.add_argument('--preview', action='store_true', help='half size, 30 fps; the cut stage becomes a preview build')
+    ru.add_argument('--detach', action='store_true', help='run as a background job: survives the terminal; '
+                    'follow with vf logs -f, stop with vf stop')
+    ru.add_argument('--no-watermark', action='store_true', help=wm_help)
+    dr = cmd('doctor')
+    dr.add_argument('--json', action='store_true', help='machine-readable output')
+    nw = cmd('new')
+    nw.add_argument('series', help='series folder name under series/ (made if new)')
+    nw.add_argument('ep', help='episode folder name, e.g. ep02')
+    nw.add_argument('--no', type=int, required=True, help='episode number (shown as "EPISODE 2: ...")')
+    nw.add_argument('--title', required=True, help='episode title')
     nw.add_argument('--force', action='store_true', help='scaffold even next to a hand-written episode.yaml')
-    cu = sub.add_parser('cut', help='release cut: series intro (episode name filled in) + episode + outro, check, join, phone copy')
-    cu.add_argument('episode', type=_episode_arg, help='episode.yaml (or its folder)')
-    cu.add_argument('--formats', type=_formats_arg, required=True,
-                    help='comma list: ' + ','.join(S.FORMATS) + ' (one release file + phone copy each)')
+    cu = cmd('cut')
+    episode(cu)
+    formats(cu, extra='; one release file + phone copy each')
     cu.add_argument('--allow-encode', action='store_true', help=enc_help)
     _detachable(cu)
-    cu.add_argument('--skip-build', action='store_true', help='join the newest renders on disk')
-    cu.add_argument('--no-check', action='store_true')
-    cu.add_argument('--phone-mb', type=float, default=28.0)
-    cu.add_argument('--no-watermark', action='store_true', help='leave out the small hey24sheep.com/videoforge corner mark (please keep it: README Watermark)')
-    sq = sub.add_parser('script-qa', help='score script drafts with the local model rubric (vf/gen/scriptqa.py)')
-    sq.add_argument('scripts', nargs='+')
+    cu.add_argument('--skip-build', action='store_true', help='join the newest renders on disk, build nothing')
+    cu.add_argument('--no-check', action='store_true', help='skip vf check on the episode (not recommended)')
+    cu.add_argument('--phone-mb', type=float, default=28.0, metavar='MB',
+                    help='size limit of the phone copy (default 28)')
+    cu.add_argument('--no-watermark', action='store_true', help=wm_help)
+    sq = cmd('script-qa')
+    sq.add_argument('scripts', nargs='+', help='script draft files')
     sq.add_argument('--bible', required=True, help='series bible text file (series/<name>/bible.md)')
     sq.add_argument('--ref', default=None, help='an approved script scored alongside: drafts must reach its mean')
-    sq.add_argument('--json', default=None)
-    sj = sub.add_parser('script-judge', help='judging v2: persona prompts + score table (vf/scriptjudge.py)')
-    sj.add_argument('rest', nargs=argparse.REMAINDER)
-    jd = sub.add_parser('judge', help='every judge in one place: script, dialogue, music, clip, image, video, critics (vf/judge.py)')
-    jd.add_argument('rest', nargs=argparse.REMAINDER)
-    fc = sub.add_parser('framecheck', help='learned frame checker: defect frames, predicted shot scores, fix plan (vf/framecheck.py)')
-    fc.add_argument('rest', nargs=argparse.REMAINDER)
+    sq.add_argument('--json', default=None, metavar='FILE', help='also write the scores to FILE')
     a = ap.parse_args(argv)
     if getattr(a, 'check_only', False):
         return a
@@ -435,7 +457,7 @@ def main(argv=None):
                 ru.error(f'--until {a.until} needs --formats (e.g. --formats short or yt,short)')
             sys.exit(runner.run(a.target, a.until, a.preview, a.detach, formats=a.formats))
         if a.cmd == 'doctor':
-            sys.exit(runner.doctor(log=ui.doctor_line))
+            sys.exit(runner.doctor(log=ui.doctor_line, as_json=a.json))
         sys.exit(runner.new(a.series, a.ep, a.no, a.title, force=a.force))
     if a.cmd == 'cut':
         from .cut import cut
@@ -470,13 +492,9 @@ def main(argv=None):
         for (t0, t1, text, who) in captions.line_timings(spec):
             print(f'{t0:6.2f}-{t1:6.2f} ({t1 - t0:4.2f}s) {who}: {text}')
         return
-    if a.cmd == 'clean':
-        clean(a.episode)
-        return
     if a.cmd == 'gc':
         from .gc import collect
-        collect(apply=a.apply)
-        return
+        sys.exit(1 if collect(apply=a.apply) == -1 else 0)
     if a.cmd == 'styles':
         from .styles import listing
         for k, name, risk in listing():
