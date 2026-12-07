@@ -21,7 +21,7 @@ For creators who make AI video series on one 8 GB NVIDIA card, with no paid APIs
 
 <sub>Made end to end by videoforge on one 8 GB laptop GPU: script, AI shots, original music, grade and titles. Open models only, no stock footage. ▶ <a href="docs/media/showreel.mp4">Watch with sound</a> · spec: <a href="series/showreel/reel/episode.yaml">series/showreel/reel/episode.yaml</a></sub>
 
-[Quickstart](#-quickstart-5-minutes) · [Features](#-features) · [Why](#-why-videoforge) · [Setup](docs/setup.md) · [Create](#-create-a-series-and-an-episode) ·
+[Quickstart](#-quickstart-first-video-in-about-5-minutes) · [Features](#-features) · [Why](#-why-videoforge) · [Setup](docs/setup.md) · [Create](#-create-a-series-and-an-episode) ·
 [Release](#-render-check-release) · [GUI](#️-gui) · [MCP](#-mcp-server-let-an-ai-agent-run-the-studio) ·
 [Reference](#-reference) · [License](#-license-attribution-and-support)
 
@@ -29,48 +29,54 @@ For creators who make AI video series on one 8 GB NVIDIA card, with no paid APIs
 
 ---
 
-## ⚡ Quickstart (5 minutes)
+## ⚡ Quickstart: first video in about 5 minutes
 
-**You need:** Windows 10/11, an NVIDIA GPU with 8 GB+ VRAM, Python 3.12, git, ffmpeg, and ~150 GB free disk for the
-AI models. Missing a tool? Install all three in one line, then open a new terminal:
-```bat
+**You need:** Windows 10/11, an NVIDIA GPU with 8 GB+ VRAM and a recent driver, Python 3.12, git and ffmpeg.
+Missing a tool? Install all three in one line, then open a new terminal:
+```powershell
 winget install Python.Python.3.12 Git.Git Gyan.FFmpeg
 ```
 No NVIDIA GPU, or not on Windows? Lint, CPU rendering and the GUI still work: [CPU only](docs/setup.md#cpu-only).
+Every command below works in PowerShell and in cmd.
 
 **1. Get it**
-```bat
+```powershell
 git clone https://github.com/hey24sheep/videoforge.git
 cd videoforge
 ```
 
-**2. Install**: the `vf` command, the AI environments, tool repos and helper binaries, into one AI folder you pick
-(safe to run again):
-```bat
-powershell -ExecutionPolicy Bypass -File setup\install.ps1 -AiRoot D:\videoforge-ai
-```
-Only want to try it first? `py -3.12 -m pip install -e ".[gpu]"` installs just `vf` in a minute or two; run the
-installer later for the AI stages. The slow part of the full install is downloading PyTorch for each AI environment;
-model weights download on first use.
-
-**3. Check** (open a new terminal first):
-```bat
-vf setup            &:: what this machine can run, where the AI folders are, what to fix
-vf setup --apply    &:: save the suggested settings
+**2. Install the `vf` command** (1-2 minutes):
+```powershell
+py -3.12 -m pip install -e ".[gpu]"
 ```
 
-**4. First video**: the demo episode uses bundled media, no AI models (~10 s on the GPU):
-```bat
+**3. Check this machine**: what it can run, what is missing, and the fix for each problem:
+```powershell
+vf setup
+```
+If `vf` is not found, use `py -3.12 -m vf setup` (and `py -3.12 -m vf` for every other command).
+
+**4. First video**: the demo episode uses bundled media and no AI models (~10 s on the GPU):
+```powershell
 vf build series/demo/ep01 --formats short --preview
-vf gui
 ```
-The video lands in `series/demo/ep01/out/`. `vf gui` does the same in the browser, step by step.
+Open `series/demo/ep01/out/demo_episode_01_short_preview.mp4` (a half-size preview). Prefer the browser? `vf gui`
+shows every step with its preview; it keeps running until you press Ctrl+C.
 
-**Next:** `vf new <series> <ep> --no 1 --title "Pilot"`, write the beats (worked example:
+**Then, for AI generation** (voices, key frames, clips, music): one installer sets up the AI environments, tool repos
+and helper binaries in a folder you pick. Plan for 30-90 minutes and ~20 GB of downloads (mostly PyTorch); model
+weights come later, on first use, up to ~150 GB in total. Use a folder on a drive with that much space, not OneDrive:
+```powershell
+powershell -ExecutionPolicy Bypass -File setup\install.ps1 -AiRoot C:\videoforge-ai
+```
+Open a new terminal and run `vf setup` again. `vf setup --apply` saves the settings it suggests to `vf.config.json`
+(the AI folder it found, a VRAM cap on smaller cards); it never changes Windows settings.
+
+**Make your own episode:** `vf new <series> <ep> --no 1 --title "Pilot"`, write the beats (worked example:
 [series/demo/ep02/ep02_gen.py](series/demo/ep02/ep02_gen.py)), then
-`vf run series/<series>/<ep> --formats short --allow-encode`: it stops at the key-frame sheet for your review; add
-`--until cut` for the finished video. Every setting, the manual install and the thermal guard:
-[docs/setup.md](docs/setup.md).
+`vf run series/<series>/<ep> --formats short --allow-encode`. It stops at the key-frame sheet for your review; add
+`--until cut` for the finished video. The first run downloads models and needs ~20 GB of free RAM for the text
+encoders. Manual install, every setting and the thermal guard: [docs/setup.md](docs/setup.md).
 
 ---
 

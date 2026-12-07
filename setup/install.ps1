@@ -24,6 +24,12 @@ foreach ($exe in 'py', 'git', 'ffmpeg') {
         throw "$exe is not on PATH. Install the prerequisites, open a new terminal, run this again:`n  winget install Python.Python.3.12 Git.Git Gyan.FFmpeg"
     }
 }
+& py -3.12 --version *> $null
+if ($LASTEXITCODE -ne 0) { throw "Python 3.12 not found. Install it, open a new terminal, run this again:`n  winget install Python.Python.3.12" }
+$global:LASTEXITCODE = 0
+if (-not (Get-Command nvidia-smi -ErrorAction SilentlyContinue)) {
+    Write-Host 'warning: nvidia-smi not found: no NVIDIA driver? The AI stages need one (install the latest NVIDIA driver).' -ForegroundColor Yellow
+}
 
 Step "render environment: pip install -e .[gpu] (in $repo)" { py -3.12 -m pip install -e "$repo[gpu]" }
 Step "gguf into $repo\.pydeps" { py -3.12 -m pip install --target "$repo\.pydeps" gguf==0.19.0 }
@@ -40,7 +46,7 @@ foreach ($k in $venvs.Keys) {
         Step "venv $k at $dir" { py -3.12 -m venv "$dir" }
     }
     $index = "https://download.pytorch.org/whl/$($venvs[$k])"
-    Step "packages for $k (torch $($venvs[$k]))" {
+    Step "packages for $k (torch $($venvs[$k]); several minutes, a few GB)" {
         & (Join-Path $dir 'Scripts\pip.exe') install -r (Join-Path $repo "setup\requirements-$k.txt") --extra-index-url $index
     }
 }

@@ -1,10 +1,10 @@
 # Setup in detail
 
-The short path is the [Quickstart](../README.md#-quickstart-5-minutes): prerequisites, `setup\install.ps1`, `vf setup`, first video.
+The short path is the [Quickstart](../README.md#-quickstart-first-video-in-about-5-minutes): prerequisites, `setup\install.ps1`, `vf setup`, first video.
 This page has what the installer does step by step (to do it by hand or fix one part), the CPU-only option, every
 setting and the thermal guard.
 
-`setup\install.ps1` runs steps 2-4 below in order and prints each one; `-DryRun` only prints them, `-Optional` adds the
+`setup\install.ps1` runs steps 2-4 below in order (all but MuseTalk and LatentSync) and prints each one; `-DryRun` only prints them, `-Optional` adds the
 `judge` venv, `-AiRoot <folder>` picks the AI root. Steps that are already done are skipped, so run it again after a
 failure.
 
@@ -35,10 +35,11 @@ demo episode (60 s, 540x960 preview): GPU + NVENC 9 s; CPU + libx264 12 min 44 s
 CPU-encoded segments get their own cache key, so they never mix with NVENC ones.
 
 ## 2. Get the code and the render environment
-Already done if you followed the [Quickstart](../README.md#-quickstart-5-minutes). On Windows with several Pythons, install into 3.12:
-```bat
-py -3.12 -m pip install -e ".[gpu]"    &:: numpy, scipy, pillow, pyyaml, opencv, cupy-cuda12x; adds the `vf` command
+Already done if you followed the [Quickstart](../README.md#-quickstart-first-video-in-about-5-minutes). On Windows with several Pythons, install into 3.12:
+```powershell
+py -3.12 -m pip install -e ".[gpu]"
 ```
+This installs numpy, scipy, pillow, pyyaml, opencv and cupy-cuda12x, and adds the `vf` command.
 `vf.cmd` in the repo root runs `python -m vf`; put the repo folder on the PATH to call it from anywhere.
 
 ## 3. Create the AI environments
@@ -52,17 +53,18 @@ The AI stages live in separate venvs, so their torch versions never clash. The e
 | `music` | music (ACE-Step 1.5) | cu128 |
 | `judge` | optional: acting judge for voice takes (Step-Audio-2-mini, 4-bit) | cu126 |
 
-First pick one folder for all AI venvs, tools and models, the **AI root**, and tell videoforge where it is:
-```bat
-setx VF_AI_ROOT "E:\ai"
-:: any folder; default D:\claude_work\hero_film. Open a new terminal after setx.
+Skip this step if you ran the installer. By hand: pick one folder for all AI venvs, tools and models, the
+**AI root** (any drive with ~150 GB free, not OneDrive), and tell videoforge where it is. In PowerShell:
+```powershell
+$env:VF_AI_ROOT = 'C:\videoforge-ai'
+setx VF_AI_ROOT $env:VF_AI_ROOT
 ```
-Then create the venvs inside it:
-```bat
-py -3.12 -m venv %VF_AI_ROOT%\tools\envs\gen
-%VF_AI_ROOT%\tools\envs\gen\Scripts\pip install -r setup/requirements-gen.txt --extra-index-url https://download.pytorch.org/whl/cu128
-:: repeat for tts (use .../whl/cu124), talk, music, and optionally judge (.../whl/cu126)
+(`setx` saves it for new terminals; the first line sets it for this one.) Then create the venvs inside it:
+```powershell
+py -3.12 -m venv "$env:VF_AI_ROOT\tools\envs\gen"
+& "$env:VF_AI_ROOT\tools\envs\gen\Scripts\pip" install -r setup/requirements-gen.txt --extra-index-url https://download.pytorch.org/whl/cu128
 ```
+Repeat for `tts` (`.../whl/cu124`), `talk`, `music`, and optionally `judge` (`.../whl/cu126`).
 Every path below is relative to the AI root, written `<AI_ROOT>`. All stages, tools and model paths follow
 `VF_AI_ROOT`; the variables in [Configuration](#configuration) override single paths.
 
