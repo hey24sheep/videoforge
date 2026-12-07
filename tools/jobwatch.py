@@ -7,11 +7,15 @@ exited at 18:34:51, Windows killed the whole process tree: ffmpeg died first, th
 
   run     start a command fully detached (own process group, breaks away from the caller's job object), log to a file,
           record pid/exit code in jobs/<id>.json. The job survives the session, the terminal and the app closing.
-  check   report every recent job: running / STALLED / ok / FAILED (with the known cause and the fix) / KILLED (died
-          without an exit code: session end, reboot, user). Prints the exact resume command. Exit 1 when something
-          needs action. Run by the SessionStart hook (startup, resume, compact) in ~/.claude/settings.json.
+          Its runner holds the GPU job slot (vf/procid.py) for life: a second launch, or a terminal vf build, is
+          refused (exit 2) while it runs. --no-slot: a CPU job that may run beside it.
+  check   report every recent job: running / STALLED / ok / FAILED (with the known cause of its last attempt and the
+          fix) / KILLED (died without an exit code: session end, reboot, user). Prints the exact resume command. Exit 1
+          when something needs action. Run by the SessionStart hook (startup, resume, compact) in ~/.claude/settings.json.
   restart re-launch KILLED or transient-FAILED resumable jobs (builds are cache-backed, so a rerun only redoes the
-          missing work), only when the GPU is clear and no other job is running.
+          missing work), only when the GPU is clear and no other job is running; at most MAX_RESTARTS times per job,
+          and never again for the cause that ended the last restart (--force overrides both).
+  stop    stop a job: Ctrl+C first, the whole tree by force after --grace s; exit 1 when a process survived.
 
   python tools/jobwatch.py run --name ep02_build --resumable -- python -m vf build series/.../episode.yaml --formats short
   python tools/jobwatch.py check [--hours 48] [--stall-min 12]
@@ -30,7 +34,8 @@ import sys
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-JOBS = os.path.join(ROOT, 'jobs')
+JOBS = os.environ.get('VF_JOBS_DIR') or os.path.join(ROOT, 'jobs')   # VF_JOBS_DIR: tests, other checkouts
+MAX_RESTARTS = 3   # automatic restarts of one job; past it (or the same cause twice) a person looks at the log
 DETACHED_PROCESS = 0x00000008
 CREATE_NEW_PROCESS_GROUP = 0x00000200
 CREATE_BREAKAWAY_FROM_JOB = 0x01000000
@@ -59,23 +64,25 @@ CAUSES = [
 ]
 
 
-def _alive(pid):
-    if not pid:
-        return False
-    if os.name != 'nt':
-        try:
-            os.kill(int(pid), 0)
-            return True
-        except OSError:
-            return False
-    k = ctypes.windll.kernel32
-    h = k.OpenProcess(0x1000, False, int(pid))  # PROCESS_QUERY_LIMITED_INFORMATION
-    if not h:
-        return False
-    code = ctypes.c_ulong()
-    ok = k.GetExitCodeProcess(h, ctypes.byref(code))
-    k.CloseHandle(h)
-    return bool(ok) and code.value == 259  # STILL_ACTIVE
+def _die(msg, code=2):
+    """One FAIL line (the vf CLI contract: 2 = usage problem or busy, 1 = a gate failed) and exit."""
+    print(f'FAIL {msg}', file=sys.stderr, flush=True)
+    sys.exit(code)
+
+
+_PROCID = []
+
+
+def _p():
+    """vf/procid.py (pid identity, tree stop, the GPU job slot), loaded by path once."""
+    if not _PROCID:
+        _PROCID.append(_vf_module('procid'))
+    return _PROCID[0]
+
+
+def _alive(pid, since=None):
+    """pid runs and is the process the record meant (born by `since`): pids are reused."""
+    return bool(pid) and _p().alive(pid, since)
 
 
 def _load(path):
@@ -87,9 +94,26 @@ def _load(path):
 
 def _save(job):
     os.makedirs(JOBS, exist_ok=True)
-    tmp = os.path.join(JOBS, job['id'] + '.json.tmp')
-    json.dump(job, open(tmp, 'w', encoding='utf-8'), indent=1)
+    tmp = os.path.join(JOBS, f"{job['id']}.json.{os.getpid()}.tmp")   # runner and launcher may save at once
+    with open(tmp, 'w', encoding='utf-8') as f:
+        json.dump(job, f, indent=1)
     os.replace(tmp, os.path.join(JOBS, job['id'] + '.json'))
+
+
+def _create(job):
+    """Write a new job record under a unique id (O_EXCL: two launches in the same second never share one)."""
+    import secrets
+    os.makedirs(JOBS, exist_ok=True)
+    base = job['id']
+    while True:
+        job['id'] = f'{base}_{secrets.token_hex(2)}'
+        try:
+            fd = os.open(os.path.join(JOBS, job['id'] + '.json'), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            continue
+        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+            json.dump(job, f, indent=1)
+        return job
 
 
 def _tail(path, n=40000):
@@ -116,20 +140,106 @@ def _spawn(argv, log=None):
         return subprocess.Popen(argv, creationflags=flags, **kw)
 
 
+# per-process names a restart must not freeze; thermal limits always come from the current settings
+_NO_SNAPSHOT = {'VF_JOB', 'VF_JOB_ID', 'VF_SLOT_PID', 'VF_CWD'}
+
+
+def _snapshot(extra):
+    """The launch environment kept in the job record: every VF_* (a restart keeps --no-watermark, --allow-encode ...)
+    except the thermal group (safety limits are read fresh), then the --env values."""
+    try:
+        thermal = {n for n, d, g, h in _vf_module('config').SETTINGS if g == 'thermal'}
+    except Exception:
+        thermal = set()
+    env = {k: v for k, v in os.environ.items() if k.startswith('VF_') and k not in _NO_SNAPSHOT | thermal}
+    env.update(extra)
+    return env
+
+
+def _sensors_or_die():
+    """A guarded job on a machine where no temperature sensor reads would wait (fail closed) for ever holding the slot."""
+    try:   # vf.config.json may turn the guard off (a real environment variable still wins)
+        _vf_module('config').apply()
+    except Exception:
+        pass
+    if os.environ.get('VF_THERMAL', '1') == '0':
+        return
+    try:
+        ok = bool(_vf_module('thermal').read())
+    except Exception:
+        ok = False
+    if not ok:
+        _die('no temperature sensor reads on this machine, so a guarded job would wait for ever (fail closed). '
+             'Check: vf thermal. On a machine without sensors run it with VF_THERMAL=0 '
+             '(or vf config set VF_THERMAL 0 --force)')
+
+
+def busy(exclude=None, hours=48):
+    """Ids of live GPU jobs: the slot holder (vf/procid.py), plus jobwatch jobs and terminal builds whose records say
+    they still run (jobs started by an older vf hold no slot). `exclude`: a job id to leave out (our own)."""
+    P = _p()
+    ids = []
+    o = P.holder()
+    if o is not None and o.get('pid') != os.getpid():
+        ids.append(o.get('job') or (f"pid {o['pid']}" if o.get('pid') else 'a job that is starting'))
+    for j in _recent(hours):
+        if j['id'] != exclude and j.get('slot', True) and classify(j, 10 ** 9)['alive']:
+            ids.append(j['id'])
+    d = P.builds_dir()
+    for f in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+        b = _load(os.path.join(d, f)) if f.endswith(('.json', '.term')) else None
+        if isinstance(b, dict) and not b.get('job') and b.get('pid') != os.getpid() and \
+                _alive(b.get('pid'), b.get('since')):
+            ids.append(f"pid {b['pid']}")
+    return list(dict.fromkeys(ids))
+
+
+def _launch(job, fresh):
+    """Start the job's runner. A GPU job (slot on) goes through the launch gate: refused while the slot or any live job
+    holds the GPU; else the record is written, the runner started, and the gate kept until the runner holds the slot,
+    so a second launch can never slip in between (2026-12-07: two --detach launches in one second both started)."""
+    P = _p()
+    slot = job.get('slot', True)
+    _sensors_or_die()
+    gate = P.gate() if slot else None
+    if slot and gate is None:
+        _die('another job is starting: one GPU job at a time (vf status)')
+    try:
+        if slot:
+            b = busy(exclude=job.get('id'))
+            if b:
+                _die(f"another job is running ({', '.join(b)}): one GPU job at a time. vf wait waits for it; "
+                     'vf stop <id> stops it')
+        if fresh:
+            _create(job)
+            job['log'] = job['log'] or os.path.join(JOBS, job['id'] + '.log')
+        _save(job)
+        p = _spawn([sys.executable, os.path.abspath(__file__), '_runner', job['id']])
+        job.update(runner_pid=p.pid, runner_since=time.time())
+        _save(job)
+        t = time.time() + 120
+        while slot and time.time() < t and p.poll() is None:   # hand the slot over before anyone else may look
+            o = P.holder()
+            if o and o.get('pid') == p.pid:
+                break
+            time.sleep(0.05)
+        return p
+    finally:
+        P.unlock(gate)
+
+
 def cmd_run(a):
     argv = a.argv[1:] if a.argv and a.argv[0] == '--' else a.argv
     if not argv:
-        sys.exit('nothing to run')
-    jid = time.strftime('%Y%m%d_%H%M%S') + '_' + re.sub(r'[^A-Za-z0-9_-]', '_', a.name)
-    log = os.path.abspath(a.log or os.path.join(JOBS, jid + '.log'))
+        _die('nothing to run')
     env = {k: v for k, v in (e.split('=', 1) for e in a.env)}
-    job = dict(id=jid, name=a.name, argv=argv, cwd=ROOT, log=log, env=env, resumable=a.resumable,
-               started=time.time(), status='starting', runner_pid=None, pid=None, rc=None, ended=None, restarts=0)
-    _save(job)
-    p = _spawn([sys.executable, os.path.abspath(__file__), '_runner', jid])
-    job['runner_pid'] = p.pid
-    _save(job)
-    print(f'started {jid} (runner pid {p.pid})\n  log: {log}\n  follow: vf logs {jid} -f   status: vf status'
+    job = dict(id=time.strftime('%Y%m%d_%H%M%S') + '_' + re.sub(r'[^A-Za-z0-9_-]', '_', a.name), name=a.name,
+               argv=argv, cwd=ROOT, log=os.path.abspath(a.log) if a.log else None, env=_snapshot(env),
+               resumable=a.resumable, slot=not a.no_slot, started=time.time(), status='starting', runner_pid=None,
+               pid=None, rc=None, ended=None, restarts=0)
+    p = _launch(job, fresh=True)
+    jid = job['id']
+    print(f"started {jid} (runner pid {p.pid})\n  log: {job['log']}\n  follow: vf logs {jid} -f   status: vf status"
           f'   stop: vf stop {jid}')
 
 
@@ -146,9 +256,18 @@ def cmd_runner(a):
     """Detached supervisor: run the job, wait, record the exit code (a killed runner leaves rc None = KILLED)."""
     path = os.path.join(JOBS, a.id + '.json')
     job = _load(path)
+    if job.get('slot', True):   # the launcher holds the gate: take the slot it hands over, keep it for life
+        held = _p().take_slot(dict(job=job['id'], name=job.get('name'), cmd='job'), successor=True)
+        if held:
+            with open(job['log'], 'ab') as out:
+                out.write(f"\n=== jobwatch: the GPU job slot is held by {', '.join(held)}; job not started\n".encode())
+            job.update(rc=97, ended=time.time(), status='failed')
+            _save(job)
+            return
     env = dict(os.environ)
     env['PYTHONUNBUFFERED'] = '1'
     env['VF_JOB'] = '1'   # vf keeps full tracebacks in job logs: check/watch classify failures from them
+    env['VF_JOB_ID'] = job['id']
     try:   # thread pools match the thermal guard's core cap (torch/numpy default to every core and spin on fewer)
         n = str(_vf_module('thermal').limits()['cores'])
         for k in ('OMP_NUM_THREADS', 'MKL_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'NUMEXPR_NUM_THREADS'):
@@ -182,7 +301,9 @@ def cmd_runner(a):
             thermal.wait_cool(log=note, what='job start')   # 2. start only on a cool machine
         p = subprocess.Popen(job['argv'], cwd=job['cwd'], env=env, stdin=subprocess.DEVNULL, stdout=out,
                              stderr=subprocess.STDOUT)
-        job.update(pid=p.pid, status='running')
+        job = _load(path) or job   # keep fields the launcher wrote meanwhile
+        job.update(pid=p.pid, pid_since=time.time(), runner_pid=os.getpid(), status='running',
+                   runner_since=job.get('runner_since') or time.time())
         _save(job)
         guard = None
         if thermal:
@@ -213,21 +334,33 @@ def _boot_time():
     return time.time() - ctypes.windll.kernel32.GetTickCount64() / 1000.0
 
 
+def _cause(tail):
+    """The failure cause of the LAST attempt: the log is appended across restarts, so only text after the last
+    `=== jobwatch start` counts, and the cause matched latest in it wins (an early warning is not the failure)."""
+    i = tail.rfind('=== jobwatch start')
+    txt = tail[i:] if i >= 0 else tail   # no marker in the tail: the whole tail is the last attempt
+    best = None
+    for rx, label, transient, hint in CAUSES:
+        m = None
+        for m in re.finditer(rx, txt):
+            pass
+        if m and (best is None or m.start() > best[0]):
+            best = (m.start(), dict(label=label, transient=transient, hint=hint))
+    return best[1] if best else None
+
+
 def classify(job, stall_min):
     # a job started before the last boot cannot be alive: after a reboot Windows hands its old pids to other
     # processes (2026-11-08: audiodg/svchost made two dead jobs look 'running' and blocked the restart)
     # a recorded exit code + end time is final: Windows reuses pids, so a new process could make it look alive
     finished = job.get('rc') is not None and job.get('ended')
     alive = not finished and job.get('started', 0) > _boot_time() and (
-        _alive(job.get('pid')) or _alive(job.get('runner_pid')))
+        _alive(job.get('pid'), job.get('pid_since')) or _alive(job.get('runner_pid'), job.get('runner_since')))
     tail = _tail(job['log'])
     age = (time.time() - os.path.getmtime(job['log'])) / 60 if os.path.exists(job['log']) else None
     cause = None
     if job.get('rc') not in (None, 0) or (not alive and job.get('rc') is None):
-        for rx, label, transient, hint in CAUSES:
-            if re.search(rx, tail):
-                cause = dict(label=label, transient=transient, hint=hint)
-                break
+        cause = _cause(tail)
     if alive:
         st = 'STALLED' if age is not None and age > stall_min else 'running'
     elif job.get('status') == 'stopped':
@@ -286,7 +419,9 @@ def cmd_check(a):
             for ln in c['last']:
                 print('   | ' + ln[:200])
             if j.get('resumable') and tag != 'STALLED':
-                print('   RESTART NEEDED: python tools/jobwatch.py restart --id ' + j['id'])
+                why = _no_restart(j, c)
+                print('   ' + (f'NO AUTO RESTART: {why}; read the log, fix the cause, then restart it by hand with --force'
+                               if why else 'RESTART NEEDED: python tools/jobwatch.py restart --id ' + j['id']))
     others = _orphan_builds()
     known = {str(j.get('pid')) for j in jobs}
     others = [o for o in others if o.split('\t')[0] not in known and 'jobwatch' not in o]
@@ -308,64 +443,77 @@ def _gpu_used_mib():
         return None
 
 
+def _due(j, c):
+    """A resumable job that died (KILLED) or failed on a transient cause."""
+    return j.get('resumable') and (c['status'] == 'KILLED' or (c['status'] == 'FAILED' and c['cause']
+                                                                and c['cause']['transient']))
+
+
+def _no_restart(j, c):
+    """Why an automatic restart must not happen (endless restart loops), or None."""
+    if j.get('restarts', 0) >= MAX_RESTARTS:
+        return f"restarted {j['restarts']} times already"
+    label = c['cause']['label'] if c['cause'] else None
+    if label and label == j.get('restart_cause'):
+        return f'the same cause as before the last restart ({label})'
+    return None
+
+
 def cmd_restart(a):
-    jobs = _recent(a.hours)
-    if any(classify(j, 10 ** 9)['alive'] for j in jobs):
-        sys.exit('a job is still running: not restarting anything (one heavy GPU job at a time)')
-    def _due(j):
+    # an explicit id is looked up in all of jobs/ (vf restart <id> finds older jobs too); the newest-due scan keeps the window
+    jobs = _recent(a.hours if not a.id else 24 * 365 * 10)
+    due = []
+    for j in reversed(jobs):   # newest first: a restart without an id takes the most recent job that needs it
+        if a.id and a.id not in j['id']:
+            continue
         c = classify(j, 10 ** 9)
-        return j.get('resumable') and (c['status'] == 'KILLED' or (c['status'] == 'FAILED' and c['cause'] and c['cause']['transient']))
-    if not any(_due(j) for j in jobs if not a.id or j['id'] == a.id):
+        if not _due(j, c):
+            continue
+        why = None if a.force else _no_restart(j, c)
+        if why:
+            print(f"not restarting {j['id']}: {why} (read the log; --force restarts it anyway)")
+            continue
+        due.append((j, c))
+    if not due:
         print('nothing to restart: no killed or transient-failed resumable job' + (f' {a.id}' if a.id else ''))
         return   # a no-op, not a failure (exit 0)
     gpu = _gpu_used_mib()
-    if gpu is None or gpu > 600:
-        sys.exit(f'GPU not clear ({gpu if gpu is not None else "no nvidia-smi"} MiB used): not restarting')
-    for j in reversed(jobs):   # newest first: a restart without an id takes the most recent job that needs it
-        if a.id and j['id'] != a.id:
-            continue
-        c = classify(j, 10 ** 9)
-        ok = c['status'] == 'KILLED' or (c['status'] == 'FAILED' and c['cause'] and c['cause']['transient'])
-        if not (j.get('resumable') and ok):
-            continue
-        if c['cause'] and 'gen worker' in c['cause']['hint']:
-            subprocess.run([sys.executable, '-c', 'from vf.gen.bridge import stop_gen; stop_gen()'], cwd=ROOT)
-        j.update(status='restarting', restarts=j.get('restarts', 0) + 1, rc=None, ended=None, started=time.time())
-        _save(j)
-        p = _spawn([sys.executable, os.path.abspath(__file__), '_runner', j['id']])
-        j['runner_pid'] = p.pid
-        _save(j)
-        print(f"restarted {j['id']} (runner pid {p.pid}); log {j['log']}")
-        return
-    print('nothing to restart')
-
-
-def _kill_tree(pid):
-    if not pid:
-        return
-    if os.name == 'nt':   # /T: the whole tree (ffmpeg, gen children); /F works on thermal-suspended processes too
-        subprocess.run(['taskkill', '/PID', str(pid), '/T', '/F'], capture_output=True)
-    else:
-        import signal
-        try:
-            os.killpg(os.getpgid(int(pid)), signal.SIGTERM)
-        except (OSError, ProcessLookupError):
-            pass
+    if gpu is None:
+        print('note: no nvidia-smi here, so the GPU memory cannot be checked; the job slot decides')
+    elif gpu > 600:
+        _die(f'GPU not clear ({gpu} MiB used): not restarting', 1)
+    j, c = due[0]
+    if c['cause'] and 'gen worker' in c['cause']['hint']:
+        subprocess.run([sys.executable, '-c', 'from vf.gen.bridge import stop_gen; stop_gen()'], cwd=ROOT)
+    j.update(status='restarting', restarts=j.get('restarts', 0) + 1, rc=None, ended=None, started=time.time(),
+             pid=None, pid_since=None, restart_cause=c['cause']['label'] if c['cause'] else None)
+    p = _launch(j, fresh=False)   # refused (exit 2) while another job holds the GPU
+    print(f"restarted {j['id']} (runner pid {p.pid}); log {j['log']}")
 
 
 def cmd_stop(a):
-    """Stop a job on purpose: runner first (so it cannot record a failure), then the job's process tree. Cached work
-    is kept; the job is marked stopped and `restart` leaves it alone."""
+    """Stop a job on purpose: the job's tree first, gracefully (Ctrl+C), by force after --grace s, then the runner (it
+    holds the GPU slot until the tree is gone). Cached work is kept; the job is marked stopped and `restart` leaves it
+    alone. Exit 1 when a process survived."""
     jobs = [j for j in _recent(a.hours) if a.id in j['id']]
     if len(jobs) != 1:
-        sys.exit(f"{'no job' if not jobs else 'several jobs'} matching {a.id!r} in the last {a.hours:g} h"
-                 + (': ' + ', '.join(j['id'] for j in jobs) if jobs else ''))
+        _die(f"{'no job' if not jobs else 'several jobs'} matching {a.id!r} in the last {a.hours:g} h"
+             + (': ' + ', '.join(j['id'] for j in jobs) if jobs else ''))
     j = jobs[0]
-    if not classify(j, 10 ** 9)['alive']:
-        print(f"{j['id']} is not running ({classify(j, 10 ** 9)['status']}): nothing to stop")
+    c = classify(j, 10 ** 9)
+    if not c['alive']:
+        print(f"{j['id']} is not running ({c['status']}): nothing to stop")
         return
-    _kill_tree(j.get('runner_pid'))
-    _kill_tree(j.get('pid'))
+    P = _p()
+    gone = True
+    if _alive(j.get('pid'), j.get('pid_since')):
+        gone = P.kill_tree(j['pid'], grace=a.grace)
+    if _alive(j.get('runner_pid'), j.get('runner_since')):
+        gone = P.kill_tree(j['runner_pid'], grace=min(a.grace, 2.0), interrupt=False) and gone
+    if not gone:
+        _die(f"{j['id']}: some of its processes are still running (pid {j.get('pid')}, runner {j.get('runner_pid')}); "
+             'end them in the task manager', 1)
+    j = _load(os.path.join(JOBS, j['id'] + '.json')) or j   # the runner may have recorded the exit meanwhile
     j.update(status='stopped', rc=130, ended=time.time(), resumable=False)
     _save(j)
     with open(j['log'], 'ab') as out:
@@ -486,6 +634,7 @@ def main():
     r.add_argument('--log', default=None)
     r.add_argument('--env', action='append', default=[], help='KEY=VALUE (repeatable)')
     r.add_argument('--resumable', action='store_true', help='safe to rerun after a crash (cache-backed vf builds)')
+    r.add_argument('--no-slot', action='store_true', help='a CPU job: runs beside a GPU job (no GPU job slot)')
     r.add_argument('argv', nargs=argparse.REMAINDER)
     rn = sub.add_parser('_runner')
     rn.add_argument('id')
@@ -495,6 +644,7 @@ def main():
     rs = sub.add_parser('restart')
     rs.add_argument('--id', default=None)
     rs.add_argument('--hours', type=float, default=48)
+    rs.add_argument('--force', action='store_true', help=f'restart past the cap ({MAX_RESTARTS}) or a repeated cause')
     w = sub.add_parser('watch')
     w.add_argument('--id', required=True)
     w.add_argument('--stall-min', type=float, default=5)
@@ -503,6 +653,7 @@ def main():
     sp = sub.add_parser('stop', help='stop a running job (id or a unique part of it)')
     sp.add_argument('--id', required=True)
     sp.add_argument('--hours', type=float, default=48)
+    sp.add_argument('--grace', type=float, default=10.0, help='seconds for a clean stop before the tree is killed')
     a = ap.parse_args()
     dict(run=cmd_run, _runner=cmd_runner, check=cmd_check, restart=cmd_restart, watch=cmd_watch, stop=cmd_stop)[a.cmd](a)
 

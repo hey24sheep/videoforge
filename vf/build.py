@@ -102,9 +102,6 @@ def _record_manifest(spec, results, wav, preview=False):
     os.replace(tmp, p)
 
 
-BUILDS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'cache', 'builds')
-
-
 class _Tee:
     """A stream that also writes to a log file (the terminal keeps its colours; the log gets the same text)."""
     def __init__(self, s, f):
@@ -124,25 +121,39 @@ class _Tee:
         return getattr(self._s, k)
 
 
-def _register_build(path=None, formats=None, preview=False):
-    """cache/builds/<pid>.json while a build runs: vf/gc.py refuses to collect while any OTHER build is live (its new
-    files are in no manifest yet); vf status / the GUI name a terminal build from its episode and formats."""
-    os.makedirs(BUILDS, exist_ok=True)
+_REG = {}
+
+
+def _register_build(path=None, formats=None, preview=False, cmd='build'):
+    """cache/builds/<pid>.json while a GPU command runs: vf/gc.py refuses to collect while any OTHER build is live (its
+    new files are in no manifest yet); vf status / the GUI name a terminal command from its episode and formats.
+    vf cut / vf run write <pid>.term instead: gc must not wait for them (their child builds register themselves).
+    Returns False when this process is registered already (the caller then leaves the record alone)."""
+    if _REG:
+        return False
+    from .procid import builds_dir
+    d = builds_dir()
+    os.makedirs(d, exist_ok=True)
     log = None
-    if not os.environ.get('VF_JOB'):   # a terminal build: copy vf's own lines to a log `vf logs pid N` can follow
-        log = os.path.join(BUILDS, f'{os.getpid()}.log')
+    if not os.environ.get('VF_JOB'):   # a terminal command: copy vf's own lines to a log `vf logs pid N` can follow
+        log = os.path.join(d, f'{os.getpid()}.log')
         f = open(log, 'w', encoding='utf-8', buffering=1)
         for name in ('stdout', 'stderr'):
             setattr(sys, name, _Tee(getattr(sys, name), f))
-    json.dump(dict(pid=os.getpid(), since=time.time(), episode=os.path.abspath(path) if path else None,
-                   formats=formats, preview=preview, job=bool(os.environ.get('VF_JOB')), log=log),
-              open(os.path.join(BUILDS, f'{os.getpid()}.json'), 'w'))
+    _REG['path'] = os.path.join(d, f"{os.getpid()}.{'term' if cmd in ('cut', 'run') else 'json'}")
+    with open(_REG['path'], 'w') as f:
+        json.dump(dict(pid=os.getpid(), since=time.time(), cmd=cmd, episode=os.path.abspath(path) if path else None,
+                       formats=formats, preview=preview, job=bool(os.environ.get('VF_JOB')), log=log), f)
+    return True
 
 
 def _unregister_build():
-    for ext in ('json', 'log'):
+    p = _REG.pop('path', None)
+    if not p:
+        return
+    for x in (p, os.path.splitext(p)[0] + '.log'):
         try:
-            os.remove(os.path.join(BUILDS, f'{os.getpid()}.{ext}'))
+            os.remove(x)
         except OSError:
             pass
 
@@ -180,8 +191,28 @@ def _episode_arg(p):
     return q
 
 
+GPU_CMDS = ('build', 'keyframes', 'voices', 'cut', 'run')
+
+
+def gpu_slot(cmd, episode=None, formats=None, preview=False):
+    """One GPU job at a time, terminal commands included: hold the GPU job slot (vf/procid.py) for this process's life,
+    or refuse (exit 2) naming the job that has it. A job's own vf commands and vf run's stages run inside their
+    parent's slot (VF_SLOT_PID)."""
+    from . import procid
+    from .status import _jobwatch
+    from .ui import UsageError
+    me = os.environ.get('VF_JOB_ID')
+    held = procid.take_slot(dict(cmd=cmd, job=me, episode=os.path.abspath(episode) if episode else None,
+                                 formats=formats, preview=preview),
+                            extra=lambda: _jobwatch().busy(exclude=me))
+    if held:
+        raise UsageError(f"another job is running ({', '.join(held)}): one GPU job at a time. "
+                         'vf wait waits for it; vf stop <id> stops it')
+
+
 def one_job():
-    """One GPU job at a time on the 8 GB card (the GUI and MCP refuse the same way)."""
+    """One GPU job at a time on the 8 GB card (the GUI and MCP refuse the same way). A quick check before a detached
+    launch; tools/jobwatch.py decides atomically under the launch gate."""
     from .status import busy
     from .ui import UsageError
     b = busy()
@@ -197,6 +228,8 @@ def _detach(argv):
     a = main(rest + ['--check-only'])   # parse only: exits 2 on a bad argument
     one_job()
     epdir = os.path.dirname(os.path.abspath(a.episode))
+    from .ui import cwd_args
+    paths = cwd_args(rest, lambda x, new_ok: os.path.abspath(x))   # the job runs from the repo root
     name = '_'.join([rest[0], os.path.basename(os.path.dirname(epdir)), os.path.basename(epdir)])   # cmd_series_ep
     env = ['--env', 'VF_GC=0', '--env', 'PYTHONIOENCODING=utf-8'] + \
           (['--env', 'VF_ALLOW_ENCODE=1'] if '--allow-encode' in rest else []) + \
@@ -204,7 +237,7 @@ def _detach(argv):
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     return subprocess.run([sys.executable, os.path.join(root, 'tools', 'jobwatch.py'), 'run', '--name', name,
                            '--resumable'] + env + ['--', sys.executable, '-m', 'vf'] +
-                          [os.path.abspath(x) if os.path.exists(x) else x for x in rest], cwd=root).returncode
+                          paths, cwd=root).returncode
 
 
 def build(path, formats, preview=False, force=False):
@@ -214,7 +247,7 @@ def build(path, formats, preview=False, force=False):
         print('note: no CuPy/NVIDIA GPU, so the compositor runs on the CPU: ~12 s of work per second of video for a '
               'preview, more for a final (vf doctor shows why)', flush=True)
     from .proc import job_guard
-    _register_build(path, formats, preview)
+    mine = _register_build(path, formats, preview)
     if not os.environ.get('VF_JOB'):
         from .ui import info
         info('runs in this terminal: closing it stops the build (--detach runs it as a background job)')
@@ -229,7 +262,8 @@ def build(path, formats, preview=False, force=False):
                 bridge.stop_gen()
         except Exception:
             pass
-        _unregister_build()
+        if mine:
+            _unregister_build()
 
 
 def _step(i, n, name):
@@ -380,23 +414,17 @@ def main(argv=None):
     if not argv:
         ui.overview()
         return
-    passthru = {'status': 'status', 'config': 'config', 'thermal': 'thermal', 'archive': 'archive', 'judge': 'judge', 'framecheck': 'framecheck',
-                'script-judge': 'scriptjudge', 'gui': 'gui'}
-    jobs = {'logs': 'logs_main', 'stop': 'stop_main', 'restart': 'restart_main', 'wait': 'wait_main'}
-    if argv[0] in passthru or argv[0] in jobs:   # these parse their own arguments, so `vf judge -h` shows judge's help
+    argv = ui.help_argv(argv)   # `vf help` / `vf help <any command>`
+    if argv[0] in ui.OWN:   # these parse their own arguments, so `vf judge -h` shows judge's help
         from importlib import import_module
-        if argv[0] in jobs:
-            rc = getattr(import_module('.status', 'vf'), jobs[argv[0]])(argv[1:])
-        else:
-            if argv[0] in ('archive', 'script-judge'):   # an episode folder means its episode.yaml, as everywhere else
-                argv = [os.path.join(x, 'episode.yaml') if os.path.isfile(os.path.join(x, 'episode.yaml')) else x
-                        for x in argv]
-            rc = import_module('.' + passthru[argv[0]], 'vf').main(argv[1:])
+        mod, fn = ui.OWN[argv[0]]
+        if argv[0] in ('archive', 'script-judge'):   # an episode folder means its episode.yaml, as everywhere else
+            argv = [os.path.join(x, 'episode.yaml') if os.path.isfile(os.path.join(x, 'episode.yaml')) else x
+                    for x in argv]
+        rc = getattr(import_module('.' + mod, 'vf'), fn)(argv[1:])
         sys.exit(rc if isinstance(rc, int) else 0)
     if '--detach' in argv and argv[0] in ('build', 'keyframes', 'voices', 'cut'):
         sys.exit(_detach(argv))
-    if argv[0] == 'help':   # `vf help` / `vf help build`
-        argv = argv[1:2] + ['-h'] if len(argv) > 1 else ['-h']
     if argv[0] in ('-h', '--help'):
         ui.overview()
         return
@@ -500,21 +528,11 @@ def main(argv=None):
         return a
     if getattr(a, 'no_watermark', False):
         os.environ['VF_WATERMARK'] = '0'   # read by vf/render.py; inherited by every child build
-    if a.cmd == 'status':
-        from .status import main as st_main
-        sys.exit(st_main(a.rest))
-    if a.cmd == 'config':
-        from .config import main as cf_main
-        sys.exit(cf_main(a.rest))
-    if a.cmd == 'judge':
-        from .judge import main as j_main
-        return j_main(a.rest)
-    if a.cmd == 'framecheck':
-        from .framecheck import main as fc_main
-        return fc_main(a.rest)
-    if a.cmd == 'script-judge':
-        from .scriptjudge import main as sj_main
-        return sj_main(a.rest)
+    if a.cmd == 'run' and a.until not in ('gen', 'lint', 'voices') and not a.formats:
+        ru.error(f'--until {a.until} needs --formats (e.g. --formats short or yt,short)')
+    if a.cmd in GPU_CMDS and not (a.cmd == 'run' and (a.detach or a.until in ('gen', 'lint'))):
+        gpu_slot(a.cmd, getattr(a, 'episode', None) or getattr(a, 'target', None), getattr(a, 'formats', None),
+                 getattr(a, 'preview', False))
     if getattr(a, 'allow_encode', False):
         os.environ['VF_ALLOW_ENCODE'] = '1'  # read by vf/gen/guard.py in every gen child and the gen worker
     if a.cmd == 'check':
@@ -553,15 +571,24 @@ def main(argv=None):
     if a.cmd in ('run', 'doctor', 'new'):
         from . import runner
         if a.cmd == 'run':
-            if a.until not in ('gen', 'lint', 'voices') and not a.formats:
-                ru.error(f'--until {a.until} needs --formats (e.g. --formats short or yt,short)')
-            sys.exit(runner.run(a.target, a.until, a.preview, a.detach, formats=a.formats))
+            mine = not a.detach and _register_build(a.target, a.formats, a.preview, cmd='run')
+            try:
+                rc = runner.run(a.target, a.until, a.preview, a.detach, formats=a.formats)
+            finally:
+                if mine:
+                    _unregister_build()
+            sys.exit(rc)
         if a.cmd == 'doctor':
             sys.exit(runner.doctor(log=ui.doctor_line, as_json=a.json))
         sys.exit(runner.new(a.series, a.ep, a.no, a.title, force=a.force))
     if a.cmd == 'cut':
         from .cut import cut
-        r = cut(a.episode, a.skip_build, a.no_check, a.phone_mb, formats=a.formats)
+        mine = _register_build(a.episode, a.formats, cmd='cut')
+        try:
+            r = cut(a.episode, a.skip_build, a.no_check, a.phone_mb, formats=a.formats)
+        finally:
+            if mine:
+                _unregister_build()
         sys.exit(0 if r['ok'] else 1)
     if a.cmd == 'script-qa':
         from .checks import script_qa
@@ -594,6 +621,9 @@ def main(argv=None):
             ui.next_step(f'vf keyframes {a.episode} --formats short' if any(x.get('gen') for x in spec['shots'])
                          else f'vf build {a.episode} --formats short --preview')
         sys.exit(1 if errs else 0)
+    if a.cmd in ('keyframes', 'voices') and _register_build(a.episode, getattr(a, 'formats', None), cmd=a.cmd):
+        import atexit   # registered like a build: vf status lists it, vf logs pid N follows it; a kill leaves the record
+        atexit.register(_unregister_build)
     if a.cmd == 'keyframes':
         from .stages import keyframes, contact_sheet
         spec = S.load(a.episode)

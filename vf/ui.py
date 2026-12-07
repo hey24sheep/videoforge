@@ -75,6 +75,68 @@ GROUPS = [
     ]),
 ]
 COMMANDS = {c: (h, ex) for _, cmds in GROUPS for c, h, ex in cmds}
+# Commands that parse their own arguments: command -> (module in vf/, function). vf/__main__.py starts the LIGHT ones
+# without the render stack; vf/build.py main() dispatches the rest; every other command is a build.py subparser.
+OWN = {'status': ('status', 'main'), 'logs': ('status', 'logs_main'), 'wait': ('status', 'wait_main'),
+       'stop': ('status', 'stop_main'), 'restart': ('status', 'restart_main'), 'config': ('config', 'main'),
+       'thermal': ('thermal', 'main'), 'pick': ('picks', 'main'), 'setup': ('setup', 'main'),
+       'archive': ('archive', 'main'), 'judge': ('judge', 'main'), 'framecheck': ('framecheck', 'main'),
+       'script-judge': ('scriptjudge', 'main'), 'gui': ('gui', 'main')}
+LIGHT = ('status', 'logs', 'wait', 'stop', 'restart', 'config', 'thermal', 'pick', 'setup')
+
+
+def help_argv(argv):
+    """`vf help` -> ['-h'] (the overview); `vf help <command>` -> [command, '-h'], for every command."""
+    if argv[:1] == ['help']:
+        return [argv[1], '-h'] if len(argv) > 1 else ['-h']
+    return argv
+
+
+# VF_CWD / --detach path handling: which arguments are paths. Options not listed take no value; values of the other
+# options (--formats short) are never paths, even when a file of that name exists.
+VALUE_OPTS = {'--formats', '--until', '--video', '--phone-mb', '--no', '--title', '--bible', '--ref', '--hours', '-n',
+              '--lines', '--group', '--grace', '--port', '--q', '--target', '--avoid', '--frames', '--text',
+              '--direction', '--context', '--entry', '--out', '--premise', '--kind', '--id', '--stall-min'}
+PATH_OPTS = {'--video', '--bible', '--ref', '--context', '--out', '--premise'}
+PATH_CMDS = {'build', 'keyframes', 'voices', 'lint', 'check', 'cut', 'run', 'archive', 'script-qa'}   # every positional
+SUB_CMDS = {'judge', 'framecheck', 'script-judge'}   # positionals after the sub-command, when the file exists
+
+
+def cwd_args(argv, fix):
+    """argv with every path argument passed through fix(arg, new_ok): positional paths of the command and values of
+    path options, in both `--opt v` and `--opt=v` forms. new_ok=False: a sub-command's argument that may not be a
+    path at all (judge critics script). argv[0] is the command."""
+    if not argv:
+        return argv
+    cmd = argv[0]
+    vals, paths = VALUE_OPTS | ({'--json'} if cmd == 'script-qa' else set()), PATH_OPTS | (
+        {'--json'} if cmd == 'script-qa' else set())
+    out, pos, i = [cmd], [], 1
+    while i < len(argv):
+        x = argv[i]
+        if x == '--':
+            out += argv[i:]
+            break
+        if x.startswith('-') and len(x) > 1 and not x[1:2].isdigit():
+            opt, eq, v = x.partition('=')
+            if eq:
+                out.append(f'{opt}={fix(v, True)}' if opt in paths else x)
+            else:
+                out.append(x)
+                if opt in vals and i + 1 < len(argv):
+                    i += 1
+                    out.append(fix(argv[i], True) if opt in paths else argv[i])
+            i += 1
+            continue
+        k = len(pos)
+        if cmd in PATH_CMDS or (cmd == 'pick' and k == 0) or (cmd == 'config' and k == 1 and pos[0] in ('export', 'import')):
+            x = fix(x, True)
+        elif cmd in SUB_CMDS and k >= 1:
+            x = fix(x, False)
+        pos.append(argv[i])
+        out.append(x)
+        i += 1
+    return out
 FLOW = 'new  ->  run --formats short  ->  review the sheet  ->  build --preview  ->  check  ->  cut'
 
 
