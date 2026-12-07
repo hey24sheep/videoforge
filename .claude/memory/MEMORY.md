@@ -20,3 +20,4 @@
 - [Never stop other sessions](never-stop-other-sessions.md) — only stop my own tasks; other sessions are off limits
 - [Talk model research](talk-model-research.md) — docs/model_research.md log: dated ideas, status, why rejected; add a row before testing
 - [Thermal limit 80 C](thermal-limit-80c.md) — CPU/GPU/RAM never above 80 C; AMD driver CPU sensor, ACPI zone separate; start long jobs via jobwatch
+- [Brand kit](brand-kit.md) — branding/ icon, wordmark, complete, favicon (vector); README, GUI and TUI use the same logo; never retype the wordmark

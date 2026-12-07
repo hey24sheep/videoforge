@@ -174,8 +174,12 @@ standing rules and lessons (same content as the local auto-memory). Add new less
 Default mark (owner 2026-11-11): every `vf build` / `vf.mograph` render carries "hey24sheep.com/videoforge" bottom right
 (vf/render.py `watermark`). Users may turn it off (`--no-watermark`, VF_WATERMARK=0, `watermark: false`, MCP
 `watermark=False`); never turn it off yourself unless the owner asks. Repo is Apache-2.0 with a NOTICE file.
-Brand (owner 2026-12-07): logo, app icon and tab icon in `docs/media/brand/` (OKLCH purple, Chakra Petch lettering, OFL); the GUI accent is the
-same purple. Name and logo are not covered by Apache-2.0 (NOTICE "Name and logo").
+Brand (owner 2026-12-07): `branding/` = icon, wordmark, complete (icon + wordmark), favicon; vector SVG + PDF + PNG, colours
+and rules in branding/README.md (OKLCH purple, Chakra Petch lettering, OFL). README, GUI header/tab icon and the `vf` overview
+(vf/brand.py: the real PNG via sixel/kitty/iTerm images, else sextant block art made from the PNGs at run time;
+`VF_LOGO` picks) all use it. Show the icon alone, or
+icon + the real wordmark: never "videoforge" set in another font beside the icon. Name and logo are not covered by
+Apache-2.0 (NOTICE "Name and logo").
 AI root: env `VF_AI_ROOT` (default `D:\claude_work\hero_film`) holds the AI venvs, tools and models.
 In a cloud session (no GPU, no D:/ models): scripts, specs, docs and `python -m vf.mograph` only; see README "Running in the cloud".
 

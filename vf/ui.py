@@ -5,6 +5,8 @@ draw nothing, so log lines that tools/jobwatch.py matches stay exactly as before
 """
 import contextlib, os, sys
 
+from .brand import ACCENT   # logo purple: headings, borders, bars
+
 try:
     from rich.console import Console
     from rich.table import Table
@@ -156,7 +158,7 @@ def table(headers, rows, title=None):
             print('  '.join(c.ljust(w[i]) for i, c in enumerate(r)).rstrip())
         return
     from rich.markup import escape
-    t = Table(box=box.SIMPLE_HEAD, header_style='bold magenta', title=title, title_justify='left',
+    t = Table(box=box.SIMPLE_HEAD, header_style=f'bold {ACCENT}', title=title, title_justify='left',
               title_style='bold')
     for i, h in enumerate(headers):
         t.add_column(h, style='bold cyan' if i == 0 else None, no_wrap=i == 0)
@@ -247,20 +249,30 @@ def overview():
         print('\nvf <command> -h: options and examples.   VF_DEBUG=1: full tracebacks.')
         return
     from rich.text import Text
-    head = Text.assemble(('videoforge', 'bold magenta'), ('  ' + version(), 'dim'), '\n',
-                         ('cached local GPU pipeline for AI series episodes', 'dim'))
+    from . import brand
+    kind, light = brand.protocol(), brand.light_terminal()
+    if kind in ('sixel', 'kitty', 'iterm'):   # the real logo image, above the panel
+        CON.file.write(brand.image(kind, light) + '\n')
+        CON.file.flush()
+        art = None
+    elif kind in ('blocks', 'halfblocks') and CON.color_system == 'truecolor':
+        art = brand.logo(CON.width - 6)
+    else:
+        art = None
+    tag = Text.assemble(('cached local GPU pipeline for AI series episodes', 'dim'), ('  ' + version(), 'dim'))
+    head = Group(art, tag) if art else tag
     flow = Text()
     for i, step in enumerate(FLOW.split('  ->  ')):
         flow.append(('  →  ' if i else ''), style='dim')
         flow.append(step, style='italic' if step.startswith('review') else 'bold cyan')
-    CON.print(Panel(Group(head, Text(), Text('usual path', style='bold'), flow), border_style='magenta',
+    CON.print(Panel(Group(head, Text(), Text('usual path', style='bold'), flow), border_style=ACCENT,
                     box=box.ROUNDED, expand=False, padding=(0, 2)))
     t = Table(box=None, show_header=False, padding=(0, 1), pad_edge=False)
     t.add_column(no_wrap=True, min_width=14)
     t.add_column()
     for g, cmds in GROUPS:
         t.add_row('', '')
-        t.add_row(f'[bold magenta]{g}[/]', '')
+        t.add_row(f'[bold {ACCENT}]{g}[/]', '')
         for c, h, _ in cmds:
             t.add_row(f'  [bold cyan]{c}[/]', h)
     CON.print(t)
@@ -289,7 +301,7 @@ def config_table(rows, path):
             groups.append((r[4], []))
         groups[-1][1].append(r)
     for g, rs in groups:
-        t = Table(box=box.SIMPLE_HEAD, header_style='dim', title=g, title_justify='left', title_style='bold magenta',
+        t = Table(box=box.SIMPLE_HEAD, header_style='dim', title=g, title_justify='left', title_style=f'bold {ACCENT}',
                   expand=True, pad_edge=False)
         t.add_column('setting', style='bold cyan', no_wrap=True)
         t.add_column('value', overflow='fold', ratio=2)
@@ -337,8 +349,8 @@ def help_formatter():
         from rich_argparse import RawDescriptionRichHelpFormatter as F
         if not live():
             raise ImportError
-        F.styles['argparse.prog'] = 'bold magenta'
-        F.styles['argparse.groups'] = 'bold magenta'
+        F.styles['argparse.prog'] = f'bold {ACCENT}'
+        F.styles['argparse.groups'] = f'bold {ACCENT}'
         F.styles['argparse.args'] = 'cyan'
         F.styles['argparse.metavar'] = 'dark_cyan'
         return F
@@ -369,6 +381,6 @@ def doctor_line(s):
         CON.print('\n' + ' · '.join(
             f"[{'green' if p.endswith('yes') else 'bold red'}]{escape(p.strip())}[/]" for p in t[7:].split('·')))
     elif t == 'videoforge doctor':
-        CON.print(f'[bold magenta]videoforge doctor[/]')
+        CON.print(f'[bold {ACCENT}]videoforge doctor[/]')
     else:   # a tier heading
         CON.print(f'\n[bold]{escape(t)}[/]')

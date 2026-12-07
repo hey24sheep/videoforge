@@ -84,7 +84,7 @@ def run(target, until='keyframes', preview=False, detach=False, log=print, forma
             break
         from . import ui
         if ui.live() and log is print:   # terminal: a coloured rule; logs keep the line tools/jobwatch.py and vf status read
-            ui.CON.rule(f'[bold magenta][{i + 1}/{stop + 1}] {name}[/]', align='left', style='magenta')
+            ui.CON.rule(f'[bold {ui.ACCENT}][{i + 1}/{stop + 1}] {name}[/]', align='left', style=ui.ACCENT)
         else:
             log(f'=== [{i + 1}/{stop + 1}] {name}')
         rc = fn()

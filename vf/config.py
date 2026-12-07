@@ -60,6 +60,7 @@ SETTINGS = [
     ('VF_TEMP_POLL', '10', 'thermal', 'seconds between temperature reads while cool'),
     ('VF_TEMP_FAST_POLL', '2', 'thermal', 'seconds between reads once warm (rise rate triggers an early pause)'),
     ('VF_TEMP_LHM', 'http://localhost:8085/data.json', 'thermal', 'LibreHardwareMonitor web server: exact CPU core + RAM temps'),
+    ('VF_LOGO', 'auto', 'output', 'logo in the vf overview: auto, sixel, kitty, iterm, blocks, halfblocks (old fonts), off'),
     ('VF_ARCHIVE', '1', 'output', '0 = vf cut skips the episode archive (voices, keyframes, refs, lock.json)'),
     ('VF_TALK_PROFILE', '5', 'models', 'InfiniteTalk offload profile: 5 = nothing pinned, 4 = part pinned in RAM (DMA)'),
     ('VF_TALK_PIN', '0.2', 'models', 'share of RAM the talk model may pin (profile 4)'),
@@ -85,6 +86,7 @@ KINDS.update({n: ('choice',) + _FLAGS for n in (
 KINDS.update({
     'VF_ENCODER': ('choice', 'auto', 'nvenc', 'cpu'),
     'VF_TEMP_ZONE': ('choice', 'limit', 'watch'),
+    'VF_LOGO': ('choice', 'auto', 'sixel', 'kitty', 'iterm', 'blocks', 'halfblocks', 'off'),
     'VF_JOB_PRIORITY': ('choice', 'below_normal', 'idle', 'normal'),
     'VF_TALK_PROFILE': ('choice', '4', '5'),
     'VF_LTX_MODEL': ('text',), 'VF_TEMP_LHM': ('text',),

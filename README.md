@@ -1,15 +1,17 @@
 <div align="center">
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/media/brand/videoforge-logo-dark.svg">
-  <img src="docs/media/brand/videoforge-logo-light.svg" alt="videoforge" height="72">
+  <source media="(prefers-color-scheme: dark)" srcset="branding/complete/videoforge-logo-dark.svg">
+  <img src="branding/complete/videoforge-logo-light.svg" alt="videoforge" height="72">
 </picture>
 
 **Turn a script into finished, platform-ready episodes: YouTube 16:9 and Shorts / Reels 9:16.**
 **Open models only, running on your own GPU.**
 
+For creators who make AI video series on one 8 GB NVIDIA card, with no paid APIs.
+
 ![Python](https://img.shields.io/badge/python-3.12-3776AB?logo=python&logoColor=white)
-![Platform](https://img.shields.io/badge/platform-Windows%2011-0078D6?logo=windows&logoColor=white)
+![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20%C2%B7%20Linux%2FmacOS%20(CPU%20render)-0078D6?logo=windows&logoColor=white)
 ![GPU](https://img.shields.io/badge/GPU-NVIDIA%208%20GB-76B900?logo=nvidia&logoColor=white)
 ![Models](https://img.shields.io/badge/models-open%20%26%20local-8A2BE2)
 ![Formats](https://img.shields.io/badge/output-16%3A9%20%7C%209%3A16%20%7C%204K-E34F26)
@@ -19,9 +21,8 @@
 
 <sub>Made end to end by videoforge on one 8 GB laptop GPU: script, AI shots, original music, grade and titles. Open models only, no stock footage. ▶ <a href="docs/media/showreel.mp4">Watch with sound</a> · spec: <a href="series/showreel/reel/episode.yaml">series/showreel/reel/episode.yaml</a></sub>
 
-[Quickstart](#-quickstart) · [Features](#-features) · [How it works](#-how-it-works) · [Styles](#-supported-styles) · [Setup](#️-setup) ·
-[Verify](#-verify-the-install) · [Create](#-create-a-series-and-an-episode) · [Release](#-render-check-release) ·
-[GUI](#️-gui) · [Watermark](#-watermark) · [MCP](#-mcp-server-let-an-ai-agent-run-the-studio) · [Judges](#️-judges) · [Titles](#️-title-sequences-intro--outro) · [Timings](#️-timings) · [Cloud](#️-running-in-the-cloud) · [Claude Code](#-working-with-claude-code) ·
+[Quickstart](#-quickstart) · [Features](#-features) · [Setup](#️-setup) · [Create](#-create-a-series-and-an-episode) ·
+[Release](#-render-check-release) · [GUI](#️-gui) · [MCP](#-mcp-server-let-an-ai-agent-run-the-studio) ·
 [Reference](#-reference) · [License](#-license)
 
 </div>
@@ -34,13 +35,14 @@ A first video in minutes, no AI models needed (the demo episode uses bundled med
 NVIDIA GPU, ~12 min on CPU only):
 ```bash
 git clone https://github.com/hey24sheep/videoforge.git && cd videoforge
-pip install -e ".[gpu]"                                   # adds the `vf` command; no NVIDIA GPU (or macOS): pip install -e .
+pip install -e ".[gpu]"                                   # Python 3.12; adds `vf`. No NVIDIA GPU / macOS: pip install -e .
 vf setup                                                  # scan this machine: what it can run, AI folders, settings to fix
 vf build series/demo/ep01 --formats short --preview       # -> series/demo/ep01/out/*_short_preview.mp4
 vf gui                                                    # the same, in the browser, step by step
 ```
 Then make your own: `vf new <series> <ep> --no 1 --title "Pilot"`, write the beats (a worked example:
-[series/demo/ep02/ep02_gen.py](series/demo/ep02/ep02_gen.py)), and `vf run series/<series>/<ep> --formats short`.
+[series/demo/ep02/ep02_gen.py](series/demo/ep02/ep02_gen.py)), and `vf run series/<series>/<ep> --formats short --allow-encode`
+(it stops at the key-frame sheet for your review; add `--until cut` for the finished video).
 New AI shots, voices and clips need the GPU machine and the AI environments from [Setup](#️-setup).
 
 ---
@@ -56,7 +58,7 @@ New AI shots, voices and clips need the GPU machine and the AI environments from
 | 👄 **Talking shots** | Audio-driven acting with lip-sync; cut points are chosen so no mouth moves without a voice. |
 | 🎥 **Film-like camera** | Eased dolly, pan, orbit and handheld moves, motion blur and 2.5D depth parallax in the compositor. |
 | 🧪 **Automatic quality gates** | Smears, jitter, frozen or black frames, lip-sync offset, floating props, loudness and safe-area text. |
-| ⚡ **Cached everywhere** | AI material is made once; editing one shot re-renders only that shot (a 60 s episode in ~30 s per format). |
+| ⚡ **Cached everywhere** | AI material is made once; editing one shot re-renders only that shot (a 60 s episode: both formats in 41 s cold, ~6 s after a one-shot edit). |
 | 🎞️ **Title sequences** | 3D photo-card intros and outros with titles, a production card and a watermark, CPU only. |
 | ⚖️ **Judges** | Open-model judges for scripts, dialogue, music, clips and stills, plus blind critic rubrics: `vf judge`. |
 | 📦 **Release cut** | Intro + episode + outro joined, checked and exported, plus a phone-size copy. |
@@ -111,9 +113,9 @@ Output formats (`vf formats`): `yt` 1920x1080, `short` 1080x1920, `yt4k` 3840x21
 ### 1. What you need
 | Item | Used for |
 |---|---|
-| Windows 10/11 | the venv layout and helper binaries are Windows builds |
+| Windows 10/11 | the AI venvs and helper binaries are Windows builds; lint, CPU render and the GUI also run on Linux/macOS |
 | NVIDIA GPU, 8 GB+ VRAM, recent driver | AI generation, CUDA compositing, NVENC encoding |
-| Python 3.12 | the render environment and the 4 AI environments |
+| Python 3.12 | the render environment and the AI environments (4, plus the optional `judge`) |
 | ffmpeg 7+ on the PATH (or `VF_FFMPEG`) | encoding, muxing, loudness |
 | ~150 GB free disk | model weights and the clip cache |
 | git | cloning this repo and the model tool repos |
@@ -135,12 +137,11 @@ demo episode (60 s, 540x960 preview): GPU + NVENC 9 s; CPU + libx264 12 min 44 s
 CPU-encoded segments get their own cache key, so they never mix with NVENC ones.
 
 ### 2. Get the code and the render environment
-```bash
-git clone https://github.com/hey24sheep/videoforge.git
-cd videoforge
-py -3.12 -m pip install -e ".[gpu]"    # numpy, scipy, pillow, pyyaml, opencv, cupy-cuda12x; adds the `vf` command
+Already done if you followed the [Quickstart](#-quickstart). On Windows with several Pythons, install into 3.12:
+```bat
+py -3.12 -m pip install -e ".[gpu]"    &:: numpy, scipy, pillow, pyyaml, opencv, cupy-cuda12x; adds the `vf` command
 ```
-`vf.cmd` in the repo root also runs `python -m vf` from any folder.
+`vf.cmd` in the repo root runs `python -m vf`; put the repo folder on the PATH to call it from anywhere.
 
 ### 3. Create the AI environments
 The AI stages live in separate venvs, so their torch versions never clash. The exact package lists are in `setup/`.
@@ -154,15 +155,16 @@ The AI stages live in separate venvs, so their torch versions never clash. The e
 | `judge` | optional: acting judge for voice takes (Step-Audio-2-mini, 4-bit) | cu126 |
 
 First pick one folder for all AI venvs, tools and models, the **AI root**, and tell videoforge where it is:
-```bash
-setx VF_AI_ROOT "E:\ai"                 # any folder; default D:\claude_work\hero_film. Open a new terminal after setx.
+```bat
+setx VF_AI_ROOT "E:\ai"
+:: any folder; default D:\claude_work\hero_film. Open a new terminal after setx.
 ```
 Then create the venvs inside it. `setup/install.ps1` does all of this (venvs, tool repos, gguf) and prints each step;
 `-DryRun` only prints them. By hand:
-```bash
+```bat
 py -3.12 -m venv %VF_AI_ROOT%\tools\envs\gen
 %VF_AI_ROOT%\tools\envs\gen\Scripts\pip install -r setup/requirements-gen.txt --extra-index-url https://download.pytorch.org/whl/cu128
-# repeat for tts (use .../whl/cu124), talk, music, and optionally judge (.../whl/cu126)
+:: repeat for tts (use .../whl/cu124), talk, music, and optionally judge (.../whl/cu126)
 ```
 Every path below is relative to the AI root, written `<AI_ROOT>`. All stages, tools and model paths follow
 `VF_AI_ROOT`; the variables in [Configuration](#configuration) override single paths.
@@ -176,7 +178,8 @@ Every path below is relative to the AI root, written `<AI_ROOT>`. All stages, to
 | `rife/` | rife-ncnn-vulkan (frame interpolation), or set `VF_RIFE` |
 | `esrgan/` | realesrgan-ncnn-vulkan (anime upscaler), or set `VF_ESRGAN` |
 
-Some code imports `gguf` from a local folder: `py -3.12 -m pip install --target .pydeps gguf==0.19.0`.
+The video stage imports `gguf` from `.pydeps/` in the repo root (`install.ps1` does this); by hand, from the repo root:
+`py -3.12 -m pip install --target .pydeps gguf==0.19.0`.
 
 ### 5. Model weights
 Weights download from Hugging Face on first use into `VF_HF_HOME` (default `<AI_ROOT>/models/hf`). To fetch the
@@ -201,6 +204,7 @@ to `vf.config.json` (not committed); an environment variable wins over the file.
 | `VF_NO_CACHE` | off | `1` = ignore the disk caches |
 | `VF_GPU` | `1` | `0` = NumPy instead of CUDA in the compositor (very slow) |
 | `VF_WATERMARK` | `1` | `0` = no corner mark ([please keep it](#-watermark)) |
+| `VF_LOGO` | `auto` | logo in the `vf` overview: the real image in Windows Terminal (sixel), kitty, iTerm2, WezTerm; block art elsewhere (`halfblocks` for old fonts, `off`) |
 | `VF_ENCODER` | `auto` | `auto` = NVENC when it works, else CPU; `nvenc`; `cpu` = libx264 / libx265 |
 | `VF_GEN_PERSIST` | `1` | `0` = one-shot model processes instead of the warm worker |
 | `VF_TEMP_MAX` | `80` | °C: a job pauses when the CPU, GPU or RAM sensor reaches this ([thermal guard](#thermal-guard)) |
@@ -211,15 +215,16 @@ to `vf.config.json` (not committed); an environment variable wins over the file.
 `vf thermal` shows the CPU, GPU and RAM temperatures. Every job started with `tools/jobwatch.py run` runs under six
 layers, tuned so a laptop in a 45 °C room stays under 80 °C:
 
-1. **Load caps**: the whole job (every child process) runs at below-normal priority on half the CPU cores (`VF_CPU_CORES`).
+1. **Load caps**: the whole job (every child process) runs at below-normal priority on a quarter of the CPU cores, at least 2 (`VF_CPU_CORES`).
 2. **Cool start**: a job starts only when every sensor is at or below `VF_TEMP_RESUME` (70 °C).
 3. **Throttle**: from `VF_TEMP_SOFT` (72 °C) the job gets short rests, longer as it nears the limit.
 4. **Pause**: reads every 2 s once warm; at `VF_TEMP_MAX` (80 °C) the job is suspended until every sensor is back at 70 °C (`=== THERMAL pause`).
 5. **Emergency stop**: at `VF_TEMP_CRIT` (88 °C), or 20 min over 80 °C while paused, the job is killed
    (`=== THERMAL KILL`; cached work survives, rerun when cool).
+6. **Fail closed**: no readable sensor for 3 polls pauses the job; a guard that cannot load means the job does not start.
+
 Every limit acts only after the reading stays there for `VF_TEMP_HOLD` seconds (10; emergency stop 3), so a 1-2 s sensor
 spike does not stop a build.
-6. **Fail closed**: no readable sensor for 3 polls pauses the job; a guard that cannot load means the job does not start.
 
 A step that takes the GPU lock also waits for a cool machine, so runs outside jobwatch are covered between steps. Nothing
 changes system, power or driver settings: videoforge only slows, pauses or stops its own processes. Without admin rights Windows exposes the GPU (nvidia-smi) and the ACPI
@@ -242,7 +247,7 @@ vf check series/demo/ep01/episode.yaml               # quality gates on the rend
 python -m vf.mograph render examples/titles/demo_titles.yaml   # title sequence, CPU only
 python -m vf.mcp_server --help                                 # MCP server installed (pip install -e ".[mcp]")
 ```
-Expected: `vf doctor` ends with `render yes · GPU speed yes · AI stages yes` (each problem line carries its fix;
+Expected: `vf doctor` ends with `render yes · GPU speed yes · AI stages yes · background jobs yes` (each problem line carries its fix;
 `opt` lines are optional parts); the demo writes `series/demo/ep01/out/demo_episode_01_short_preview.mp4` and
 `qc_short.json`; `vf check` ends with `PASS`; the title example writes `examples/titles/out/demo_titles.mp4`.
 The demo series uses only bundled images, a video loop and a music pad, so it tests the compositor without any model.
@@ -293,6 +298,8 @@ Review `out/keyframes_sheet.jpg` before animating; pin a frame you like with `ke
 path in one go: `vf run series/<series>/<ep>/<ep>_gen.py --formats short --detach` (it stops after the key frames;
 `--until cut` goes on to the release). New or changed prompts need `--allow-encode` (the text encoders want ~20 GB of
 free RAM, so a run stops early and says so without it).
+Keep a voice take or re-roll one shot's key frame with `vf pick` (or the GUI's "Use this take" / "Re-roll"); the
+choices go to `<ep>/picks.yaml`, so commit it with the episode.
 
 ---
 
@@ -490,7 +497,8 @@ Work in the cloud, push, pull on the GPU machine, run the build there.
 
 The repo is set up for Claude Code sessions:
 - `CLAUDE.md`: the rules every session follows (workflow gates, model limits, reply style).
-- `STATE.md`: the current working state; read it first, update it after each decision.
+- `STATE.md` (local, gitignored; create it on first use): the session's working state; read it first, update it
+  after each decision.
 - `.claude/skills/`: skills for this project (script doctoring, story planning and review, writing craft, a short
   reply style). The story and writing skills are third-party, Apache-2.0; see the licence file in that folder.
 - `.claude/memory/`: the memory bank: standing rules and lessons learned. Read `.claude/memory/MEMORY.md` at the
@@ -536,6 +544,6 @@ If you redistribute videoforge or a fork of it, keep the NOTICE file and credit 
 AI models, tools and packages installed during setup keep their own licences; check each model card before
 commercial use. The creative-writing skills in `.claude/skills/` are third-party, Apache-2.0.
 
-The videoforge name and logo (`docs/media/brand/`) belong to hey24sheep. The Apache licence does not cover them
+The videoforge name and logo (`branding/`) belong to hey24sheep. The Apache licence does not cover them
 (section 6): use them to credit or link to videoforge, but not as the name or logo of your own product or fork.
-The logo's lettering is drawn from Chakra Petch (SIL Open Font License 1.1; see `docs/media/brand/OFL-ChakraPetch.txt`).
+The logo's lettering is drawn from Chakra Petch (SIL Open Font License 1.1; see `branding/OFL-ChakraPetch.txt`).

@@ -157,7 +157,7 @@ def render(d):
         parts.append('[bold]temps[/] ' + '   '.join(
             f"{k} [{'bold red' if v >= mx else 'yellow' if v >= mx - 10 else 'green'}]{v:.0f} °C[/]"
             for k, v in sorted(d['temps'].items())) + f"   [dim]pause at {mx:.0f} °C (vf thermal)[/]")
-    t = Table(box=box.SIMPLE_HEAD, header_style='bold magenta')
+    t = Table(box=box.SIMPLE_HEAD, header_style=f'bold {ui.ACCENT}')
     for c in ('job', 'status', 'stage', 'time', 'last line'):
         t.add_column(c, no_wrap=c != 'last line', overflow='fold' if c == 'last line' else 'ellipsis')
     for r in d['jobs']:
@@ -165,7 +165,7 @@ def render(d):
         for s in (r['stage'], r.get('step')):
             if s:
                 done = s['i'] - (1 if r['status'] == 'running' else 0)
-                bars.append(f"[magenta]{'━' * done}[/][dim]{'━' * (s['n'] - done)}[/] {s['i']}/{s['n']} {s['name']}")
+                bars.append(f"[{ui.ACCENT}]{'━' * done}[/][dim]{'━' * (s['n'] - done)}[/] {s['i']}/{s['n']} {s['name']}")
         p = r.get('progress')
         if p and p['n']:
             from .progress import fmt_eta
