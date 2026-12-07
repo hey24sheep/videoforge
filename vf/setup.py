@@ -394,7 +394,7 @@ def apply(sugg):
             d[s['name']] = s['value']
         done.append(dict(name=s['name'], value=s['value'], error=err, note=note))
     if any(x['error'] is None for x in done):
-        if os.path.exists(config.FILE):
+        if os.path.exists(config.FILE) and not os.path.exists(config.FILE + '.bak'):   # keep the first original
             shutil.copyfile(config.FILE, config.FILE + '.bak')
         config._save(d)
     return done
@@ -489,7 +489,7 @@ def main(argv):
             if x['error']:
                 ui.warn(f"{x['name']} not saved: {x['error']}")
             else:
-                ui.ok(f"saved {x['name']} = {x['value']}  (vf.config.json; the old file is vf.config.json.bak)")
+                ui.ok(f"saved {x['name']} = {x['value']}  (vf.config.json; the file before the first --apply is vf.config.json.bak)")
             if x['note']:
                 ui.warn(x['note'])
         if applied:
