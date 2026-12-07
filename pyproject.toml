@@ -13,6 +13,7 @@ dependencies = ["numpy", "scipy", "pillow", "pyyaml", "opencv-python-headless", 
 
 [project.optional-dependencies]
 mcp = ["mcp>=2.3"]
+test = ["pytest>=8"]
 gpu = ["cupy-cuda12x"]   # GPU compositor (NVIDIA + CUDA 12); without it renders run on NumPy, ~19x slower
 
 [project.scripts]
