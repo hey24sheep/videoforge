@@ -8,7 +8,7 @@ By default jobs go to a persistent gen worker (vf.gen.server, started on demand)
 instead of once per call. `persistent=False` (or VF_GEN_PERSIST=0) runs a one-shot child process instead.
   park_gen()  : free the worker's VRAM now (weights wait in CPU RAM; the next job resumes in ~1 s). Use before GPU
                 rendering / TTS. The worker also parks itself after VF_GEN_PARK_IDLE s idle (default 120) and exits
-                after VF_GEN_IDLE s (default 3600).
+                after VF_GEN_IDLE s (default 600, set by this module for the workers it starts).
   stop_gen()  : end the worker (frees its RAM too; the next job pays ~15 s imports + ~20 s per model load).
   gen_status(): resident models, RSS, VRAM (None if the worker isn't running).
 """
@@ -93,6 +93,60 @@ def stop_gen():
         pass
 
 
+def _worker_pid():
+    """pid of the running gen worker from cache/gen_worker.pid, or None (no file, dead, or a reused pid)."""
+    try:
+        pid = int(open(WORKER_PID).read().strip())
+    except (OSError, ValueError):
+        return None
+    try:
+        import psutil
+        try:
+            cmd = ' '.join(psutil.Process(pid).cmdline())
+        except psutil.Error:
+            return None
+        return pid if 'vf.gen.server' in cmd else None
+    except ImportError:
+        if os.name == 'nt':
+            from vf import thermal
+            return pid if thermal._alive(pid) and 'python' in thermal._exe(pid).lower() else None
+        try:
+            return pid if b'vf.gen.server' in open(f'/proc/{pid}/cmdline', 'rb').read() else None
+        except OSError:
+            return None
+
+
+def kill_gen():
+    """Kill the gen worker and its children (it did not answer: a request timed out). Returns the pid, or None."""
+    pid = _worker_pid()
+    if pid is None:
+        return None
+    try:
+        import psutil
+        p = psutil.Process(pid)
+        procs = p.children(recursive=True) + [p]
+        for q in procs:
+            try:
+                q.kill()
+            except psutil.Error:
+                pass
+        psutil.wait_procs(procs, timeout=30)
+    except ImportError:
+        if os.name == 'nt':
+            subprocess.run(['taskkill', '/F', '/T', '/PID', str(pid)], capture_output=True, timeout=60)
+        else:
+            import signal
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except OSError:
+                pass
+    try:
+        os.remove(WORKER_PID)
+    except OSError:
+        pass
+    return pid
+
+
 def _cmd(cmd, timeout=60):
     try:
         s, f = _request({'cmd': cmd}, timeout=timeout)
@@ -132,16 +186,25 @@ def run_gen(module, jobs, timeout=None, check=True, persistent=None):
     if persistent:
         start_gen()
         results = {}
+        wait = timeout or CHILD_TIMEOUT
         s, f = _request({'module': module, 'jobs': jobs, 'allow_encode': os.environ.get('VF_ALLOW_ENCODE') == '1'},
-                        timeout=timeout or CHILD_TIMEOUT)  # was None: a hung worker blocked the build forever
-        with s:
-            for line in f:
-                r = json.loads(line)
-                if r.get('done'):
-                    if r.get('error'):
-                        results.setdefault('_error', r['error'])
-                    break
-                results[r['i']] = r
+                        timeout=wait)  # was None: a hung worker blocked the build forever
+        try:
+            with s:
+                for line in f:
+                    r = json.loads(line)
+                    if r.get('done'):
+                        if r.get('error'):
+                            results.setdefault('_error', r['error'])
+                        break
+                    results[r['i']] = r
+        except socket.timeout:
+            # the worker is still busy on the GPU: park/stop cannot reach it (it serves one request at a time), so the
+            # GPU would stay taken after the caller's gpu_lock is released and the next run_gen would queue behind it
+            pid = kill_gen()
+            raise RuntimeError(f'vf.gen.{module}: no answer from the gen worker for {wait:.0f} s; '
+                               + (f'killed it (pid {pid})' if pid else 'could not find its process to kill')
+                               + f' (VF_GEN_TIMEOUT; log: {LOG})') from None
         err = results.pop('_error', None)
         out = [results.get(i, dict(i=i, ok=False, error=err or 'no result')) for i in range(len(jobs))]
         if check:
