@@ -88,6 +88,7 @@ SETTINGS = [
     ('VF_GEN_IDLE', '600', 'worker', 'seconds before an idle gen worker exits'),
     ('VF_GEN_PARK_IDLE', '120', 'worker', 'seconds before an idle worker parks its weights in RAM'),
     ('VF_GEN_TIMEOUT', '3600', 'worker', 'seconds per gen child run / worker reply'),
+    ('VF_ENGINE_IDLE', '2700', 'worker', 'seconds a video engine runner may print nothing before it counts as hung'),
 ]
 NAMES = {s[0] for s in SETTINGS}
 
@@ -109,7 +110,7 @@ KINDS.update({
 for _n in ('VF_HOST_CACHE_GB', 'VF_DEV_CACHE_GB', 'VF_ENCODE_MIN_RAM', 'VF_ENCODE_VRAM_CAP', 'VF_PROC_VRAM_GB',
            'VF_TEMP_CPU_OFFSET', 'VF_TEMP_RECOVER', 'VF_TEMP_HOLD', 'VF_TEMP_CRIT_HOLD', 'VF_TEMP_POLL',
            'VF_GEN_IDLE', 'VF_GEN_PARK_IDLE', 'VF_GEN_TIMEOUT', 'VF_TALK_PRELOAD', 'VF_GC_DAYS',
-           'VF_MEMO_LOCK_WAIT'):
+           'VF_MEMO_LOCK_WAIT', 'VF_ENGINE_IDLE'):
     KINDS[_n] = ('num', 0, None)
 for _n in ('VF_LTX_STEPS', 'VF_TEMP_BLIND', 'VF_CPU_CORES', 'VF_TALK_CORES', 'VF_LTX_CORES'):
     KINDS[_n] = ('int', 0, None)
@@ -138,6 +139,15 @@ def _looser(name, value):
     """Does `name = value` loosen the thermal guard past its safe default (needs --force, and VF_TEMP_FORCE=1)?"""
     if name == 'VF_TEMP_ZONE':
         return value == 'watch'   # the ACPI zone no longer pauses or kills (owner 2026-11-15: limit)
+    if name == 'VF_JOB_PRIORITY':
+        return value == 'normal'  # jobs compete with the desktop at full priority: more heat
+    try:
+        if name == 'VF_TEMP_CPU_OFFSET':   # a smaller offset makes the ACPI-based CPU estimate read cooler
+            return float(value) < 8
+        if name == 'VF_CPU_CORES':         # more cores than the default quarter (at least 2): more heat
+            return int(float(value)) > max(2, (os.cpu_count() or 4) // 4)
+    except ValueError:
+        return False
     if name not in SAFETY:
         return False
     try:
@@ -197,8 +207,11 @@ def validate(name, value, force=False):
             return ('VF_TEMP_ZONE watch stops the ACPI zone from pausing or stopping jobs (owner limit: never past '
                     '80 C); add --force if you really mean it')
         if _looser(name, value):
-            return (f'{name} {value} is above the safe default {default} {_unit(name)} (owner limit: never past '
-                    '80 C); add --force if you really mean it')
+            if name in SAFETY:
+                return (f'{name} {value} is above the safe default {default} {_unit(name)} (owner limit: never past '
+                        '80 C); add --force if you really mean it')
+            return (f'{name} {value} lets jobs run hotter than the default ({default}; owner limit: never past 80 C); '
+                    'add --force if you really mean it')
         if name == 'VF_TEMP_FORCE' and value == '1':
             return 'VF_TEMP_FORCE 1 lets thermal limits go above the safe defaults; add --force if you mean it'
         if name == 'VF_NO_CACHE' and value not in ('0', 'off', ''):

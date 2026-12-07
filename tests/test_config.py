@@ -161,3 +161,11 @@ def test_relative_state_dirs_resolve_against_the_repo(monkeypatch, tmp_path):
     (tmp_path / 'afile').write_text('x')
     assert config.validate('VF_STATE_DIR', str(tmp_path / 'afile')) is not None
     assert config.validate('VF_STATE_DIR', 'some_state') is None
+
+
+def test_more_loosening_settings_need_force():
+    from vf import config
+    assert config._looser('VF_JOB_PRIORITY', 'normal') and not config._looser('VF_JOB_PRIORITY', 'idle')
+    assert config._looser('VF_TEMP_CPU_OFFSET', '4') and not config._looser('VF_TEMP_CPU_OFFSET', '10')
+    assert config._looser('VF_CPU_CORES', '512') and not config._looser('VF_CPU_CORES', '1')
+    assert config.validate('VF_ENGINE_IDLE', '1800') is None

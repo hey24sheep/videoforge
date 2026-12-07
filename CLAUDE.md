@@ -319,7 +319,7 @@ video are NOT caveman.
 ## CLI rules (UX pass 2026-12-07, scored Opus 4 / Sonnet 4.5 before)
 - Every render command needs `--formats` (no default; checked before any work). `vf run` stops after keyframes unless
   `--until cut`; text encoders load only with `--allow-encode` (run and cut used to force both short and encoders on).
-- Exit codes: 0 ok, 1 a gate failed (lint errors, check BLOCK, job failed), 2 a usage problem (`ui.UsageError`: one
+- Exit codes: 0 ok, 1 a gate failed (lint errors, check BLOCK, job failed) or an internal error, 2 a usage problem (`ui.UsageError`: one
   `FAIL` line + hint). Tracebacks only inside jobwatch jobs (`VF_JOB=1`, jobwatch classifies from them) or `VF_DEBUG=1`.
 - Jobs: `vf status`, `vf logs [JOB] [-f]`, `vf wait [JOB]`, `vf stop JOB` (marks STOPPED, never auto-restarted),
   `vf restart [JOB]` (newest that needs it). Job names are `<cmd>_<series>_<ep>`. jobwatch also runs on Linux (tests, cloud).
