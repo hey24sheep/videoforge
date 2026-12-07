@@ -36,17 +36,15 @@ Put your own rules (house style, private series, machine paths) in `CLAUDE.local
   renders; torch work runs in the venvs through `vf.gen.bridge.run_gen`.
 - In a cloud session (no GPU, no models): scripts, specs, docs, tests and `python -m vf.mograph` only.
 
-## Cache keys (vf/fhash.py, vf/memo.py) - keep approved work reachable
-- Files are keyed by CONTENT (sqlite stat cache `cache/_fhash.sqlite3`, rebuildable). Arguments are bound by name; an
-  argument equal to its default is left out (`version=` functions add the defaults of omitted parameters). Module
-  constants holding absolute paths are not in code hashes.
-- Old path+mtime keys (vf/memo_legacy.py, frozen) are tried second, also in old cache roots, and adopted (hard link or
-  copy, `cache/_adopted.log`), never regenerated. Never delete `cache/_aliases.log` or `cache/_legacy_root.json`.
-- The legacy code hash reads raw function source and, for modules that do not import in the main interpreter, raw
-  file bytes. So: never edit `vf/gen/video.py`, `taehv.py` or `fetch_models.py` (keyframe and clip keys), and check
-  any edit of a memoized function's closure with a before/after code-hash comparison.
+## Cache keys (vf/fhash.py, vf/memo.py)
+- Files are keyed by CONTENT (sqlite stat cache `cache/_fhash.sqlite3`, rebuildable), so moving or copying the repo or
+  the cache keeps every key. Arguments are bound by name; an argument equal to its default is left out (`version=`
+  functions add the defaults of omitted parameters).
+- Code is keyed by NORMALISED source (no comments, docstrings or blank lines) of the function and every vf function it
+  reaches; module constants holding absolute paths are left out. A real code change re-makes what it touches.
 - `vf/gen/lipsync.py`, `latentsync_run.py`, `rtx_vsr.py`, `framegen.py` are hashed as files into K6 finish keys
-  (vf/k6.py `_FIN_SRC`, `_LS_SRC`; `_LS_SAME` maps a new lip-sync file hash back to the old one).
+  (vf/k6.py `_FIN_SRC`, `_LS_SRC`).
+- `cache/` and `<ep>/.vfcache/` are gitignored: every machine keeps its own cache.
 - Never edit vf/layers.py, render.py, gpu.py, captions.py, camera.py or enc.py for UI text: they are the render cache
   key (renderer_code), so any change re-renders every segment.
 - Key locks: one byte-range lock file `cache/.locks/keys.lock`; two builds make each clip once.

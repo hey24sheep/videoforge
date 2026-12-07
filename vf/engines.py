@@ -4,7 +4,7 @@ Everything after the raw clip (clip QC, start trim, lip-sync, finishing) is shar
   - a batch runner: a module that takes a jobs.json list and writes each job's `out` (see docs/reference.md
     "Adding an engine"),
   - a size rule, a native frame rate and the extra arguments its runner needs,
-  - a cache-key version string (bump it when the engine's output changes; the key formula lives in k6._clip_key_new
+  - a cache-key version string (bump it when the engine's output changes; the key formula lives in k6._clip_key
     and is the same for every engine: name + version + settings + job),
   - optional settings the runner reads from the environment (`env`), so a changed setting is a new cache key.
 

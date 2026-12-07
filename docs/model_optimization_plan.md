@@ -87,7 +87,7 @@ Tuning here has three kinds. **Fine-tuning** means training a small LoRA. **Sett
    - Qwen3-VL blind 2-critic score no lower;
    - **my own per-frame review of every shot**. Metrics alone missed the MagCache face breakage.
 4. **A person looks at a side-by-side** before anything becomes the default.
-5. Ship as a flag (`gen.talk.precision: fp8`, `VF_FP8_PROTECT=1`, …) with a cache-key change. Old caches stay valid.
+5. Ship as a flag (`gen.talk.precision: fp8`, `VF_FP8_PROTECT=1`, …) with its own cache keys.
 
 ## 5. Suggested order and time
 
@@ -119,9 +119,7 @@ Reference = each model's own BF16 output, same seed. "Closer" means SSIM/PSNR vs
 | Tuning T1/T2 (LoRAs), S1/S2 (fewer steps), S3 (audio CFG) | | | | quality/creativity risk | SKIPPED (quality rule) |
 | Nunchaku INT4 (K2) | | not tried | | 4-bit = quality risk; INT8 already gave -40% | SKIPPED |
 
-Cache safety: every clip/still/Klein frame already cached under the old fp8 key is still used (lookup tries the old key
-first), so approved episodes re-cut with zero regeneration (checked on test episodes: 14/14 K6 clips, 44/44
-Klein frames, 599 t2i stills). Only NEW generations use the new paths. Old path: set the env var to `fp8store`.
+Each precision has its own cache keys. The old path: set the env var to `fp8store`.
 Code: `vf/gen/int8lin.py` (W8A8 linears on WanGP's fused Triton kernel; norms/embeddings/modulation/final layers stay BF16).
 
 Re-run any of this: `tools/precision/` (gemm_bench, dump_jobs, ab_compare).

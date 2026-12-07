@@ -329,8 +329,10 @@ def test_kill_gen_kills_the_worker_tree(monkeypatch, tmp_path):
         pidf = tmp_path / 'gen_worker.pid'
         pidf.write_text(str(p.pid))
         monkeypatch.setattr(bridge, 'WORKER_PID', str(pidf))
+        t = time.time()
         assert bridge.kill_gen() == p.pid
-        assert p.wait(timeout=30) != 0 and not pidf.exists()
+        p.wait(timeout=30)   # with psutil, kill_gen reaps it itself, so the exit code can read 0: check it ended early
+        assert time.time() - t < 30 and not pidf.exists()
     finally:
         if p.poll() is None:
             p.kill()
