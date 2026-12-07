@@ -4,7 +4,8 @@ vf.gen.bridge.run_gen('director', jobs, persistent=False).
 
     job = dict(a=dict(video=r'C:\\abs\\base.mp4', t0=14.4, t1=19.0),     # take A (any clip range)
                b=dict(video=r'C:\\abs\\new.mp4',  t0=14.4, t1=19.0),     # take B
-               caption='what the shot should show (its motion prompt)', frames=8, model='q9b')
+               caption='what the shot should show (its motion prompt)', frames=8, model='q9b',
+               genre='drama')                                            # series/episode `genre:` (vf/styles.py)
     run_jobs(jobs, emit=print) -> [dict(i, ok, b={axis: B's share 0..1}, agree={axis: both orders agree}, raw, ...)]
     python -m vf.gen.director jobs.json
 
@@ -25,8 +26,9 @@ _AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs,
 os.environ.setdefault('HF_HOME', os.path.join(_AI, 'models', 'hf'))
 import numpy as np
 
+DEFAULT_GENRE = 'drama'   # = vf/styles.py DEFAULT_GENRE (this module runs in the gen venv)
 REPOS = {'ur4b': 'CodeGoat24/UnifiedReward-2.0-qwen35-4b', 'q9b': 'Qwen/Qwen3.5-9B'}
-DIRECTOR_VERSION = 'director-3'   # bump when answers would change (model, prompt, frames, size)
+DIRECTOR_VERSION = 'director-4'   # bump when answers would change (model, prompt, frames, size)
 LONG_EDGE = {'ur4b': 640, 'q9b': 512}
 _M = {}
 LAST = {}
@@ -49,14 +51,15 @@ UR_PAIR = ("You are presented with two generated videos (Video 1 and Video 2) al
            "Text Caption: [{caption}]")
 UR_AXES = ('alignment', 'coherence', 'style')
 
-# Neutral: never says which take is new, what changed, or what the owner asked for (review rule: no leading prompts).
-DIRECTOR = ("You are the director of a neo-noir short film, reviewing two takes of the same shot. The first {n} images "
+# Neutral: never says which take is new, what changed, or what the user asked for (review rule: no leading prompts).
+# {genre} is the series/episode genre (vf/styles.py genre_of; default "drama").
+DIRECTOR = ("You are the director of a short {genre} film, reviewing two takes of the same shot. The first {n} images "
             "are Take 1 in time order; the next {n} images are Take 2 in time order. The shot should show: {caption}\n\n"
             "Answer each question with the take number (1 or 2), or 0 if the takes are equally good, then a short reason "
             "naming what you see.\n"
             "Q1 Realism: which take looks more like real filmed footage, with nothing that looks pasted in, composited, "
             "melted, smeared or AI-generated?\n"
-            "Q2 Cinematography: which take is better framed, composed and lit for a neo-noir film?\n"
+            "Q2 Cinematography: which take is better framed, composed and lit for a {genre} film?\n"
             "Q3 Consistency: in which take do faces, bodies, clothes and objects keep a more stable, consistent look "
             "from the first frame to the last?\n"
             "Q4 Overall: which take would you put in the film?\n\n"
@@ -65,23 +68,23 @@ DIRECTOR = ("You are the director of a neo-noir short film, reviewing two takes 
 Q_AXES = ('realism', 'cinematography', 'consistency', 'overall')
 
 # Per-take (pointwise) director questions, read from the Yes/No logits like vf/gen/judge.py. Pairwise prompts were
-# position-biased on BOTH models (2026-11-05: Qwen3.5-9B picked "Take 1" for realism/consistency/overall and "Take 2"
+# position-biased on BOTH models (measured: Qwen3.5-9B picked "Take 1" for realism/consistency/overall and "Take 2"
 # for cinematography in both orders); one take at a time has no position to prefer. Neutral wording, one take, no
 # history (review rule). good = the answer a good shot gets.
-RATE = ('These are {n} frames, in time order, from one shot of a neo-noir short film. The shot should show: {caption}\n'
+RATE = ('These are {n} frames, in time order, from one shot of a short {genre} film. The shot should show: {caption}\n'
         'Question: {q}\nAnswer with only Yes or No.')
 RATE_QS = [
     dict(key='artificial', good='no', q='Does any part of this shot look pasted in, composited, melted, smeared or '
                                          'AI-generated?'),
     dict(key='cinematic', good='yes', q='Is this shot framed, composed and lit like a shot from a professional '
-                                        'neo-noir film?'),
+                                        '{genre} film?'),
     dict(key='consistent', good='yes', q='Do the faces, bodies, clothes and objects keep the same shape and look from '
                                          'the first frame to the last?'),
     dict(key='matches', good='yes', q='Does the shot show what it should show?'),
-    dict(key='horror', good='no', q='Does this shot look more like a horror film than a neo-noir crime film?'),
+    dict(key='tone', good='no', q='Does this shot look like it belongs to a different genre than a {genre} film?'),
     dict(key='accept', good='yes', q='Would a film director accept this shot into the final cut as it is?'),
 ]
-CRITIQUE = ('These are {n} frames, in time order, from one shot of a neo-noir short film. The shot should show: '
+CRITIQUE = ('These are {n} frames, in time order, from one shot of a short {genre} film. The shot should show: '
             '{caption}\nAs the director of this film, give your notes on this shot in at most three short sentences: what '
             'works, and anything that looks wrong or unconvincing (name where it is).')
 
@@ -248,11 +251,11 @@ def _parse_q(txt):
     return r, why
 
 
-def _ask(which, f1, f2, caption):
+def _ask(which, f1, f2, caption, genre=DEFAULT_GENRE):
     import torch
     from PIL import Image
     proc, model = _load(which)
-    text = (UR_PAIR.format(caption=caption) if which == 'ur4b' else DIRECTOR.format(n=len(f1), caption=caption))
+    text = (UR_PAIR.format(caption=caption) if which == 'ur4b' else DIRECTOR.format(n=len(f1), caption=caption, genre=genre))
     content = [dict(type='image') for _ in f1 + f2] + [dict(type='text', text=text)]
     prompt = proc.apply_chat_template([dict(role='user', content=content)], tokenize=False,
                                       add_generation_prompt=True, enable_thinking=False)
@@ -270,12 +273,12 @@ def _ask(which, f1, f2, caption):
     return txt
 
 
-def compare(a, b, caption, frames=8, model='q9b'):
+def compare(a, b, caption, frames=8, model='q9b', genre=DEFAULT_GENRE):
     """B's share per axis (0..1, 0.5 = equal), averaged over both orders; agree = both orders picked the same side."""
     le = LONG_EDGE[model]
     fa = _frames(a['video'], a.get('t0', 0), a.get('t1'), frames, le)
     fb = _frames(b['video'], b.get('t0', 0), b.get('t1'), frames, le)
-    t1, t2 = _ask(model, fa, fb, caption), _ask(model, fb, fa, caption)   # B second, then B first
+    t1, t2 = _ask(model, fa, fb, caption, genre), _ask(model, fb, fa, caption, genre)   # B second, then B first
     if model == 'ur4b':
         (p1, w1), (p2, w2), axes = (_parse_ur(t1), {}), (_parse_ur(t2), {}), UR_AXES
     else:
@@ -292,7 +295,7 @@ def compare(a, b, caption, frames=8, model='q9b'):
 _SPLIT = '\x00Q\x00'
 
 
-def rate(clip, caption, frames=8, critique=True, model='q9b'):
+def rate(clip, caption, frames=8, critique=True, model='q9b', genre=DEFAULT_GENRE):
     """One take: p(good answer) per RATE_QS key (the frames + preamble are encoded once; each question runs on a copy
     of that prefix cache), plus optional director notes. -> (scores {key: p_good}, p_yes {key: p}, notes)"""
     import copy, torch
@@ -309,7 +312,7 @@ def rate(clip, caption, frames=8, critique=True, model='q9b'):
         content = [dict(type='image') for _ in fr] + [dict(type='text', text=text)]
         return proc.apply_chat_template([dict(role='user', content=content)], tokenize=False,
                                         add_generation_prompt=True, enable_thinking=False)
-    pre, suf = templ(RATE.format(n=len(fr), caption=caption, q=_SPLIT)).split(_SPLIT)
+    pre, suf = templ(RATE.format(n=len(fr), caption=caption, genre=genre, q=_SPLIT)).split(_SPLIT)
     inp = proc(text=[pre], images=imgs, size={'shortest_edge': 32 * 32, 'longest_edge': H * W},
                return_tensors='pt').to('cuda')
     inp.pop('attention_mask', None)
@@ -319,7 +322,7 @@ def rate(clip, caption, frames=8, critique=True, model='q9b'):
         cache = r.past_key_values
         del r
         for qd in RATE_QS:
-            ids = tok(qd['q'] + suf, add_special_tokens=False, return_tensors='pt')['input_ids'].to('cuda')
+            ids = tok(qd['q'].format(genre=genre) + suf, add_special_tokens=False, return_tensors='pt')['input_ids'].to('cuda')
             c = copy.deepcopy(cache)          # hybrid (linear-attention) cache can't be cropped back: copy it
             lg = mdl(input_ids=ids, past_key_values=c, use_cache=True, logits_to_keep=1).logits[0, -1].float()
             pr = torch.softmax(lg, -1)
@@ -330,7 +333,7 @@ def rate(clip, caption, frames=8, critique=True, model='q9b'):
     del cache, inp
     notes = None
     if critique:
-        inp = proc(text=[templ(CRITIQUE.format(n=len(fr), caption=caption))], images=imgs,
+        inp = proc(text=[templ(CRITIQUE.format(n=len(fr), caption=caption, genre=genre))], images=imgs,
                    size={'shortest_edge': 32 * 32, 'longest_edge': H * W}, return_tensors='pt').to('cuda')
         inp.pop('attention_mask', None)
         with torch.inference_mode(), _fused_attention():
@@ -358,10 +361,11 @@ def run_jobs(jobs, emit=None):
                 info = dict(model=m, version=DIRECTOR_VERSION, seconds=None, tokens=None, load_s=None)
                 if j.get('mode') == 'rate':
                     scores, p_yes, notes = rate(j['clip'], j.get('caption', ''), int(j.get('frames', 8)),
-                                                j.get('critique', True), m)
+                                                j.get('critique', True), m, j.get('genre') or DEFAULT_GENRE)
                     r = dict(i=i, ok=True, scores=scores, p_yes=p_yes, notes=notes, **info)
                 else:
-                    share, agree, why, raw = compare(j['a'], j['b'], j.get('caption', ''), int(j.get('frames', 8)), m)
+                    share, agree, why, raw = compare(j['a'], j['b'], j.get('caption', ''), int(j.get('frames', 8)), m,
+                                                     j.get('genre') or DEFAULT_GENRE)
                     r = dict(i=i, ok=all(v is not None for v in share.values()), b=share, agree=agree, why=why,
                              raw=raw, **info)
                     if not r['ok']:

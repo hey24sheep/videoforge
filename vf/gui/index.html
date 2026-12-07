@@ -847,7 +847,7 @@ async function startStep(id) {
   const body = {episode: EP.path, step: id, formats: fm,
     allow_encode: !!$(`input[name="enc-${id}"]`)?.checked, no_watermark: !!$(`input[name="wm-${id}"]`)?.checked,
     skip_build: !!$(`input[name="skip-${id}"]`)?.checked};
-  if (body.no_watermark && !await confirmDlg('Leave out the watermark?', 'The corner mark <b>hey24sheep.com/videoforge</b> is on by default. Keep it unless the owner asked for a clean copy.', 'Render without it')) return;
+  if (body.no_watermark && !await confirmDlg('Leave out the watermark?', 'The corner mark <b>hey24sheep.com/videoforge</b> is on by default. Keep it unless you need a clean copy.', 'Render without it')) return;
   const r = await api('/api/start', body);
   if (!r.ok) return toast(r.error || 'The job did not start.', 'bad', r.hint || '');
   toast(`${s.label} started`, 'ok', 'It runs as a background job: closing this page does not stop it.');

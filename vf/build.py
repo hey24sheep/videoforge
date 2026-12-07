@@ -538,6 +538,8 @@ def main(argv=None):
     sq.add_argument('--bible', required=True, help='series bible text file (series/<name>/bible.md)')
     sq.add_argument('--ref', default=None, help='an approved script scored alongside: drafts must reach its mean')
     sq.add_argument('--json', default=None, metavar='FILE', help='also write the scores to FILE')
+    sq.add_argument('--genre', default=None, help='genre the rubric names (default: series.yaml `genre:` next to the '
+                    'bible, else "drama")')
     a = ap.parse_args(argv)
     if getattr(a, 'check_only', False):
         return a
@@ -608,7 +610,7 @@ def main(argv=None):
         sys.exit(0 if r['ok'] else 1)
     if a.cmd == 'script-qa':
         from .checks import script_qa
-        script_qa(a.scripts, a.bible, a.ref, out_json=a.json)
+        script_qa(a.scripts, a.bible, a.ref, out_json=a.json, genre=a.genre)
         return
     if a.cmd == 'lint':
         from .lint import lint

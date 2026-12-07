@@ -1,5 +1,5 @@
 """Strict lip-sync check that matches what a viewer sees: does the mouth move when there is NO speech, and stay
-still when there IS? (SyncNet only gives one global offset and passed clips the owner called out of sync.)
+still when there IS? (SyncNet only gives one global offset and passed clips a viewer saw as out of sync.)
 
 Models: MediaPipe Face Landmarker (Apache-2.0) -> inner-lip opening per frame (normalised by face size).
 Audio: speech activity from the waveform energy envelope (exact fact, not a judgement).
@@ -28,7 +28,7 @@ def mouth_curve(path):
         base_options=mp.tasks.BaseOptions(model_asset_path=MODEL), running_mode=mp.tasks.vision.RunningMode.VIDEO,
         num_faces=1)
     lm = mp.tasks.vision.FaceLandmarker.create_from_options(opts)
-    # medium shots (small face): retry a missed frame cropped to the top + upscaled 3x in IMAGE mode (2026-11-09, walt_turn had no face found)
+    # medium shots (small face): retry a missed frame cropped to the top + upscaled 3x in IMAGE mode (a medium shot once had no face found)
     lm2 = mp.tasks.vision.FaceLandmarker.create_from_options(mp.tasks.vision.FaceLandmarkerOptions(
         base_options=mp.tasks.BaseOptions(model_asset_path=MODEL), running_mode=mp.tasks.vision.RunningMode.IMAGE, num_faces=1))
     cap = cv2.VideoCapture(path)

@@ -1,15 +1,16 @@
-"""`vf script-judge`: judging v2 for episode scripts (2026-11-10). Craft basis: the series' own CRAFT.md.
+"""`vf script-judge`: judging v2 for episode scripts. Craft basis: the series' own CRAFT.md.
 
 The old gate (blind critics list every logic gap -> patch -> re-score) plateaued at 6.1-7.1 for 10 test-episode
 drafts and produced "a radio play of facts". v2 judges DRAMA (70 %) with persona judges ranking several drafts against
-an owner-approved anchor episode; logic only counts the 3 worst "a one-watch viewer is lost here" points (30 %).
+an approved anchor episode; logic only counts the 3 worst "a one-watch viewer is lost here" points (30 %).
 
-The judges are Claude subagents run by the session (Opus/Sonnet/Haiku, never Fable); this module only writes their
-prompts and aggregates their JSON answers, so every run uses the same wording and the same maths.
+The judges are Claude subagents run by the session (the model per persona is in PERSONAS); this module only writes
+their prompts and aggregates their JSON answers, so every run uses the same wording and the same maths. The personas
+name the series' genre: `--genre`, else `genre:` in the series.yaml next to the premise file, else "drama".
 
   python -m vf script-judge transcript <episode.yaml> [--out f.md]   viewer transcript of a built episode
   python -m vf script-judge prompts --premise P.md --entry NAME=file.md ... --out DIR
-        writes DIR/<persona>.prompt.txt (+ DIR/jobs.json: persona -> model); the session runs one subagent per prompt
+        [--genre G] writes DIR/<persona>.prompt.txt (+ DIR/jobs.json: persona -> model); the session runs one subagent per prompt
         and saves each answer as DIR/<persona>.answer.md (the answer ends with one ```json block)
   python -m vf script-judge table DIR       per-entry scores (drama 70 % + logic 30 %), ranks, Borda total
 """
@@ -18,8 +19,8 @@ import json, os, re, sys
 DRAMA = {
     'hook': 'first 3 s: a conflict, threat or impossible image on screen, no backstory needed',
     'stakes': 'personal and immediate: this person, this night',
-    'hero_choice': 'the lead makes a choice and it visibly costs him something',
-    'antagonist': 'the antagonist or his proxy ACTS on screen (watches, moves, takes, threatens), not only described',
+    'hero_choice': 'the lead makes a choice and it visibly costs them something',
+    'antagonist': 'the antagonist or their proxy ACTS on screen (watches, moves, takes, threatens), not only described',
     'suspense': 'the audience knows a danger the hero does not, and/or a visible clock',
     'turns': 'scenes turn a value (safe->unsafe, trust->betrayal); nothing ends where it started',
     'subtext': 'characters want and hide things; nobody recites facts both know; no voice-over recapping the picture',
@@ -28,7 +29,7 @@ DRAMA = {
 }
 INTRO = {
     'identity': 'unmistakably THIS series: its own recurring motifs, places and objects, not generic genre stock',
-    'mood': 'dread and suspense that match a noir mystery; the score and the picture feel like one thing',
+    'mood': 'a mood that matches the series\' genre and premise; the score and the picture feel like one thing',
     'tease': 'hints at the central mystery without explaining it; makes you want the episode',
     'motion': 'every shot really moves (no stills), each shot readable on a phone (not too short to see)',
     'rhythm': 'cuts sit on the music; it builds to the title hit; no empty stretches',
@@ -39,23 +40,24 @@ INTRO = {
 }
 KINDS = {'episode': DRAMA, 'intro': INTRO}
 PERSONAS = {
-    'showrunner': dict(model='opus', who='the showrunner of a prestige noir/thriller series giving development notes '
+    'showrunner': dict(model='opus', who='the showrunner of a prestige {genre} series giving development notes '
                                          '(notes on problems, never rewrites)'),
     'exec_opus': dict(model='opus', who='a network drama development executive deciding what goes into production'),
     'exec_sonnet': dict(model='sonnet', who='a network drama development executive deciding what goes into production'),
-    'binger': dict(model='sonnet', who='a 35-year-old who binge-watches crime series and decides after every episode '
+    'binger': dict(model='sonnet', who='a 35-year-old who binge-watches {genre} series and decides after every episode '
                                        'whether to keep going or quit the show'),
-    'viewer': dict(model='haiku', who='a 24-year-old who watches crime/thriller shorts on a phone, low patience, '
+    'viewer': dict(model='haiku', who='a 24-year-old who watches {genre} shorts on a phone, low patience, '
                                       'swipes away the second something drags or confuses'),
 }
 DRAMA_W, LOGIC_W = 0.7, 0.3
 VOICES = {'narrator': 'NARRATOR (voice-over)'}   # speaker labels in transcripts
+DEFAULT_GENRE = 'drama'   # = vf/styles.py DEFAULT_GENRE
 
 
 def load_rubric(path):
     """A series' own judge wording (kept with the series, e.g. series/<s>/judge.yaml):
         episode: {criterion: text}   intro: {criterion: text}   voices: {who: LABEL}   personas: {name: {who, model}}
-    Keys present replace the defaults; new criteria are added."""
+    Keys present replace the defaults; new criteria are added. A persona's `who` may use {genre}."""
     import yaml
     r = yaml.safe_load(open(path, encoding='utf-8')) or {}
     for kind, crit in KINDS.items():
@@ -98,9 +100,10 @@ def _criteria_text(crit=None):
     return '\n'.join(f'- {k}: {v}' for k, v in (crit or DRAMA).items())
 
 
-def prompt(persona, premise, entries, kind='episode'):
-    """entries: [(name, path)]; the judge reads only these files."""
+def prompt(persona, premise, entries, kind='episode', genre=DEFAULT_GENRE):
+    """entries: [(name, path)]; the judge reads only these files. genre fills {genre} in the persona."""
     p = PERSONAS[persona]
+    who = p['who'].replace('{genre}', genre or DEFAULT_GENRE)
     crit = KINDS[kind]
     files = '\n'.join(f'- {n}: {os.path.abspath(f)}' for n, f in entries)
     names = ', '.join(n for n, _ in entries)
@@ -110,7 +113,7 @@ def prompt(persona, premise, entries, kind='episode'):
               '"reveal_over": true/false}}, "rank": ["<NAME best>", "..."]}')
     nxt = ('would you sit through it every episode instead of skipping it (that is "watch_next")' if kind == 'intro'
            else 'would you watch the next episode right now')
-    return f"""You are {p['who']}. Be direct and honest; do not be generous.
+    return f"""You are {who}. Be direct and honest; do not be generous.
 
 {premise.strip()}
 
@@ -129,15 +132,18 @@ End your answer with ONE fenced ```json block, exactly this shape:
 Under 800 words before the json."""
 
 
-def write_prompts(premise_file, entries, out, kind='episode'):
+def write_prompts(premise_file, entries, out, kind='episode', genre=None):
     os.makedirs(out, exist_ok=True)
     premise = open(premise_file, encoding='utf-8').read()
+    if not genre:
+        from .styles import genre_for
+        genre = genre_for(premise_file)   # series.yaml next to the premise file, else the default
     jobs = {}
     for name in PERSONAS:
         f = os.path.join(out, f'{name}.prompt.txt')
-        open(f, 'w', encoding='utf-8').write(prompt(name, premise, entries, kind))
+        open(f, 'w', encoding='utf-8').write(prompt(name, premise, entries, kind, genre))
         jobs[name] = dict(model=PERSONAS[name]['model'], prompt=f, answer=os.path.join(out, f'{name}.answer.md'))
-    json.dump(dict(entries=entries, jobs=jobs, kind=kind), open(os.path.join(out, 'jobs.json'), 'w'), indent=1)
+    json.dump(dict(entries=entries, jobs=jobs, kind=kind, genre=genre), open(os.path.join(out, 'jobs.json'), 'w'), indent=1)
     return jobs
 
 
@@ -211,6 +217,8 @@ def main(argv):
     p.add_argument('--entry', action='append', required=True, help='NAME=path (repeat)')
     p.add_argument('--out', required=True)
     p.add_argument('--kind', default='episode', choices=list(KINDS))
+    p.add_argument('--genre', help='genre the personas name (default: series.yaml `genre:` next to the premise, '
+                   'else "drama")')
     tb = sub.add_parser('table', help='per-entry scores, ranks, Borda total from the saved answers')
     tb.add_argument('dir', help='folder with <persona>.answer.md files')
     for sp in (t, p, tb):
@@ -228,7 +236,7 @@ def main(argv):
             open(a.out, 'w', encoding='utf-8').write(s)
         print(s)
     elif a.c == 'prompts':
-        jobs = write_prompts(a.premise, [tuple(e.split('=', 1)) for e in a.entry], a.out, a.kind)
+        jobs = write_prompts(a.premise, [tuple(e.split('=', 1)) for e in a.entry], a.out, a.kind, a.genre)
         for n, j in jobs.items():
             print(f'{n:12s} {j["model"]:7s} {j["prompt"]}')
     else:

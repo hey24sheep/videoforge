@@ -56,6 +56,47 @@ def wrap_prompt(style, text, characters=None, kind='keyframe'):
     return f"{st.get('prompt_prefix', '')}{text}{st.get('prompt_suffix', '')}"
 
 
+# The genre the review prompts name (director, script editor, script judges). A series or episode sets it with
+# `genre: <words>` (e.g. "neo-noir thriller", "comedy"), a style profile may give one; else this neutral default.
+DEFAULT_GENRE = 'drama'
+
+
+def genre_of(ep=None, se=None, style=None):
+    """episode `genre:` > series `genre:` > style profile `genre:` > DEFAULT_GENRE (plain words for a prompt)."""
+    for d in (ep, se, style):
+        g = (d or {}).get('genre') if isinstance(d, dict) else None
+        if isinstance(g, str) and g.strip():
+            return g.strip()
+    return DEFAULT_GENRE
+
+
+def genre_for(path):
+    """The genre for an episode.yaml, a series.yaml, or any file in a series folder (series.yaml next to it).
+    Never raises: a missing or broken file gives DEFAULT_GENRE."""
+    def rd(f):
+        try:
+            return (yaml.safe_load(open(f, encoding='utf-8')) or {}) if f and os.path.isfile(f) else {}
+        except Exception:
+            return {}
+    if not path:
+        return DEFAULT_GENRE
+    path = os.path.abspath(path)
+    d = os.path.dirname(path)
+    ep, se = {}, {}
+    if os.path.basename(path) == 'series.yaml':
+        se = rd(path)
+    elif path.endswith(('.yaml', '.yml')):
+        ep = rd(path)
+        sp = ep.get('series') if isinstance(ep.get('series'), str) else None
+        sp = os.path.normpath(os.path.join(d, sp)) if sp else os.path.join(os.path.dirname(d), 'series.yaml')
+        se = rd(sp)
+    else:
+        se = rd(os.path.join(d, 'series.yaml'))
+    key = ep.get('style') or se.get('style')
+    st = all_styles().get(key) if isinstance(key, str) and not key.startswith('_') else None
+    return genre_of(ep, se, st)
+
+
 def listing():
     st = all_styles()
     return [(k, v['name'], v.get('eight_gb_risk', '?')) for k, v in st.items() if not k.startswith('_')]
@@ -65,7 +106,7 @@ TEMP_NEGATIVE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__f
 
 
 def temp_negative(path=TEMP_NEGATIVE):
-    """The owner's temporary negative keyword list ('' when the file is missing or its `active:` line says no).
+    """The temporary negative keyword list ('' when the file is missing or its `active:` line says no).
     Only models run with real CFG (> 1) can use negatives; the distilled guidance-1.0 models ignore them."""
     if not os.path.exists(path):
         return ''

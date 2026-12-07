@@ -8,7 +8,7 @@ vf.gen.bridge.run_gen('syncnet', jobs, persistent=False).
     run_jobs(jobs) -> [dict(i, ok, offset, offset_ms, conf)]     offset > 0 = the mouth LAGS the voice
 
 Measured 2026-11-06 on a test close-up: approved MuseTalk cut -3 frames (conf 13.4); LatentSync without the speed
-correction +11 frames (conf 13.6, owner: "doesn't match the voice"); with the correction +2 (conf 13.1).
+correction +11 frames (conf 13.6, rejected by eye: the mouth did not match the voice); with the correction +2 (conf 13.1).
 Needs `scenedetect==0.5.6.1 python_speech_features` (pip --no-deps into the gen venv) and the two weight files under
 <VF_AI_ROOT>/tools/latentsync/checkpoints/auxiliary/.
 """

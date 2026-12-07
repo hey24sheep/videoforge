@@ -61,7 +61,7 @@ ACTIONS = {
     'drop_lock': 'remove `lock=` (platelock): it made props jump, double and warp',
     'ink': 'bake the text into the prop with `gen.ink` instead of letting the model draw it',
     'shorten': 'cut the shot to its clean frames (`mindur` / trim), or move the cut',
-    'keep_disclose': 'keep it and tell the owner (approved asset, or no fix is worth the cost)',
+    'keep_disclose': 'keep it and tell the user (approved asset, or no fix is worth the cost)',
 }
 PRIOR = {
     'identity_drift': ['reseed_keyframe', 'prompt_state', 'restage', 'add_judge'],

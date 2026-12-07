@@ -235,7 +235,7 @@ def search_ai_roots(cap_s=20.0, deep=False):
 
 
 # ------------------------------------------------------------------ what it can do
-# feature, venvs, VRAM GB, RAM GB (total), what it uses. Measured on the owner's RTX 4060 8 GB laptop, 2026-11
+# feature, venvs, VRAM GB, RAM GB (total), what it uses. Measured on an RTX 4060 8 GB laptop
 # (CLAUDE.md "AI stages", docs/model_research.md); other cards are untested. A card up to 2 GB under the VRAM need is
 # 'partial' (it may spill into system RAM and run several times slower).
 NEEDS = [

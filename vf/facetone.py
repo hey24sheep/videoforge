@@ -5,8 +5,8 @@ Matches one shot's face to a neighbour of the same character (continuity across 
   - inside a soft ellipse over the face, lightness is scaled by 2**stop and skin chroma shifted by skin_ab (Lab a*, b*);
   - inside a smaller ellipse over the lips, only lip-coloured pixels (a* above the skin's) get lip_ab added, so the
     lipstick hue follows the neighbour shot (e.g. warm red -> cool magenta) without tinting the skin around them.
-Measured targets come from the neighbour shot (vf/facetone.py has no opinion about colours). 2026-11-03, Q8:
-mara_pier vs mara_cu: skin L* ~160 vs ~87, skin b* +8 warmer, lips a*/b* 147/133 vs 154/120 (OpenCV 8-bit Lab).
+Measured targets come from the neighbour shot (vf/facetone.py has no opinion about colours). Example, a wide
+shot vs a close-up of the same character: skin L* ~160 vs ~87, skin b* +8 warmer, lips a*/b* 147/133 vs 154/120 (OpenCV 8-bit Lab).
 """
 import numpy as np
 import cv2

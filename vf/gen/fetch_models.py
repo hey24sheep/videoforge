@@ -3,7 +3,7 @@
     python -m vf.gen.fetch_models
 """
 import os
-_AI = os.environ.get('VF_AI_ROOT', r'D:\claude_work\hero_film')  # root of the AI venvs, tools and models (README: Configuration)
+_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (README: Configuration)
 os.environ.setdefault('HF_HOME', os.path.join(_AI, 'models', 'hf'))
 from huggingface_hub import hf_hub_download, snapshot_download
 

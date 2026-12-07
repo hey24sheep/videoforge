@@ -367,11 +367,14 @@ def script_transcript(episode: str) -> dict:
 
 
 @tool
-def script_judge_prompts(premise: str, entries: dict[str, str], out_dir: str, kind: str = 'episode') -> dict:
+def script_judge_prompts(premise: str, entries: dict[str, str], out_dir: str, kind: str = 'episode',
+                         genre: str = '') -> dict:
     """Persona judges for 2-3 script drafts (drama 70 % + logic 30 %). Writes <out_dir>/<persona>.prompt.txt; run each
-    in a FRESH subagent on the model named in <out_dir>/jobs.json (never Fable), save the reply as
-    <out_dir>/<persona>.answer.md, then call script_judge_table."""
+    in a FRESH subagent on the model named in <out_dir>/jobs.json, save the reply as <out_dir>/<persona>.answer.md,
+    then call script_judge_table. genre: what the personas watch (default: the series' `genre:`, else drama)."""
     args = ['script-judge', 'prompts', '--premise', _path(premise), '--out', _path(out_dir, write=True), '--kind', kind]
+    if genre:
+        args += ['--genre', genre]
     for n, p in entries.items():
         args += ['--entry', f'{n}={_path(p)}']
     return _vf(*args)
@@ -426,9 +429,11 @@ def judge_clip(file: str, questions: list[str] | None = None, frames: int = 8) -
 
 
 @tool
-def judge_script(files: list[str], context: str = '') -> dict:
-    """GPU job: score script drafts with the local rubric model (12 yes/no craft questions each)."""
+def judge_script(files: list[str], context: str = '', genre: str = '') -> dict:
+    """GPU job: score script drafts with the local rubric model (12 yes/no craft questions each). genre: named in
+    the rubric (default: the series' `genre:` next to `context`, else drama)."""
     argv = [PY, '-m', 'vf', 'judge', 'script'] + [_path(f) for f in files] + (['--context', _path(context)] if context else [])
+    argv += ['--genre', genre] if genre else []
     return _job('mcp_script', argv)
 
 
@@ -442,7 +447,7 @@ def judge_dialogue(files: list[str], text: str, direction: str = '') -> dict:
 @tool
 def critic_prompts(kind: str, entries: dict[str, str], out_dir: str, context: str = '') -> dict:
     """Blind critics. kind: script | dialogue | video. entries: {name: path} (text files, or frame-sheet images for
-    video). Writes one prompt per critic (Opus, Sonnet; never Fable) with relabelled, reordered entries.
+    video). Writes one prompt per critic (Opus, Sonnet) with relabelled, reordered entries.
     Run each prompt in a FRESH subagent, save its reply to <out_dir>/<critic>.answer.md, then call critic_table."""
     args = ['judge', 'critics', kind, '--out', _path(out_dir, write=True)]
     for n, p in entries.items():

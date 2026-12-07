@@ -96,7 +96,7 @@ def help_argv(argv):
 # options (--formats short) are never paths, even when a file of that name exists.
 VALUE_OPTS = {'--formats', '--until', '--video', '--phone-mb', '--no', '--title', '--bible', '--ref', '--hours', '-n',
               '--lines', '--group', '--grace', '--port', '--q', '--target', '--avoid', '--frames', '--text',
-              '--direction', '--context', '--entry', '--out', '--premise', '--kind', '--id', '--stall-min'}
+              '--direction', '--context', '--entry', '--out', '--premise', '--kind', '--id', '--stall-min', '--genre'}
 PATH_OPTS = {'--video', '--bible', '--ref', '--context', '--out', '--premise'}
 PATH_CMDS = {'build', 'keyframes', 'voices', 'lint', 'check', 'cut', 'run', 'archive', 'script-qa'}   # every positional
 SUB_CMDS = {'judge', 'framecheck', 'script-judge'}   # positionals after the sub-command, when the file exists

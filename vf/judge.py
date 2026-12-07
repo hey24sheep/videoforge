@@ -10,8 +10,8 @@ blind Claude critic whose prompt this module writes and whose answers it average
   vf judge image    still.png [--q ...]                                      same VLM on one picture
   vf judge video    episode.yaml [--video cut.mp4]                           post-render gates (`vf check`)
   vf judge critics  script|dialogue|video --entry NAME=path ... --context ctx.md --out DIR
-                    blind critic prompts: entries relabelled A, B, C..., a different order per critic (Opus, Sonnet;
-                    never Fable). The session runs one fresh subagent per DIR/<critic>.prompt.txt and saves its reply
+                    blind critic prompts: entries relabelled A, B, C..., a different order per critic (Opus, Sonnet).
+                    The session runs one fresh subagent per DIR/<critic>.prompt.txt and saves its reply
                     as DIR/<critic>.answer.md.
   vf judge table    DIR                                                      per-entry mean over critics and criteria
 
@@ -45,7 +45,7 @@ def script(a):
         fd, ctx = tempfile.mkstemp(suffix='.md')
         os.write(fd, b'No series bible: judge each script on its own.')
         os.close(fd)
-    script_qa(a.files, ctx, a.ref, out_json=a.json)
+    script_qa(a.files, ctx, a.ref, out_json=a.json, genre=a.genre)
 
 
 def dialogue(a):
@@ -115,7 +115,7 @@ def video(a):
 
 
 # ------------------------------------------------------------------ blind Claude critics
-CRITICS = {'opus': 'opus', 'sonnet': 'sonnet'}   # never Fable
+CRITICS = {'opus': 'opus', 'sonnet': 'sonnet'}
 
 
 def critics(a):
@@ -194,6 +194,8 @@ def main(argv=None):
     s.add_argument('--context', help='text file the judge reads first (premise, earlier episodes)')
     s.add_argument('--ref', help='an approved script scored alongside, as the bar')
     s.add_argument('--json', metavar='FILE', help='also write the scores to FILE')
+    s.add_argument('--genre', help='genre the rubric names (default: series.yaml `genre:` next to --context, '
+                   'else "drama")')
     d = sub.add_parser('dialogue'); d.add_argument('files', nargs='+', help='voice take files (wav)')
     d.add_argument('--text', required=True, help='the scripted line')
     d.add_argument('--direction', help='acting note, e.g. "quiet, tired"')

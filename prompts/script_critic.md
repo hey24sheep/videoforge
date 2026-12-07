@@ -1,6 +1,6 @@
 # Blind script critic (second script gate)
 
-Run two critics, Opus and Sonnet (never Fable), each as a fresh agent with this prompt. They get the series bible, the
+Run two critics, Opus and Sonnet, each as a fresh agent with this prompt. They get the series bible, the
 scripts under neutral labels in a different order per critic, and nothing else: no scores, no opinions, no "improve
 this". Scores are DERIVED: the mean of the criteria below, computed by the operator, never typed by the critic.
 Gate: both critics' mean >= 7.0 for the winning script, no criterion < 5, and the winner is the same script (or within

@@ -10,7 +10,7 @@
 
 ## qa-10 change: a director model votes
 - **What:** `vf/gen/director.py` runs Qwen3.5-9B (Apache-2.0; 4-bit NF4 quantised on the CPU, layers and vision on the GPU, embedding and lm_head in system RAM; peak 4.2 GB under the 7.2 GB cap). It rates every focus shot's new take and base take **one take at a time** and writes director notes on the new take. Takes are cached in `cache/qa/director`.
-- **Questions** (Yes/No probabilities, neutral, no history): looks pasted/composited/melted/AI-generated; framed and lit like a professional neo-noir film; faces/bodies/clothes/objects keep their look; shows what the shot should show; looks more like horror than neo-noir; a director would accept it as it is.
+- **Questions** (Yes/No probabilities, neutral, no history): looks pasted/composited/melted/AI-generated; framed and lit like a professional {genre} film; faces/bodies/clothes/objects keep their look; shows what the shot should show; looks like it belongs to a different genre than {genre} (`tone`); a director would accept it as it is. `{genre}` is the episode's `genre:`, else the series' `genre:`, else the style profile's `genre:` (`neo_noir` sets "neo-noir"), else "drama" (`vf/styles.py` `genre_of`). The script rubric (`vf script-qa`, `vf/gen/scriptqa.py`) and the persona judges (`vf script-judge prompts`) name the same genre; both take `--genre` to override it.
 - **Verdict per shot:** mean change (new − base) of the 6 scores < −0.02 = worse, > +0.02 = better, else same.
 - **Vote:** only on a would-be CHECK (your call). If any focus shot is "worse" the prediction becomes BLOCK, naming the director. It never changes SHIP or BLOCK. If the director did not run on a would-be CHECK, the prediction is INCOMPLETE.
 - **Report line 5b** lists each shot's verdict, the per-question changes and the notes.
@@ -87,7 +87,7 @@ The sections further down still describe v4. **Where they differ, this section w
 
 ## Audit history
 
-All audits used Opus 5.5, Sonnet 5.5 and Haiku 5.5. The Fable model is never used.
+All audits used Opus 5.5, Sonnet 5.5 and Haiku 5.5.
 
 | Version | Opus | Sonnet | Haiku | Main problems found |
 |---|---|---|---|---|

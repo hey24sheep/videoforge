@@ -1,6 +1,6 @@
 """Block a git push that adds junk: working files, review sheets, logs, build outputs, test files, big unreleased media.
 
-Owner rule (2026-11-14): "Do not push junk, always remove junk before push."
+Rule: never push junk; remove it before the push.
 
     python tools/junkcheck.py [--repo DIR] [--range A..B] [--allow GLOB ...] [--max-mb 25]
 
@@ -9,7 +9,7 @@ file when there is no upstream yet). Exit 1 and a list when something matches; t
 a .gitignore rule (the file stays on disk), then amend or add a commit.
 
 Installed as .git/hooks/pre-push by `python tools/junkcheck.py --install [--allow GLOB ...]` (per clone; hooks are
-not versioned). `git push --no-verify` skips it: only when the owner says so.
+not versioned). `git push --no-verify` skips it: only when you mean to.
 """
 import argparse, fnmatch, os, re, subprocess, sys
 
@@ -125,9 +125,9 @@ def check(repo, files, allow, max_mb, media_only=(), use_refs=False):
 
 
 HOOK = """#!/bin/sh
-# videoforge junk check (owner rule: never push junk). Installed by tools/junkcheck.py --install.
+# videoforge junk check (never push junk). Installed by tools/junkcheck.py --install.
 "{py}" "{tool}" --repo "$(git rev-parse --show-toplevel)"{allow}{media}{refs} || exit 1
-# then Git LFS's own pre-push (it uploads the LFS objects; replacing it broke LFS pushes on 2026-11-14)
+# then Git LFS's own pre-push (it uploads the LFS objects; replacing it broke LFS pushes)
 if command -v git-lfs >/dev/null 2>&1; then
   exec git lfs pre-push "$@"
 fi

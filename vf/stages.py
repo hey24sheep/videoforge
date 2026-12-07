@@ -335,7 +335,7 @@ _PERSON = r'\b(man|woman|detective|he|she|his|her|face|person|girl|boy)\b'
 
 def _silent_mouth_questions(spec, s):
     """A face on screen while a voice-over line plays (no lip-sync): any mouth movement reads as badly synced
-    speech (user, 2026-11-02: "the lips overlap on the voice over"). The judge must see the lips stay sealed."""
+    speech ("the lips move over the voice-over"). The judge must see the lips stay sealed."""
     g = s['gen']
     if (g.get('lipsync') or g.get('lip_sync') or g.get('mouth_check') is False
             or not re.search(_PERSON, str(g.get('motion', '')).lower())):
@@ -643,7 +643,7 @@ def generate(spec, formats, log=print, retries=None):
                     layer[k] = g[k]
             s.setdefault('layers', []).insert(0, layer)
             continue
-        if g.get('lock'):  # 2026-11-10: plate lock for the Wan path too (was K6 only); owner: "too shaky"
+        if g.get('lock'):  # plate lock for the Wan path too (was K6 only): free Wan clips read as too shaky
             from .platelock import lock
             clip = lock(clip, start=a / fps, **g['lock'])
         up = int(g.get('upscale', 0))  # the only fast upscaler is anime-tuned: opt in per style/series (anime: 2)

@@ -19,8 +19,8 @@ from PIL import Image
 torch.set_num_threads(THREADS)
 M = os.path.join(_AI, 'models', 'hf', 'flux2-klein-4b')
 STYLE = ('Keep the exact same shot, framing, composition, pose, clothing, props, text placement and lighting. '
-         'Make it a sharp photorealistic 35mm neo-noir film still: natural skin texture, detailed eyes, clean edges, '
-         'fine rain, no painterly smoothing, do not add any text.')
+         'Make it a sharp photorealistic 35mm film still: natural skin texture, detailed eyes, clean edges, '
+         'no painterly smoothing, do not add any text.')
 
 
 EMB = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'cache', 'klein_emb')
