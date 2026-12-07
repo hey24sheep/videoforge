@@ -140,7 +140,8 @@ def render(d):
             'log_age_min'] else ''
         t.add_row(f"[bold]{r['name'] or r['id']}[/]\n[dim]{r['id']}[/]", f'[{col}]{r["status"]}[/]', stage,
                   _ago(r['elapsed']) + quiet, f"[red]{r['cause']}[/]" if r['cause'] else f"[dim]{r['last'][:160]}[/]")
-    parts.append(t if d['jobs'] else '[dim]no jobs in this window[/]')
+    parts.append(t if d['jobs'] else '[dim]no jobs in this window · start one in the background with '
+                                     '[/][cyan]vf build <episode> --formats short --detach[/]')
     ui.CON.print(Group(*parts))
 
 

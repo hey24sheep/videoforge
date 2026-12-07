@@ -38,6 +38,9 @@ def run(target, until='keyframes', preview=False, detach=False, log=print, forma
     """formats: list (or comma string) of output formats; needed from the keyframes stage on (no default: the owner
     picks the formats of every render). Text encoders load only when VF_ALLOW_ENCODE=1 (`vf run --allow-encode`)."""
     target = os.path.abspath(target)
+    if os.path.isdir(target):   # an episode folder: its generator if it has one, else its episode.yaml
+        g = os.path.join(target, os.path.basename(target) + '_gen.py')
+        target = g if os.path.exists(g) else os.path.join(target, 'episode.yaml')
     if not os.path.exists(target):
         log(f'no such file: {target}')
         return 2
@@ -83,6 +86,13 @@ def run(target, until='keyframes', preview=False, detach=False, log=print, forma
             log(f'=== run stopped at {name} (exit {rc})')
             return rc
     log('=== run done' + (f' (stopped after {until} for review)' if until not in ('cut', 'framecheck') else ''))
+    rel = os.path.relpath(target, ROOT)
+    nxt = {'keyframes': f'look at {os.path.relpath(os.path.join(os.path.dirname(ep), "out", "keyframes_sheet.jpg"), ROOT)}, '
+                        f'then vf run {rel} --formats {fmts} --until cut',
+           'cut': f'vf check {os.path.relpath(ep, ROOT)}' if preview else 'watch the release file in out/ on the phone',
+           'voices': f'set at: from the timings, then vf run {rel} --formats short'}.get(until)
+    if nxt:
+        log(f'next: {nxt}')
     return 0
 
 

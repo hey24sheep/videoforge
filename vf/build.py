@@ -393,7 +393,7 @@ def main(argv=None):
     ck.add_argument('--video', default=None, help='the video to check (default: newest non-phone mp4 in <episode>/out)')
     ck.add_argument('--no-sync', action='store_true', help='skip the SyncNet lip-sync model (no GPU needed)')
     ru = cmd('run')
-    ru.add_argument('target', help='<ep>_gen.py (regenerates episode.yaml) or an episode.yaml')
+    ru.add_argument('target', help='<ep>_gen.py (regenerates episode.yaml), an episode.yaml, or the episode folder')
     ru.add_argument('--until', default='keyframes', choices=runner_stages(), metavar='STAGE',
                     help=f"last stage: {', '.join(runner_stages())} (default keyframes: stop for the sheet review)")
     formats(ru, required=False, extra='; needed from keyframes on')
@@ -469,11 +469,23 @@ def main(argv=None):
         return
     if a.cmd == 'lint':
         from .lint import lint
-        items = lint(S.load(a.episode))
+        spec = S.load(a.episode)
+        items = lint(spec)
         for lvl, where, msg in items:
-            print(f'[{lvl}] {where}: {msg}')
+            if ui.live():
+                (ui.fail if lvl == 'error' else ui.warn)(f'{where}: {msg}')
+            else:
+                print(f'[{lvl}] {where}: {msg}')
         errs = sum(i[0] == 'error' for i in items)
-        print(f"{errs} error(s), {sum(i[0] == 'warn' for i in items)} warning(s)")
+        summary = f"{errs} error(s), {sum(i[0] == 'warn' for i in items)} warning(s)"
+        if not ui.live():
+            print(summary)
+        elif errs:
+            ui.fail(summary)
+        else:
+            ui.ok(summary)
+            ui.next_step(f'vf keyframes {a.episode} --formats short' if any(x.get('gen') for x in spec['shots'])
+                         else f'vf build {a.episode} --formats short --preview')
         sys.exit(1 if errs else 0)
     if a.cmd == 'keyframes':
         from .stages import keyframes, contact_sheet
@@ -482,31 +494,40 @@ def main(argv=None):
         out = os.path.join(spec['root'], 'out', 'keyframes_sheet.jpg')
         os.makedirs(os.path.dirname(out), exist_ok=True)
         contact_sheet([(s['id'], p) for s, p in got], out)
-        for s, p in got:
-            print(f"{s['id']:14s} {p}")
-        print('sheet:', out)
+        ui.table(['shot', 'keyframe'], [(s['id'], p) for s, p in got])
+        ui.ok(f'sheet: {out}')
+        ui.next_step(f'look at the sheet; re-roll a frame with keyframe_seed:, then '
+                     f'vf build {a.episode} --formats {",".join(a.formats)} --preview')
         return
     if a.cmd == 'voices':
         spec = S.load(a.episode)
         dialogue_files(spec)
-        for (t0, t1, text, who) in captions.line_timings(spec):
-            print(f'{t0:6.2f}-{t1:6.2f} ({t1 - t0:4.2f}s) {who}: {text}')
+        rows = captions.line_timings(spec)
+        if ui.live():
+            ui.table(['start', 'end', 'secs', 'who', 'line'],
+                     [(f'{t0:.2f}', f'{t1:.2f}', f'{t1 - t0:.2f}', who, text) for t0, t1, text, who in rows])
+            ui.next_step('set each line\'s at: from these timings, then vf keyframes')
+        else:
+            for (t0, t1, text, who) in rows:
+                print(f'{t0:6.2f}-{t1:6.2f} ({t1 - t0:4.2f}s) {who}: {text}')
         return
     if a.cmd == 'gc':
         from .gc import collect
         sys.exit(1 if collect(apply=a.apply) == -1 else 0)
     if a.cmd == 'styles':
         from .styles import listing
-        for k, name, risk in listing():
-            print(f'{k:12s} {name}   [8 GB artifact risk: {risk}]')
+        ui.table(['style', 'look', 'artifact risk (8 GB)'], [(k, name, str(risk).replace('_', ' '))
+                                                             for k, name, risk in listing()])
         return
     if a.cmd == 'formats':
-        for k, v in S.FORMATS.items():
-            print(f'{k:6s} {v["W"]}x{v["H"]}  {v["label"]}')
+        ui.table(['format', 'size', 'for'], [(k, f'{v["W"]}x{v["H"]}', v['label']) for k, v in S.FORMATS.items()])
         return
     if a.no_cache:
         os.environ['VF_NO_CACHE'] = '1'
-    build(a.episode, a.formats, a.preview, a.force)
+    res = build(a.episode, a.formats, a.preview, a.force)
+    if res and all(r.get('out') for r in res.values()):
+        ui.next_step(f'vf check {a.episode}' + ('' if a.preview else f'   then: vf cut {a.episode} --formats '
+                                                                   f'{",".join(a.formats)}'))
 
 
 if __name__ == '__main__':

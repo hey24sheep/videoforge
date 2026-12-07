@@ -94,9 +94,13 @@ def live():
     return bool(CON and CON.is_terminal and os.environ.get('VF_PLAIN') != '1')
 
 
+GLYPH = {'ok  ': '✔', 'warn': '!', 'FAIL': '✘', 'info': 'i', 'hint': '→', 'next': '→'}
+
+
 def _line(style, mark, msg):
     if CON and live():
-        CON.print(f'[{style}]{mark}[/] {msg}')
+        from rich.markup import escape
+        CON.print(f'[{style}]{GLYPH.get(mark, mark)}[/] {escape(str(msg))}', highlight=False)
     else:
         print(f'{mark} {msg}')
 
@@ -115,6 +119,32 @@ def fail(msg):
 
 def info(msg):
     _line('cyan', 'info', msg)
+
+
+def next_step(msg):
+    """The one command that usually comes next (dim on a terminal; 'next' in logs)."""
+    _line('dim', 'next', msg)
+
+
+def table(headers, rows, title=None):
+    """A simple aligned table: rich on a terminal, padded plain text (widths from the data) in logs."""
+    rows = [[str(c) for c in r] for r in rows]
+    if not live():
+        w = [max([len(h)] + [len(r[i]) for r in rows]) for i, h in enumerate(headers)]
+        if title:
+            print(title)
+        print('  '.join(h.ljust(w[i]) for i, h in enumerate(headers)).rstrip())
+        for r in rows:
+            print('  '.join(c.ljust(w[i]) for i, c in enumerate(r)).rstrip())
+        return
+    from rich.markup import escape
+    t = Table(box=box.SIMPLE_HEAD, header_style='bold magenta', title=title, title_justify='left',
+              title_style='bold')
+    for i, h in enumerate(headers):
+        t.add_column(h, style='bold cyan' if i == 0 else None, no_wrap=i == 0)
+    for r in rows:
+        t.add_row(*[escape(c) for c in r])
+    CON.print(t)
 
 
 HINTS = [   # (exception type name, text in the message, hint)
@@ -207,26 +237,38 @@ def overview():
 
 
 def config_table(rows, path):
-    """rows: [(name, value, source, default, group, help)]."""
+    """rows: [(name, value, source, default, group, help)]. One section per group; values are never cut."""
     if not live():
+        w = max(len(r[0]) for r in rows)
+        wv = min(48, max(len(r[1]) for r in rows))
+        last = None
         for n, v, s, d, g, h in rows:
-            print(f'{n:20s} {v:42s} [{s}]  {h}')
-        print(f'file: {path}')
+            if g != last:
+                print(f'\n[{g}]')
+                last = g
+            print(f'{n:{w}s}  {v:{wv}s}  {s:7s}  {h}'.rstrip())
+        print(f'\nfile: {path}')
         return
+    from rich.markup import escape
     colour = {'env': 'yellow', 'file': 'green', 'default': 'dim'}
-    t = Table(box=box.SIMPLE_HEAD, header_style='bold magenta', expand=False)
-    for c in ('setting', 'value', 'from', 'what it sets'):
-        t.add_column(c)
-    last = None
-    for n, v, s, d, g, h in rows:
-        if g != last and last is not None:
-            t.add_section()
-        last = g
-        val = f'[{colour[s]}]{v}[/]' + (f'\n[dim]default {d}[/]' if s != 'default' and d else '')
-        t.add_row(f'[bold cyan]{n}[/]', val, f'[{colour[s]}]{s}[/]', f'[dim]{g}[/] {h}')
-    CON.print(t)
+    groups = []
+    for r in rows:
+        if not groups or groups[-1][0] != r[4]:
+            groups.append((r[4], []))
+        groups[-1][1].append(r)
+    for g, rs in groups:
+        t = Table(box=box.SIMPLE_HEAD, header_style='dim', title=g, title_justify='left', title_style='bold magenta',
+                  expand=True, pad_edge=False)
+        t.add_column('setting', style='bold cyan', no_wrap=True)
+        t.add_column('value', overflow='fold', ratio=2)
+        t.add_column('from', no_wrap=True)
+        t.add_column('what it sets', ratio=3, style='default')
+        for n, v, s, d, _, h in rs:
+            val = f'[{colour[s]}]{escape(v)}[/]' + (f'\n[dim]default {escape(d)}[/]' if s != 'default' and d else '')
+            t.add_row(n, val, f'[{colour[s]}]{s}[/]', escape(h))
+        CON.print(t)
     CON.print(f'[dim]env wins over file, file over default · file: {path}\n'
-              f'vf config set VF_ENCODER cpu  ·  vf config unset VF_ENCODER[/]')
+              f'vf config set VF_ENCODER cpu  ·  vf config unset VF_ENCODER  ·  vf config --group thermal[/]')
 
 
 @contextlib.contextmanager
