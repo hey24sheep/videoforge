@@ -323,7 +323,8 @@ def _build(path, formats, preview=False, force=False):
     fps = 30 if preview else spec['fps']
     scale = 0.5 if preview else 1.0
     from .lint import report as lint_report
-    lerrs = lint_report(spec)  # authoring mistakes that cause artifacts: stop before spending GPU time
+    lerrs = lint_report(spec, formats=())  # authoring mistakes that cause artifacts: stop before GPU time
+    # (the safe-area layout check runs below for the formats being built)
     if lerrs and not force:
         sys.exit(f'{len(lerrs)} lint error(s): fix the episode (or rebuild with --force)')
     _step(1, n_steps, 'voices' + ('' if any(d.get('wav') or voice_of(spec, d) for d in spec['dialogue'])

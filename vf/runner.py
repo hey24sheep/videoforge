@@ -80,7 +80,7 @@ def run(target, until='keyframes', preview=False, detach=False, log=print, forma
 
     steps = [
         ('gen', regen),
-        ('lint', lambda: _lint(ep, log)),
+        ('lint', lambda: _lint(ep, log, fmts)),
         ('voices', lambda: _sh([_py(), '-m', 'vf', 'voices', ep], log) or regen()),
         ('keyframes', lambda: _sh([_py(), '-m', 'vf', 'keyframes', ep, '--formats', fmts], log)),
         ('cut', lambda: _sh([_py(), '-m', 'vf', 'build', ep, '--formats', fmts, '--preview'], log)
@@ -123,10 +123,10 @@ def _framecheck(ep, log):
     return 0
 
 
-def _lint(ep, log):
+def _lint(ep, log, fmts=''):
     from . import spec as S
-    from .lint import lint
-    items = lint(S.load(ep))
+    from .lint import LAYOUT_FORMATS, lint
+    items = lint(S.load(ep), [f for f in fmts.split(',') if f] or LAYOUT_FORMATS)   # safe area of the run's formats
     for lvl, where, msg in items:
         log(f'  [{lvl}] {where}: {msg}')
     errs = sum(i[0] == 'error' for i in items)
