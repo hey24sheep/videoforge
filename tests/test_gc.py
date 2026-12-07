@@ -219,3 +219,20 @@ def test_project_manifest_upgrades_a_v2_one(gcenv, monkeypatch):
     monkeypatch.setattr(memo, 'TOUCHED', set())
     m, _ = build.project_manifest(ep, {'short': {'parts': []}}, None)
     assert m['yt'] == ['@cache/k6/yt.mp4'] and 'gone' not in m and m['short'] == []
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='the non-Windows move to _trash')
+def test_apply_off_windows_says_where_files_went(gcenv):
+    now = time.time()
+    ep = _episode(gcenv, 'series/s/ep01')
+    _manifest(ep, [], now - 40 * DAY)
+    old = _f(os.path.join(fhash.cache_dir('k6'), 'old.mp4'), 90, now)
+    logs = []
+    gc.collect(log=logs.append)
+    assert any(os.path.join(str(gcenv), '_trash') in m for m in logs) and os.path.exists(old)
+    logs.clear()
+    assert gc.collect(apply=True, log=logs.append) > 0
+    assert not os.path.exists(old)
+    msg = logs[-1]
+    assert 'Recycle Bin has no room' not in msg and 'no Recycle Bin on this system' in msg
+    assert os.path.join(str(gcenv), '_trash') in msg and 'moved 1 unused file(s)' in msg
