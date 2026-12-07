@@ -19,4 +19,7 @@ vf = "vf.__main__:cli"
 vf-mcp = "vf.mcp_server:main"
 
 [tool.setuptools]
-packages = ["vf", "vf.gen"]
+packages = ["vf", "vf.gen", "vf.gui"]
+
+[tool.setuptools.package-data]
+"vf.gui" = ["index.html"]

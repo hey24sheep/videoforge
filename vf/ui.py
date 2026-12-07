@@ -19,6 +19,7 @@ except ImportError:   # plain-text fallback
 # (command, one-line help, examples)
 GROUPS = [
     ('Make', [
+        ('gui', 'the whole path in the browser: checkpoints, previews, progress, jobs', 'vf gui'),
         ('new', 'start an episode: series/<series>/<ep>/<ep>_gen.py from a template',
          'vf new myseries ep02 --no 2 --title "The Visitor"'),
         ('run', 'the path in one go: gen, lint, voices, keyframes (stops there), cut, framecheck',

@@ -332,7 +332,7 @@ def main(argv=None):
         ui.overview()
         return
     passthru = {'status': 'status', 'config': 'config', 'thermal': 'thermal', 'archive': 'archive', 'judge': 'judge', 'framecheck': 'framecheck',
-                'script-judge': 'scriptjudge'}
+                'script-judge': 'scriptjudge', 'gui': 'gui'}
     jobs = {'logs': 'logs_main', 'stop': 'stop_main', 'restart': 'restart_main', 'wait': 'wait_main'}
     if argv[0] in passthru or argv[0] in jobs:   # these parse their own arguments, so `vf judge -h` shows judge's help
         from importlib import import_module

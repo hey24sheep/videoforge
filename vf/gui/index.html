@@ -1,0 +1,753 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>videoforge</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27%3E%3Crect width=%2724%27 height=%2724%27 rx=%276%27 fill=%27oklch(0.6 0.2 265)%27/%3E%3Cpath d=%27M9 6.5v11l8.5-5.5z%27 fill=%27white%27/%3E%3C/svg%3E">
+<style>
+/* Colours: OKLCH only. Hue 265 = accent (violet-blue). Light and dark share hues; only lightness/chroma move. */
+:root {
+  color-scheme: dark;
+  --h: 265;
+  --bg:        oklch(0.165 0.012 var(--h));
+  --bg-2:      oklch(0.195 0.014 var(--h));
+  --surface:   oklch(0.215 0.015 var(--h));
+  --surface-2: oklch(0.255 0.018 var(--h));
+  --line:      oklch(0.32 0.018 var(--h));
+  --line-soft: oklch(0.27 0.015 var(--h));
+  --line-strong: oklch(0.56 0.02 var(--h));
+  --text:      oklch(0.95 0.008 var(--h));
+  --text-2:    oklch(0.78 0.014 var(--h));
+  --text-3:    oklch(0.68 0.016 var(--h));
+  --accent:    oklch(0.72 0.16 var(--h));
+  --accent-strong: oklch(0.64 0.19 var(--h));
+  --accent-soft:   oklch(0.72 0.16 var(--h) / 0.16);
+  --on-accent: oklch(0.16 0.03 var(--h));
+  --ok:   oklch(0.78 0.15 155);  --ok-soft:   oklch(0.78 0.15 155 / 0.15);
+  --warn: oklch(0.82 0.14 80);   --warn-soft: oklch(0.82 0.14 80 / 0.15);
+  --bad:  oklch(0.72 0.18 25);   --bad-soft:  oklch(0.72 0.18 25 / 0.15);
+  --run:  oklch(0.78 0.13 220);  --run-soft:  oklch(0.78 0.13 220 / 0.15);
+  --focus: oklch(0.80 0.15 var(--h));
+  --shadow: 0 1px 0 oklch(1 0 0 / 0.04) inset, 0 8px 24px oklch(0 0 0 / 0.28);
+  --r: 12px; --r-s: 8px;
+  --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI Variable", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "Cascadia Code", "SF Mono", Consolas, "Liberation Mono", monospace;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg:        oklch(0.975 0.004 var(--h));
+  --bg-2:      oklch(0.955 0.006 var(--h));
+  --surface:   oklch(1 0 0);
+  --surface-2: oklch(0.965 0.006 var(--h));
+  --line:      oklch(0.86 0.01 var(--h));
+  --line-soft: oklch(0.91 0.008 var(--h));
+  --line-strong: oklch(0.60 0.02 var(--h));
+  --text:      oklch(0.22 0.02 var(--h));
+  --text-2:    oklch(0.40 0.02 var(--h));
+  --text-3:    oklch(0.48 0.02 var(--h));
+  --accent:    oklch(0.52 0.20 var(--h));
+  --accent-strong: oklch(0.46 0.21 var(--h));
+  --accent-soft:   oklch(0.52 0.20 var(--h) / 0.10);
+  --on-accent: oklch(0.99 0 0);
+  --ok:   oklch(0.50 0.13 155);  --ok-soft:   oklch(0.60 0.15 155 / 0.13);
+  --warn: oklch(0.52 0.12 70);   --warn-soft: oklch(0.80 0.14 80 / 0.22);
+  --bad:  oklch(0.52 0.19 25);   --bad-soft:  oklch(0.62 0.19 25 / 0.12);
+  --run:  oklch(0.50 0.13 230);  --run-soft:  oklch(0.60 0.13 230 / 0.12);
+  --focus: oklch(0.52 0.20 var(--h));
+  --shadow: 0 1px 2px oklch(0.3 0.02 var(--h) / 0.06), 0 8px 24px oklch(0.3 0.02 var(--h) / 0.06);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--text); font: 14px/1.5 var(--font); -webkit-font-smoothing: antialiased; }
+a { color: var(--accent); }
+h1, h2, h3 { margin: 0; font-weight: 650; letter-spacing: -0.01em; }
+h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; }
+code, .mono { font-family: var(--mono); font-size: 12.5px; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 6px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* layout */
+.app { display: grid; grid-template-columns: 232px 1fr; min-height: 100vh; }
+nav.side { background: var(--bg-2); border-right: 1px solid var(--line-soft); padding: 16px 12px; display: flex; flex-direction: column; gap: 4px; position: sticky; top: 0; height: 100vh; }
+.brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 16px; font-weight: 700; font-size: 15px; }
+.brand .logo { width: 28px; height: 28px; border-radius: 8px; background: linear-gradient(135deg, oklch(0.70 0.18 var(--h)), oklch(0.66 0.17 320)); display: grid; place-items: center; color: oklch(0.99 0 0); }
+.side a.nav { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: var(--r-s); color: var(--text-2); text-decoration: none; font-weight: 550; }
+.side a.nav:hover { background: var(--surface); color: var(--text); }
+.side a.nav[aria-current="page"] { background: var(--accent-soft); color: var(--text); }
+.side a.nav svg { width: 18px; height: 18px; flex: none; }
+.side .spacer { flex: 1; }
+.side .mini { padding: 10px; border: 1px solid var(--line-soft); border-radius: var(--r-s); background: var(--surface); font-size: 12.5px; color: var(--text-2); }
+.side .mini b { color: var(--text); }
+main { padding: 24px 32px 48px; min-width: 0; max-width: 1400px; }
+.page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 20px; flex-wrap: wrap; }
+.sub { color: var(--text-2); }
+.muted { color: var(--text-3); }
+
+/* surfaces */
+.card { background: var(--surface); border: 1px solid var(--line-soft); border-radius: var(--r); box-shadow: var(--shadow); }
+.card > .hd { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--line-soft); }
+.card > .bd { padding: 16px; }
+.grid { display: grid; gap: 16px; }
+.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+/* buttons, inputs */
+.btn { appearance: none; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); font: inherit; font-weight: 600; padding: 7px 14px; border-radius: var(--r-s); cursor: pointer; display: inline-flex; align-items: center; gap: 8px; min-height: 34px; }
+.btn:hover { border-color: var(--text-3); }
+.btn.primary { background: var(--accent); border-color: transparent; color: var(--on-accent); }
+.btn.primary:hover { background: var(--accent-strong); }
+.btn.danger { color: var(--bad); }
+.btn.ghost { background: transparent; border-color: transparent; color: var(--text-2); }
+.btn.ghost:hover { color: var(--text); background: var(--surface-2); }
+.btn[disabled] { opacity: .5; cursor: not-allowed; }
+.btn svg { width: 16px; height: 16px; }
+input[type=text], input[type=number], select { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line-strong); border-radius: var(--r-s); padding: 7px 10px; min-height: 34px; }
+input:focus-visible, select:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+label.field { display: grid; gap: 4px; font-size: 12.5px; color: var(--text-2); font-weight: 550; }
+.chk { display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid var(--line); border-radius: var(--r-s); cursor: pointer; user-select: none; background: var(--bg); }
+.chk:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.chk input { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
+.chk small { color: var(--text-3); }
+.stack > .btn { justify-self: start; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.stack { display: grid; gap: 12px; }
+
+/* badges and dots */
+.badge { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 650; padding: 2px 9px; border-radius: 999px; background: var(--surface-2); color: var(--text-2); white-space: nowrap; }
+.badge::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.b-ok { background: var(--ok-soft); color: var(--ok); }
+.b-warn { background: var(--warn-soft); color: var(--warn); }
+.b-bad { background: var(--bad-soft); color: var(--bad); }
+.b-run { background: var(--run-soft); color: var(--run); }
+.b-run::before { animation: pulse 1.4s ease-in-out infinite; }
+.b-idle { color: var(--text-3); }
+@keyframes pulse { 50% { opacity: .35; } }
+
+/* progress */
+.prog { display: grid; gap: 6px; }
+.prog .bar { height: 8px; border-radius: 999px; background: var(--surface-2); overflow: hidden; border: 1px solid var(--line-soft); }
+.prog .fill { height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--accent), oklch(0.74 0.15 220)); transition: width .5s ease; position: relative; }
+.prog .fill.indet { width: 35% !important; animation: indet 1.6s ease-in-out infinite; }
+.prog .fill::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, oklch(1 0 0 / .25), transparent); animation: shine 1.8s linear infinite; }
+@keyframes indet { 0% { margin-left: -35%; } 100% { margin-left: 100%; } }
+@keyframes shine { 0% { transform: translateX(-100%); } 100% { transform: translateX(100%); } }
+.prog .meta { display: flex; flex-wrap: wrap; justify-content: space-between; font-size: 12.5px; color: var(--text-2); gap: 12px; }
+.side .prog .meta { display: grid; gap: 2px; }
+.prog.big .bar { height: 12px; }
+
+/* stepper */
+.stepper { display: flex; gap: 0; overflow-x: auto; padding: 4px 2px 8px; margin: 0 -2px 16px; scrollbar-width: thin; }
+.step { flex: 1 1 0; min-width: 116px; display: grid; justify-items: center; gap: 8px; padding: 10px 6px; border-radius: var(--r); background: none; border: 1px solid transparent; color: var(--text-2); font: inherit; cursor: pointer; position: relative; }
+.step:hover { background: var(--surface); }
+.step[aria-current="step"] { background: var(--surface); border-color: var(--line); color: var(--text); box-shadow: var(--shadow); }
+.step .dot { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); border: 2px solid var(--line); color: var(--text-3); font-weight: 700; font-size: 12.5px; z-index: 1; }
+.step .dot svg { width: 16px; height: 16px; }
+.step::before { content: ""; position: absolute; top: 25px; left: calc(-50% + 18px); right: calc(50% + 18px); height: 2px; background: var(--line); }
+.step:first-child::before { display: none; }
+.step.s-done .dot { background: var(--ok-soft); border-color: var(--ok); color: var(--ok); }
+.step.s-done::before, .step.s-stale::before { background: var(--ok); opacity: .5; }
+.step.s-stale .dot { background: var(--warn-soft); border-color: var(--warn); color: var(--warn); }
+.step.s-failed .dot, .step.s-blocked .dot { background: var(--bad-soft); border-color: var(--bad); color: var(--bad); }
+.step.s-running .dot { background: var(--run-soft); border-color: var(--run); color: var(--run); }
+.step.s-running .dot::after { content: ""; position: absolute; width: 38px; height: 38px; border-radius: 50%; border: 2px solid transparent; border-top-color: var(--run); animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.step .lbl { font-weight: 600; font-size: 13px; text-align: center; line-height: 1.2; }
+.step .st { font-size: 11.5px; color: var(--text-3); }
+
+/* next-step callout */
+.next { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 16px; border-radius: var(--r); background: var(--accent-soft); border: 1px solid oklch(from var(--accent) l c h / 0.35); margin-bottom: 16px; flex-wrap: wrap; }
+.next b { font-weight: 650; }
+
+/* tables */
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th { text-align: left; font-weight: 600; color: var(--text-3); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+td { padding: 9px 10px; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
+tr:last-child td { border-bottom: 0; }
+tbody tr:hover td { background: oklch(from var(--surface-2) l c h / .5); }
+td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* media */
+.media { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.vid { display: grid; gap: 8px; }
+.vid video { width: 100%; max-height: 520px; background: oklch(0.1 0 0); border-radius: var(--r-s); border: 1px solid var(--line-soft); }
+.vid .cap { display: flex; justify-content: space-between; font-size: 12.5px; color: var(--text-2); gap: 8px; }
+.sheet { width: 100%; border-radius: var(--r-s); border: 1px solid var(--line-soft); cursor: zoom-in; display: block; }
+.sheet.zoom { cursor: zoom-out; max-width: none; width: 200%; }
+.sheet-wrap { overflow: auto; max-height: 640px; border-radius: var(--r-s); }
+
+/* lists */
+.ep-list { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+.ep { display: grid; gap: 8px; padding: 14px 16px; text-decoration: none; color: inherit; }
+.ep:hover { border-color: var(--line); }
+.ep .t { font-weight: 650; font-size: 15px; }
+.series-h { margin: 24px 0 10px; color: var(--text-2); font-size: 13px; font-weight: 650; text-transform: uppercase; letter-spacing: .05em; }
+.find { display: grid; gap: 8px; }
+.find li { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; align-items: start; padding: 10px 12px; border-radius: var(--r-s); background: var(--bg); border: 1px solid var(--line-soft); }
+.find { list-style: none; margin: 0; padding: 0; }
+.fix { grid-column: 2; color: var(--text-2); font-size: 12.5px; }
+.log { background: oklch(0.13 0.01 var(--h)); color: oklch(0.88 0.01 var(--h)); font: 12px/1.55 var(--mono); padding: 12px 14px; border-radius: var(--r-s); max-height: 460px; overflow: auto; white-space: pre-wrap; word-break: break-word; border: 1px solid var(--line-soft); }
+:root[data-theme="light"] .log { background: oklch(0.21 0.015 var(--h)); }
+.log .e { color: oklch(0.75 0.17 25); } .log .w { color: oklch(0.84 0.13 80); } .log .s { color: oklch(0.80 0.12 var(--h)); font-weight: 600; }
+details > summary { cursor: pointer; color: var(--text-2); font-weight: 600; padding: 4px 0; }
+details > summary:hover { color: var(--text); }
+.empty { text-align: center; padding: 40px 16px; color: var(--text-2); display: grid; gap: 10px; justify-items: center; }
+.empty svg { width: 36px; height: 36px; color: var(--text-3); }
+.toast { position: fixed; right: 20px; bottom: 20px; max-width: 460px; padding: 12px 16px; border-radius: var(--r); background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow); display: grid; gap: 4px; z-index: 20; }
+.toast[hidden] { display: none; }
+.toast.bad { border-color: var(--bad); }
+.toast.ok { border-color: var(--ok); }
+.toast .x { position: absolute; right: 8px; top: 6px; }
+dialog { border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); color: var(--text); box-shadow: var(--shadow); padding: 0; max-width: 520px; width: calc(100% - 32px); }
+dialog::backdrop { background: oklch(0.1 0.01 var(--h) / 0.6); }
+dialog .bd { padding: 20px; display: grid; gap: 12px; }
+dialog .ft { padding: 12px 20px; border-top: 1px solid var(--line-soft); display: flex; justify-content: flex-end; gap: 8px; }
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; font-size: 13px; }
+.kv dt { color: var(--text-3); } .kv dd { margin: 0; }
+.verdict { display: flex; gap: 12px; flex-wrap: wrap; }
+.verdict .v { flex: 1 1 160px; padding: 14px 16px; border-radius: var(--r); border: 1px solid var(--line-soft); background: var(--surface); display: grid; gap: 2px; }
+.verdict .v b { font-size: 18px; }
+.verdict .v.yes b { color: var(--ok); } .verdict .v.no b { color: var(--bad); }
+.temp { font-variant-numeric: tabular-nums; }
+.skip { position: absolute; left: -999px; top: 8px; background: var(--accent); color: var(--on-accent); padding: 8px 12px; border-radius: 8px; z-index: 30; }
+.skip:focus { left: 8px; }
+
+@media (max-width: 980px) {
+  .app { grid-template-columns: 1fr; }
+  nav.side { position: static; height: auto; flex-direction: row; flex-wrap: wrap; align-items: center; border-right: 0; border-bottom: 1px solid var(--line-soft); }
+  .brand { padding: 4px 8px; } .side .spacer, .side .mini { display: none; }
+  main { padding: 16px; }
+  .cols-2 { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="app">
+  <nav class="side" aria-label="Main">
+    <div class="brand"><span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M8 5.5v13l10-6.5z"/></svg></span>videoforge</div>
+    <a class="nav" href="#/episodes" data-nav="episodes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18M8 5v4M16 5v4"/></svg>Episodes</a>
+    <a class="nav" href="#/jobs" data-nav="jobs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h7"/><circle cx="18" cy="16" r="3"/></svg>Jobs <span id="nav-jobs" class="badge b-run" hidden></span></a>
+    <a class="nav" href="#/setup" data-nav="setup"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>Setup</a>
+    <div class="spacer"></div>
+    <div class="mini" id="mini" aria-live="polite">No job running.</div>
+    <button class="btn ghost" id="theme" type="button" aria-label="Switch to light theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg><span>Theme</span></button>
+  </nav>
+  <main id="main" tabindex="-1"></main>
+</div>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<dialog id="dlg"><form method="dialog"><div class="bd" id="dlg-bd"></div><div class="ft" id="dlg-ft"></div></form></dialog>
+
+<script>
+"use strict";
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const media = p => '/media?p=' + encodeURIComponent(p);
+const ago = s => { s = Math.max(0, Math.round(s)); return s >= 3600 ? `${Math.floor(s/3600)} h ${Math.floor(s%3600/60)} min` : s >= 60 ? `${Math.floor(s/60)} min ${s%60} s` : `${s} s`; };
+const when = t => t ? new Date(t * 1000).toLocaleString([], {month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'}) : '';
+const ICON = {
+  check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>',
+  x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+  warn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M12 7v6M12 17h.01"/></svg>',
+  play: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l10-6.5z"/></svg>',
+  stop: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>',
+  redo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg>',
+  film: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 5v14M17 5v14M3 9h4M3 15h4M17 9h4M17 15h4"/></svg>',
+  plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
+};
+
+async function api(path, body) {
+  const opt = body === undefined ? {} : {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)};
+  try {
+    const r = await fetch(path, opt);
+    return await r.json();
+  } catch (e) {
+    return {ok: false, error: 'The vf gui server is not answering.', hint: 'Start it again with: vf gui'};
+  }
+}
+
+function toast(msg, kind = '', hint = '') {
+  const t = $('#toast');
+  t.className = 'toast ' + kind;
+  t.innerHTML = `<b>${esc(msg)}</b>${hint ? `<span class="sub">${esc(hint)}</span>` : ''}<button class="btn ghost x" type="button" aria-label="Dismiss">${ICON.x}</button>`;
+  t.hidden = false;
+  $('.x', t).onclick = () => t.hidden = true;
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => t.hidden = true, kind === 'bad' ? 12000 : 5000);
+}
+
+function confirmDlg(title, text, okLabel, danger = false) {
+  return new Promise(res => {
+    const d = $('#dlg');
+    $('#dlg-bd').innerHTML = `<h2>${esc(title)}</h2><p class="sub" style="margin:0">${text}</p>`;
+    $('#dlg-ft').innerHTML = `<button class="btn" value="no">Cancel</button><button class="btn ${danger ? 'danger' : 'primary'}" value="yes">${esc(okLabel)}</button>`;
+    d.onclose = () => res(d.returnValue === 'yes');
+    d.returnValue = '';
+    d.showModal();
+  });
+}
+
+/* ---------- theme ---------- */
+const themeBtn = $('#theme');
+function setTheme(t) {
+  document.documentElement.dataset.theme = t;
+  localStorage.setItem('vf-theme', t);
+  themeBtn.setAttribute('aria-label', t === 'dark' ? 'Switch to light theme' : 'Switch to dark theme');
+}
+setTheme(localStorage.getItem('vf-theme') || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'));
+themeBtn.onclick = () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
+
+/* ---------- progress bar ---------- */
+function progressHTML(job, big = false) {
+  const p = job.progress, s = job.step || job.stage;
+  let pct = null, label = '', right = '';
+  if (p && p.n) { pct = Math.min(100, 100 * p.i / p.n); label = `${p.stage} ${p.i} of ${p.n}`; right = p.eta_text ? `about ${p.eta_text} left` : 'estimating time left'; }
+  else if (s && s.n) { pct = Math.min(100, 100 * (s.i - 1) / s.n); label = `step ${s.i} of ${s.n}: ${s.name}`; right = ''; }
+  const running = job.status === 'running' || job.status === 'STALLED';
+  return `<div class="prog ${big ? 'big' : ''}">
+    <div class="bar" role="progressbar" aria-label="${esc(label || 'progress')}" ${pct !== null ? `aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(pct)}"` : ''}>
+      <div class="fill ${pct === null && running ? 'indet' : ''}" style="width:${pct ?? (running ? 35 : 0)}%"></div></div>
+    <div class="meta"><span>${esc(label || (running ? (String(job.id).startsWith('pid ') ? 'running in a terminal' : 'working') : ''))}</span><span>${esc([right, job.elapsed ? `${ago(job.elapsed)} so far` : ''].filter(Boolean).join(' · '))}</span></div>${big && running && job.last ? `<div class="muted mono" style="font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(job.last)}">${esc(job.last)}</div>` : ''}</div>`;
+}
+
+const STATUS = {running: ['b-run', 'Running'], STALLED: ['b-warn', 'Stalled'], ok: ['b-ok', 'Finished'], FAILED: ['b-bad', 'Failed'],
+                KILLED: ['b-bad', 'Killed'], STOPPED: ['b-idle', 'Stopped'], restarting: ['b-run', 'Restarting']};
+const badge = st => { const [c, l] = STATUS[st] || ['b-idle', st]; return `<span class="badge ${c}">${esc(l)}</span>`; };
+
+/* ---------- global job poll ---------- */
+let JOBS = {jobs: []};
+async function pollJobs() {
+  const d = await api('/api/jobs');
+  if (d.ok) JOBS = d;
+  const live = (JOBS.jobs || []).filter(j => j.status === 'running' || j.status === 'STALLED');
+  const nb = $('#nav-jobs');
+  nb.hidden = !live.length; nb.textContent = live.length ? `${live.length} running` : '';
+  $('#mini').innerHTML = live.length
+    ? `<div class="stack" style="gap:6px"><b>${esc(live[0].name || live[0].id)}</b>${progressHTML(live[0])}<a href="#/jobs">Open in Jobs</a></div>`
+    : 'No job running.';
+  if (route.view === 'jobs') renderJobs();
+  if (route.view === 'ep' && EP && (live.length || live.length !== pollJobs.lastLive)) loadEpisode(false);
+  pollJobs.lastLive = live.length;
+  clearTimeout(pollJobs.t);
+  pollJobs.t = setTimeout(pollJobs, live.length ? 2000 : 8000);
+}
+
+/* ---------- router ---------- */
+let route = {};
+function go() {
+  const h = location.hash.slice(2) || 'episodes';
+  const [view, ...rest] = h.split('/');
+  route = {view, arg: decodeURIComponent(rest.join('/'))};
+  const cur = view === 'ep' ? 'episodes' : view;
+  document.querySelectorAll('a.nav').forEach(a => a.dataset.nav === cur ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  openLogs.forEach(t => clearInterval(t)); openLogs.clear();
+  ({episodes: renderEpisodes, ep: () => loadEpisode(true), jobs: renderJobs, setup: renderSetup}[view] || renderEpisodes)();
+}
+addEventListener('hashchange', () => { go(); $('#main').focus({preventScroll: true}); });
+
+/* ---------- Episodes ---------- */
+const STEPNAME = {voices: 'Voices', keyframes: 'Keyframes', preview: 'Preview render', final: 'Final render', check: 'Check', release: 'Release cut'};
+async function renderEpisodes() {
+  const m = $('#main');
+  m.innerHTML = `<div class="page-head"><div><h1>Episodes</h1><div class="sub">Pick an episode to see where it is and what to do next.</div></div>
+    <button class="btn primary" id="new-ep" type="button">${ICON.plus}New episode</button></div><div id="eps" class="muted">Loading episodes…</div>`;
+  $('#new-ep').onclick = newEpisode;
+  const d = await api('/api/episodes');
+  if (!d.ok) return $('#eps').innerHTML = `<div class="card bd">${esc(d.error)}</div>`;
+  if (!d.episodes.length) return $('#eps').innerHTML = `<div class="card empty">${ICON.film}<b>No episodes yet</b><span>Episodes live in series/&lt;series&gt;/&lt;episode&gt;. Start one with New episode.</span></div>`;
+  const by = {};
+  d.episodes.forEach(e => (by[e.series] = by[e.series] || []).push(e));
+  $('#eps').innerHTML = Object.entries(by).map(([s, eps]) => `<h2 class="series-h">${esc(s)}</h2><div class="ep-list">${eps.map(e => `
+    <a class="card ep" href="#/ep/${encodeURIComponent(e.path)}">
+      <div class="row" style="justify-content:space-between"><span class="t">${esc(e.title || e.ep)}</span>${e.furthest ? `<span class="badge b-ok">Reached ${esc(STEPNAME[e.furthest].toLowerCase())}</span>` : '<span class="badge b-idle">Not started</span>'}</div>
+      <div class="sub">${esc(e.ep)}${e.gen ? ' · written by a generator script' : ''}${!e.has_yaml ? ' · no episode.yaml yet' : ''}</div>
+      <div class="muted" style="font-size:12.5px">Edited ${esc(when(e.changed))}</div></a>`).join('')}</div>`).join('');
+}
+
+function newEpisode() {
+  const d = $('#dlg');
+  $('#dlg-bd').innerHTML = `<h2>New episode</h2>
+    <p class="sub" style="margin:0">Makes series/&lt;series&gt;/&lt;episode&gt;/&lt;episode&gt;_gen.py from the template. You then write its beats and lines.</p>
+    <div class="grid cols-2"><label class="field">Series folder<input type="text" name="series" required pattern="[A-Za-z0-9_\\-]+" placeholder="e.g. dead_air"></label>
+    <label class="field">Episode folder<input type="text" name="ep" required pattern="[A-Za-z0-9_\\-]+" placeholder="e.g. ep02"></label>
+    <label class="field">Episode number<input type="number" name="no" min="1" required value="1"></label>
+    <label class="field">Title<input type="text" name="title" required placeholder="Shown on the intro card"></label></div>
+    <div id="new-err" role="alert" class="sub"></div>`;
+  $('#dlg-ft').innerHTML = `<button class="btn" value="no" formnovalidate>Cancel</button><button class="btn primary" value="yes" id="new-go">Create episode</button>`;
+  d.returnValue = '';
+  $('#new-go').onclick = async ev => {
+    const f = d.querySelector('form');
+    if (!f.reportValidity()) return ev.preventDefault();
+    ev.preventDefault();
+    const v = Object.fromEntries(new FormData(f));
+    const r = await api('/api/new', v);
+    if (!r.ok) { $('#new-err').innerHTML = `<span style="color:var(--bad)">${esc(r.error || 'Could not create it.')}</span>`; return; }
+    d.close();
+    toast('Episode created', 'ok', 'Write its beats in the _gen.py file, then come back and run the checkpoints.');
+    location.hash = `#/ep/${encodeURIComponent(`series/${v.series}/${v.ep}`)}`;
+  };
+  d.onclose = null;
+  d.showModal();
+}
+
+/* ---------- Episode (checkpoints) ---------- */
+let EP = null, sel = null, lintRes = null;
+const STATE_LABEL = {todo: 'Not run', done: 'Done', stale: 'Out of date', running: 'Running', failed: 'Failed', blocked: 'Blocked'};
+const NEXT_TEXT = {
+  gen: 'Write episode.yaml from the generator script.',
+  lint: 'Check the episode for authoring mistakes before any GPU time.',
+  voices: 'Act and check every dialogue line, then set the at: times from the takes.',
+  keyframes: 'Make the first frame of every AI shot and review the sheet.',
+  preview: 'Render a half-size preview to watch the cut.',
+  final: 'Render the final video in the formats you choose.',
+  check: 'Run the gates on the render: dips, frozen frames, lip-sync, loudness.',
+  release: 'Join intro, episode and outro, check it, and make the phone copy.',
+};
+
+async function loadEpisode(first) {
+  if (first) { EP = null; lintRes = null; sel = null; $('#main').innerHTML = '<div class="muted">Loading episode…</div>'; }
+  const d = await api('/api/episode?path=' + encodeURIComponent(route.arg));
+  if (!d.ok) { $('#main').innerHTML = `<div class="card bd"><b>${esc(d.error)}</b><p><a href="#/episodes">Back to episodes</a></p></div>`; return; }
+  const keep = EP && EP.path === d.path;
+  EP = d;
+  if (first && d.has_yaml && !lintRes) runLint(true);
+  if (!keep || !sel) sel = nextStep()?.id || d.steps[0].id;
+  renderEpisode();
+}
+
+function stepState(s) { return s.id === 'lint' ? (lintRes ? (lintRes.rc === 0 ? 'done' : 'failed') : (lintRes === null && EP.has_yaml ? 'running' : 'todo')) : s.state; }
+function nextStep() { return EP.steps.find(s => !['done', 'running'].includes(stepState(s))); }
+
+function renderEpisode() {
+  const m = $('#main');
+  const kept = [...m.querySelectorAll('input[type=checkbox]:checked')].map(i => i.name + '=' + i.value);
+  const logsOpen = [...openLogs.keys()];
+  const nx = nextStep();
+  const running = EP.steps.find(s => stepState(s) === 'running' && s.job);
+  m.innerHTML = `
+  <div class="page-head"><div><div class="sub"><a href="#/episodes">Episodes</a> / ${esc(EP.series)}</div><h1>${esc(EP.title || EP.ep)}</h1>
+    <div class="sub mono">${esc(EP.yaml || EP.gen || EP.path)}</div></div>
+    <button class="btn" type="button" id="run-all">${ICON.play}Run several steps…</button></div>
+  ${running ? `<div class="next"><div style="flex:1;min-width:260px"><b>${esc(running.label)} is running.</b>${progressHTML(running.job, true)}</div>
+      <div class="row"><a class="btn" href="#/jobs">Open log</a><button class="btn danger" type="button" data-stop="${esc(running.job.id)}">${ICON.stop}Stop</button></div></div>`
+    : nx ? `<div class="next"><div><b>${stepState(nx) === 'blocked' ? `${esc(nx.label)} is blocked.` : stepState(nx) === 'failed' ? `${esc(nx.label)} failed.` : `Next: ${esc(nx.label)}.`}</b> <span class="sub">${esc(stepState(nx) === 'blocked' ? 'Fix the failing gates in the episode, render again, then check again.' : stepState(nx) === 'failed' ? 'Open it to see what went wrong.' : NEXT_TEXT[nx.id])}</span></div>
+      <button class="btn primary" type="button" data-sel="${nx.id}">Go to ${esc(nx.label)}</button></div>`
+    : `<div class="next"><div><b>Every checkpoint is done.</b> <span class="sub">Watch the release file on the phone before you post it.</span></div></div>`}
+  <div class="stepper" role="tablist" aria-label="Checkpoints">${EP.steps.map((s, i) => {
+    const st = stepState(s);
+    const ic = st === 'done' ? ICON.check : (st === 'failed' || st === 'blocked') ? ICON.x : st === 'stale' ? ICON.warn : String(i + 1);
+    return `<button class="step s-${st}" role="tab" type="button" id="tab-${s.id}" aria-controls="panel" aria-selected="${s.id === sel}" ${s.id === sel ? 'aria-current="step"' : ''} tabindex="${s.id === sel ? 0 : -1}" data-sel="${s.id}">
+      <span class="dot">${ic}</span><span class="lbl">${esc(s.label)}</span><span class="st">${STATE_LABEL[st]}</span></button>`;
+  }).join('')}</div>
+  <section class="card" id="panel" role="tabpanel" aria-labelledby="tab-${sel}">${panel(EP.steps.find(s => s.id === sel))}</section>`;
+  m.querySelectorAll('[data-sel]').forEach(b => b.onclick = () => { sel = b.dataset.sel; renderEpisode(); $('#tab-' + sel)?.focus(); });
+  m.querySelectorAll('[data-stop]').forEach(b => b.onclick = () => stopJob(b.dataset.stop));
+  const tabs = [...m.querySelectorAll('.step')];
+  tabs.forEach((t, i) => t.onkeydown = e => {
+    const k = {ArrowRight: 1, ArrowLeft: -1}[e.key];
+    if (k) { e.preventDefault(); sel = tabs[(i + k + tabs.length) % tabs.length].dataset.sel; renderEpisode(); $('#tab-' + sel).focus(); }
+  });
+  $('#run-all').onclick = runSeveral;
+  m.querySelectorAll('input[type=checkbox]').forEach(i => { if (kept.includes(i.name + '=' + i.value)) i.checked = true; });
+  wirePanel();
+  logsOpen.forEach(id => { const el = $('#log-' + CSS.escape(id)); clearInterval(openLogs.get(id)); openLogs.delete(id); if (el) showLog(id, el); });
+}
+
+const FMT = [['yt', 'YouTube', '16:9 1080p'], ['short', 'Shorts / Reels', '9:16 1080x1920'], ['yt4k', 'YouTube 4K', '16:9 2160p']];
+function fmtPicker(id, legend) {
+  return `<fieldset style="border:0;padding:0;margin:0" class="stack" style="gap:8px"><legend class="sub" style="font-weight:600;margin-bottom:8px">${esc(legend)}</legend>
+    <div class="row">${FMT.map(([f, l, s]) => `<label class="chk"><input type="checkbox" name="fmt-${id}" value="${f}"><span>${l}</span><small>${s}</small></label>`).join('')}</div></fieldset>`;
+}
+const encBox = id => `<label class="chk"><input type="checkbox" name="enc-${id}"><span>Allow text encoders</span><small>needed for new or changed prompts; loads ~20 GB into RAM</small></label>`;
+const wmBox = id => `<label class="chk"><input type="checkbox" name="wm-${id}"><span>Leave out the watermark</span><small>keep it unless the owner says so</small></label>`;
+
+function jobBlock(s) {
+  if (!s.job) return '';
+  const j = s.job, st = stepState(s);
+  if (st === 'running') return `<div class="stack">${progressHTML(j, true)}<div class="row"><button class="btn danger" type="button" data-stop="${esc(j.id)}">${ICON.stop}Stop</button><button class="btn ghost" type="button" data-log="${esc(j.id)}">Show log</button></div><div id="log-${esc(j.id)}"></div></div>`;
+  if (st === 'failed') return `<div class="find"><li style="border-color:var(--bad)"><span class="badge b-bad">${esc(STATUS[j.status]?.[1] || j.status)}</span>
+     <span><b>${esc(j.cause || 'The last run stopped with an error.')}</b></span><span class="fix">${esc(j.last || '')}</span></li></div>
+     <div class="row"><button class="btn ghost" type="button" data-log="${esc(j.id)}">Show log</button>${j.status !== 'STOPPED' ? `<button class="btn" type="button" data-restart="${esc(j.id)}">${ICON.redo}Restart</button>` : ''}</div><div id="log-${esc(j.id)}"></div>`;
+  return `<div class="row"><span class="muted">Last run ${badge(j.status)}</span><button class="btn ghost" type="button" data-log="${esc(j.id)}">Show log</button></div><div id="log-${esc(j.id)}"></div>`;
+}
+
+function panel(s) {
+  const st = stepState(s);
+  const head = `<div class="hd"><div class="row"><h2>${esc(s.label)}</h2><span class="badge ${({done:'b-ok',stale:'b-warn',failed:'b-bad',blocked:'b-bad',running:'b-run'})[st] || 'b-idle'}">${STATE_LABEL[st]}</span>${s.mtime ? `<span class="muted">${esc(when(s.mtime))}</span>` : ''}</div>
+    ${next(s) ? `<button class="btn" type="button" data-sel="${next(s).id}">Continue to ${esc(next(s).label)} →</button>` : ''}</div>`;
+  const stale = st === 'stale' ? `<p class="sub" style="margin:0">The episode changed after this was made. Run it again to bring it up to date.</p>` : '';
+  let action = '', prev = '';
+  const busy = EP.busy.length && st !== 'running';
+  const busyNote = busy ? `<p class="sub" style="margin:0">Another job is running. One GPU job at a time: wait for it, or stop it on the <a href="#/jobs">Jobs</a> page.</p>` : '';
+  const runBtn = (label, extra = '') => `<button class="btn primary" type="button" data-start="${s.id}" ${busy || st === 'running' ? 'disabled' : ''} ${extra}>${ICON.play}${label}</button>`;
+  switch (s.id) {
+    case 'gen':
+      action = `<p class="sub" style="margin:0">Runs <code>${esc(EP.gen)}</code>, which writes episode.yaml (shot lengths and at: times from the voice takes).</p>${runBtn('Generate episode.yaml')}`;
+      break;
+    case 'lint': {
+      action = `<div class="row"><button class="btn primary" type="button" id="lint-go">${ICON.redo}Lint again</button><span class="muted">No GPU. Takes seconds.</span></div>`;
+      if (!EP.has_yaml) { prev = `<p class="sub">No episode.yaml yet. Run Generate script first.</p>`; break; }
+      if (!lintRes) { prev = `<p class="muted">Linting…</p>`; break; }
+      const lines = lintRes.output.split('\n');
+      const finds = lines.filter(l => /^\s*\[(error|warn|warning)\]/i.test(l));
+      prev = finds.length ? `<ul class="find">${finds.map(l => { const e = /\[error\]/i.test(l); const t = l.replace(/^\s*\[\w+\]\s*/, ''); const [w, ...msg] = t.split(': ');
+          return `<li><span class="badge ${e ? 'b-bad' : 'b-warn'}">${e ? 'Error' : 'Warning'}</span><span><b>${esc(w)}</b></span><span class="fix">${esc(msg.join(': '))}</span></li>`; }).join('')}</ul>`
+        : lintRes.rc === 0 ? `<div class="find"><li><span class="badge b-ok">Clean</span><span>${esc(lines[lines.length - 1])}</span></li></div>`
+        : `<pre class="log">${esc(lintRes.output)}</pre>`;
+      break;
+    }
+    case 'voices': {
+      action = `<p class="sub" style="margin:0">Each line is acted and checked by open models; a line no take passes is flagged. Timings print in the log.</p>${runBtn('Make voices')}`;
+      const rows = s.preview?.rows;
+      if (Array.isArray(rows) && rows.length) {
+        // out/voices.json rows (vf/voicedir.py): at, who, text, wav, flagged, emotion, naturalness, anchor (voice match), wer
+        const cols = [['who', 'Who'], ['text', 'Line'], ['emotion', 'Emotion heard'], ['naturalness', 'Natural'], ['anchor', 'Voice match']]
+          .filter(([k]) => rows.some(r => r[k] !== undefined && r[k] !== null));
+        const cell = v => typeof v === 'number' ? `<td class="num">${+v.toFixed(2)}</td>` : `<td>${esc(v ?? '')}</td>`;
+        prev = `<div style="overflow:auto"><table><thead><tr>${cols.map(([, l]) => `<th>${l}</th>`).join('')}<th>Status</th><th>Take</th></tr></thead><tbody>${rows.map(r => `<tr>${cols.map(([k]) => cell(r[k])).join('')}
+          <td>${r.flagged ? '<span class="badge b-bad">Flagged: no take passed</span>' : '<span class="badge b-ok">Passed</span>'}</td>
+          <td>${typeof r.wav === 'string' && /\.(wav|mp3|m4a)$/i.test(r.wav) ? `<audio controls preload="none" src="${media(relPath(r.wav))}" aria-label="Play: ${esc(r.text || '')}"></audio>` : '<span class="muted">–</span>'}</td></tr>`).join('')}</tbody></table></div>`;
+      } else if (s.lines?.length) {
+        prev = `<p class="sub">No acted takes on disk yet. The script's lines:</p><table><thead><tr><th>Who</th><th>At</th><th>Line</th></tr></thead><tbody>${s.lines.map(l => `<tr><td>${esc(l.who)}</td><td class="num">${l.at ?? ''} s</td><td>${esc(l.text)}</td></tr>`).join('')}</tbody></table>`;
+      } else prev = `<p class="muted">This episode has no dialogue lines.</p>`;
+      break;
+    }
+    case 'keyframes':
+      action = `${fmtPicker(s.id, 'Clip shape: which formats?')}<div class="row">${encBox(s.id)}</div>${runBtn('Make keyframes')}`;
+      prev = s.preview?.sheet ? `<p class="sub" style="margin:0">Select the sheet to zoom. Re-roll one frame with <code>keyframe_seed:</code> on its shot, then run again.</p>
+        <div class="sheet-wrap"><button type="button" class="btn ghost" id="sheet-btn" aria-pressed="false" style="padding:0;display:block;width:100%"><img class="sheet" id="sheet" src="${media(s.preview.sheet)}&t=${s.mtime}" alt="Keyframe contact sheet: the first frame of every AI shot"></button></div>`
+        : `<p class="muted">No keyframe sheet yet. Episodes with no AI shots (gen:) have nothing to make here.</p>`;
+      break;
+    case 'preview':
+      action = `${fmtPicker(s.id, 'Preview which formats? (half size, 30 fps)')}<div class="row">${encBox(s.id)}${wmBox(s.id)}</div>${runBtn('Render preview')}`;
+      prev = videos(s, 'preview');
+      break;
+    case 'final':
+      action = `${fmtPicker(s.id, 'Final render: which formats? Choose every time.')}<div class="row">${encBox(s.id)}${wmBox(s.id)}</div>${runBtn('Render final')}`;
+      prev = videos(s, 'final');
+      break;
+    case 'check': {
+      action = `<p class="sub" style="margin:0">Checks the newest render: dips, frozen frames, lip-sync, loudness. A block must be fixed before release.</p>${runBtn('Run checks')}`;
+      const c = s.preview;
+      if (c) {
+        const rows = [...(c.playback || []).map(x => ({...x, ok: false})), ...(c.sync || []), ...(c.review || []).map(x => ({...x, warn: true}))];
+        prev = `<div class="row"><span class="badge ${c.pass_ ? 'b-ok' : 'b-bad'}">${c.pass_ ? 'Pass' : 'Blocked'}</span><span class="sub mono">${esc(c.video || '')}</span></div>
+          ${rows.length ? `<table><thead><tr><th>Result</th><th>Gate</th><th>Shot</th><th>At</th><th>Detail</th></tr></thead><tbody>${rows.map(r => `<tr>
+          <td>${r.ok ? '<span class="badge b-ok">OK</span>' : r.warn ? '<span class="badge b-warn">Review</span>' : '<span class="badge b-bad">Fail</span>'}</td>
+          <td>${esc(r.gate)}</td><td>${esc(r.shot)}</td><td class="num">${(+r.t || 0).toFixed(2)} s</td><td>${esc(r.detail)}</td></tr>`).join('')}</tbody></table>` : ''}`;
+      } else prev = `<p class="muted">No check has run yet. Render first, then run checks.</p>`;
+      break;
+    }
+    case 'release':
+      action = `${fmtPicker(s.id, 'Release which formats? Choose every time.')}
+        <div class="row">${encBox(s.id)}${wmBox(s.id)}<label class="chk"><input type="checkbox" name="skip-${s.id}"><span>Use the renders on disk</span><small>join only, build nothing</small></label></div>${runBtn('Make release cut')}`;
+      prev = videos(s, 'release');
+      if (s.preview?.phone && Object.keys(s.preview.phone).length)
+        prev += `<h3 style="margin-top:8px">Phone copies</h3><table><tbody>${Object.entries(s.preview.phone).map(([f, v]) => `<tr><td>${esc(f)}</td><td class="mono">${esc(v.name)}</td><td class="num">${v.mb} MB</td><td><a href="${media(v.path)}" download>Download</a></td></tr>`).join('')}</tbody></table>`;
+      break;
+  }
+  const result = prev ? `<div class="stack"><h3>${s.id === 'lint' ? 'Findings' : 'Result'}</h3>${prev}</div>` : '';
+  const done = ['done', 'blocked', 'running'].includes(st) && s.id !== 'lint';
+  const controls = done ? `<details class="stack"><summary>Run ${esc(s.label.toLowerCase())} again</summary><div class="stack" style="margin-top:12px">${busyNote}${action}</div></details>` : `${busyNote}<div class="stack">${action}</div>`;
+  if (st === 'running') return head + `<div class="bd stack">${jobBlock(s)}${result}</div>`;
+  return head + `<div class="bd stack">${stale}${done ? result + controls : controls + result}${jobBlock(s)}</div>`;
+}
+function relPath(p) { return p.replace(/\\/g, '/').replace(/^.*?\/(series|examples|cache)\//, '$1/'); }
+function next(s) { const i = EP.steps.indexOf(s); return EP.steps[i + 1]; }
+function videos(s, kind) {
+  const v = s.preview?.videos;
+  if (!v || !Object.keys(v).length) return `<p class="muted">Nothing rendered here yet.</p>`;
+  return `<div class="media">${Object.entries(v).map(([f, x]) => `<div class="vid"><video controls preload="metadata" src="${media(x.path)}#t=0.1" aria-label="${esc(kind)} ${esc(f)}"></video>
+    <div class="cap"><b>${esc(FMT.find(q => q[0] === f)?.[1] || f)}</b><span>${x.mb} MB · ${esc(when(x.mtime))}</span></div><div class="cap mono muted">${esc(x.name)}</div></div>`).join('')}</div>`;
+}
+
+function wirePanel() {
+  const m = $('#main');
+  m.querySelectorAll('[data-start]').forEach(b => b.onclick = () => startStep(b.dataset.start));
+  m.querySelectorAll('[data-log]').forEach(b => b.onclick = () => showLog(b.dataset.log, $('#log-' + CSS.escape(b.dataset.log))));
+  m.querySelectorAll('[data-restart]').forEach(b => b.onclick = () => restartJob(b.dataset.restart));
+  const lg = $('#lint-go'); if (lg) lg.onclick = () => runLint(false);
+  const sb = $('#sheet-btn'); if (sb) sb.onclick = () => { const z = $('#sheet').classList.toggle('zoom'); sb.setAttribute('aria-pressed', z); sb.setAttribute('aria-label', z ? 'Zoom out of the keyframe sheet' : 'Zoom into the keyframe sheet'); };
+}
+
+async function runLint(quiet) {
+  lintRes = null;
+  if (!quiet) renderEpisode();
+  const r = await api('/api/lint', {episode: EP.path});
+  lintRes = {rc: r.rc ?? (r.ok ? 0 : 2), output: r.output || r.error || ''};
+  if (EP) renderEpisode();
+}
+
+async function startStep(id) {
+  const s = EP.steps.find(x => x.id === id);
+  const fm = [...document.querySelectorAll(`input[name="fmt-${id}"]:checked`)].map(i => i.value);
+  if (s.needs_formats && !fm.length) return toast('Choose at least one format first.', 'bad', 'YouTube = 16:9 1080p, Shorts = 9:16, YouTube 4K = 16:9 2160p.');
+  const body = {episode: EP.path, step: id, formats: fm,
+    allow_encode: !!$(`input[name="enc-${id}"]`)?.checked, no_watermark: !!$(`input[name="wm-${id}"]`)?.checked,
+    skip_build: !!$(`input[name="skip-${id}"]`)?.checked};
+  if (body.no_watermark && !await confirmDlg('Leave out the watermark?', 'The corner mark <b>hey24sheep.com/videoforge</b> is on by default. Keep it unless the owner asked for a clean copy.', 'Render without it')) return;
+  const r = await api('/api/start', body);
+  if (!r.ok) return toast(r.error || 'The job did not start.', 'bad', r.hint || '');
+  toast(`${s.label} started`, 'ok', 'It runs as a background job: closing this page does not stop it.');
+  pollJobs(); loadEpisode(false);
+}
+
+async function runSeveral() {
+  const d = $('#dlg');
+  const stages = [['voices', 'Voices'], ['keyframes', 'Keyframes (then stop for review)'], ['cut', 'Release cut'], ['framecheck', 'Release cut + frame checker']];
+  $('#dlg-bd').innerHTML = `<h2>Run several steps</h2><p class="sub" style="margin:0">Runs <code>vf run</code>: ${EP.gen ? 'generate, ' : ''}lint, voices, keyframes, cut, frame checker, in order, as one background job. It stops where you choose.</p>
+    <label class="field">Stop after<select name="until">${stages.map(([v, l]) => `<option value="${v}" ${v === 'keyframes' ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+    ${fmtPicker('run', 'Which formats? Choose every time.')}<div class="row"><label class="chk"><input type="checkbox" name="preview"><span>Preview size</span><small>the cut becomes a preview render</small></label>${encBox('run')}</div>`;
+  $('#dlg-ft').innerHTML = `<button class="btn" value="no" formnovalidate>Cancel</button><button class="btn primary" value="yes" id="run-go">${ICON.play}Start</button>`;
+  d.returnValue = '';
+  $('#run-go').onclick = async ev => {
+    ev.preventDefault();
+    const until = d.querySelector('[name=until]').value;
+    const fm = [...d.querySelectorAll('input[name="fmt-run"]:checked')].map(i => i.value);
+    if (until !== 'voices' && !fm.length) return toast('Choose at least one format first.', 'bad');
+    const r = await api('/api/run', {episode: EP.path, until, formats: fm, preview: d.querySelector('[name=preview]').checked, allow_encode: d.querySelector('[name="enc-run"]').checked});
+    d.close();
+    if (!r.ok) return toast(r.error || 'The job did not start.', 'bad', r.hint || '');
+    toast('Started', 'ok', 'Follow it on the Jobs page.');
+    pollJobs();
+  };
+  d.onclose = null;
+  d.showModal();
+}
+
+/* ---------- logs, stop, restart ---------- */
+function logHTML(lines) {
+  return lines.map(l => {
+    const c = /^(===|---) /.test(l) ? 's' : /\b(FAIL|Error|Traceback|BLOCK)\b/.test(l) ? 'e' : /\b(WARN|warn|FLAG)\b/.test(l) ? 'w' : '';
+    return c ? `<span class="${c}">${esc(l)}</span>` : esc(l);
+  }).join('\n');
+}
+const openLogs = new Map();
+const dropLog = id => { clearInterval(openLogs.get(id)); openLogs.delete(id); };
+async function showLog(id, el, follow = true) {
+  if (!el) return;
+  if (openLogs.has(id) && el.innerHTML) { clearInterval(openLogs.get(id)); openLogs.delete(id); el.innerHTML = ''; return; }
+  const load = async () => {
+    const r = await api('/api/log?id=' + encodeURIComponent(id));
+    if (!document.body.contains(el)) { clearInterval(openLogs.get(id)); openLogs.delete(id); return; }
+    if (!r.ok) { el.innerHTML = `<p class="sub">${esc(r.error)}</p>`; return; }
+    const pre = el.querySelector('pre');
+    const atEnd = !pre || pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 30;
+    el.innerHTML = `${r.hint ? `<p class="sub"><b>${esc(r.cause)}</b>: ${esc(r.hint)}</p>` : ''}<pre class="log" tabindex="0" aria-label="Log of ${esc(id)}">${logHTML(r.lines)}</pre>`;
+    const p2 = el.querySelector('pre'); if (atEnd) p2.scrollTop = p2.scrollHeight; else if (pre) p2.scrollTop = pre.scrollTop;
+    if (!['running', 'STALLED'].includes(r.status)) { clearInterval(openLogs.get(id)); }
+  };
+  await load();
+  if (follow) openLogs.set(id, setInterval(load, 2000));
+}
+async function stopJob(id) {
+  if (!await confirmDlg('Stop this job?', `<span class="mono">${esc(id)}</span><br>Work already cached is kept; running it again picks up from there.`, 'Stop job', true)) return;
+  const r = await api('/api/stop', {id});
+  r.ok ? toast('Job stopped', 'ok', 'Cached work is kept.') : toast(r.error || 'Could not stop it.', 'bad');
+  pollJobs();
+}
+async function restartJob(id) {
+  const r = await api('/api/restart', {id});
+  r.ok ? toast('Restarted', 'ok', 'It reuses everything already cached.') : toast(r.error || 'Not restarted.', 'bad', 'A restart needs no other job running and a clear GPU.');
+  pollJobs();
+}
+
+/* ---------- Jobs ---------- */
+function renderJobs() {
+  const m = $('#main');
+  const keepOpen = [...openLogs.keys()];
+  if (!$('#jobs-root')) m.innerHTML = `<div id="jobs-root"></div>`;
+  const live = JOBS.jobs.filter(j => ['running', 'STALLED'].includes(j.status));
+  const rest = JOBS.jobs.filter(j => !live.includes(j));
+  const g = JOBS.gpu, t = JOBS.temps || {}, lim = JOBS.temp_limit || {};
+  const prevScroll = {}; document.querySelectorAll('#jobs-root pre').forEach(p => prevScroll[p.closest('[data-logbox]')?.dataset.logbox] = p.scrollTop);
+  $('#jobs-root').innerHTML = `
+  <div class="page-head"><div><h1>Jobs</h1><div class="sub">Background jobs keep running when this page or the terminal closes.</div></div>
+    <div class="row muted">${g ? `GPU ${esc(g.name)} · ${g.util}% busy · ${(g.used_mb / 1024).toFixed(1)} of ${(g.total_mb / 1024).toFixed(1)} GB · ${g.temp} °C` : 'No NVIDIA GPU found.'}
+    ${Object.keys(t).length ? ' · ' + Object.entries(t).map(([k, v]) => `<span class="temp" style="color:${v >= (lim.max || 80) ? 'var(--bad)' : v >= (lim.max || 80) - 10 ? 'var(--warn)' : 'inherit'}">${esc(k)} ${Math.round(v)} °C</span>`).join(' · ') : ''}</div></div>
+  ${live.length ? live.map(j => `<section class="card" style="margin-bottom:16px"><div class="hd"><div class="row"><h2>${esc(j.name || j.id)}</h2>${badge(j.status)}</div>
+      <div class="row">${j.log ? `<button class="btn danger" type="button" data-stop="${esc(j.id)}">${ICON.stop}Stop</button>` : ''}</div></div>
+      <div class="bd stack">${progressHTML(j, true)}${j.status === 'STALLED' ? `<p class="sub" style="margin:0;color:var(--warn)">No log output for ${Math.round(j.log_age_min || 0)} min. It may be stuck; open the log.</p>` : ''}
+      <div class="sub mono" style="font-size:12px">${esc(j.last || '')}</div>${j.log ? `<div data-logbox="${esc(j.id)}" id="jl-${esc(j.id)}"></div>` : ''}</div></section>`).join('')
+    : `<div class="card empty" style="margin-bottom:16px">${ICON.film}<b>No job running</b><span>Start one from an episode's checkpoints, or in a terminal with <code>vf build &lt;episode&gt; --formats short --detach</code>.</span></div>`}
+  <section class="card"><div class="hd"><h2>Recent jobs</h2><span class="muted">last 48 h</span></div>
+  ${rest.length ? `<div style="overflow:auto"><table><thead><tr><th>Job</th><th>Result</th><th>Reached</th><th>Took</th><th>Ended</th><th><span class="sr">Actions</span></th></tr></thead><tbody>
+    ${rest.map(j => `<tr><td><b>${esc(j.name || j.id)}</b><div class="muted mono" style="font-size:11.5px">${esc(j.id)}</div></td><td>${badge(j.status)}${j.cause ? `<div class="sub" style="font-size:12.5px;margin-top:4px">${esc(j.cause)}</div>` : ''}</td>
+      <td>${j.stage ? `${j.stage.i}/${j.stage.n} ${esc(j.stage.name)}` : j.step ? `${j.step.i}/${j.step.n} ${esc(j.step.name)}` : '<span class="muted">–</span>'}</td>
+      <td class="num">${ago(j.elapsed || 0)}</td><td class="num">${esc(when(j.ended))}</td>
+      <td style="white-space:nowrap;text-align:right">${j.log ? `<button class="btn ghost" type="button" data-log="${esc(j.id)}">Log</button>` : ''}${['KILLED', 'FAILED'].includes(j.status) ? `<button class="btn" type="button" data-restart="${esc(j.id)}">${ICON.redo}Restart</button>` : ''}</td></tr>
+      <tr hidden data-row="${esc(j.id)}"><td colspan="6"><div data-logbox="${esc(j.id)}" id="jl-${esc(j.id)}"></div></td></tr>`).join('')}</tbody></table></div>`
+    : `<div class="empty"><span>No finished jobs in the last 48 h.</span></div>`}</section>`;
+  const root = $('#jobs-root');
+  root.querySelectorAll('[data-stop]').forEach(b => b.onclick = () => stopJob(b.dataset.stop));
+  root.querySelectorAll('[data-restart]').forEach(b => b.onclick = () => restartJob(b.dataset.restart));
+  root.querySelectorAll('[data-log]').forEach(b => b.onclick = () => { const r = root.querySelector(`[data-row="${CSS.escape(b.dataset.log)}"]`); if (r) r.hidden = !r.hidden; dropLog(b.dataset.log); showLog(b.dataset.log, $('#jl-' + CSS.escape(b.dataset.log))); });
+  live.forEach(j => { if (j.log) { dropLog(j.id); showLog(j.id, $('#jl-' + CSS.escape(j.id))); } });
+  keepOpen.forEach(id => { const r = root.querySelector(`[data-row="${CSS.escape(id)}"]`); if (r) { r.hidden = false; dropLog(id); showLog(id, $('#jl-' + CSS.escape(id))); } });
+}
+
+/* ---------- Setup ---------- */
+async function renderSetup() {
+  const m = $('#main');
+  m.innerHTML = `<div class="page-head"><div><h1>Setup</h1><div class="sub">Can this machine render, and how is it set up?</div></div><button class="btn" type="button" id="re">${ICON.redo}Check again</button></div>
+    <div id="verdict" class="muted">Checking this machine… (vf doctor, up to a minute)</div>
+    <div class="grid cols-2" style="margin-top:16px"><section class="card"><div class="hd"><h2>Temperatures</h2><span class="muted">jobs pause at the limit</span></div><div class="bd" id="thermal"><span class="muted">Reading sensors…</span></div></section>
+    <section class="card"><div class="hd"><h2>Everything checked</h2></div><div class="bd" id="all"><span class="muted">…</span></div></section></div>
+    <section class="card" style="margin-top:16px"><div class="hd"><h2>Settings</h2><span class="muted">saved to vf.config.json; a shell variable wins over the file</span></div><div class="bd" id="cfg"><span class="muted">Loading settings…</span></div></section>`;
+  $('#re').onclick = renderSetup;
+  api('/api/thermal').then(r => {
+    if (!r.ok) return $('#thermal').innerHTML = `<p class="sub">${esc(r.error)}</p>`;
+    const t = r.data.temps || {}, L = r.data.limits || {};
+    $('#thermal').innerHTML = Object.keys(t).length
+      ? `<dl class="kv">${Object.entries(t).map(([k, v]) => { const c = Array.isArray(v) ? v[0] : v; return `<dt>${esc(k)}</dt><dd class="temp"><b style="color:${c >= L.max ? 'var(--bad)' : c >= L.soft ? 'var(--warn)' : 'var(--ok)'}">${Math.round(c)} °C</b></dd>`; }).join('')}</dl>`
+        + `<p class="sub">Slow down from ${L.soft} °C, pause at ${L.max} °C, resume at ${L.resume} °C.</p>`
+      : `<p style="margin:0"><b>No temperature sensor reads.</b></p><p class="sub">Background jobs wait until one does (fail closed: the 80 °C limit can't be checked). Fix on Windows: install the AMD Radeon driver, or run LibreHardwareMonitor. Limits: pause at ${L.max ?? 80} °C, resume at ${L.resume ?? 70} °C.</p>`;
+  });
+  api('/api/doctor').then(r => {
+    if (!r.ok) return $('#verdict').innerHTML = `<div class="card bd">${esc(r.error)}</div>`;
+    const R = r.data.ready, C = r.data.checks;
+    const v = (ok, l, d) => `<div class="v ${ok ? 'yes' : 'no'}"><span class="sub">${l}</span><b>${ok ? 'Yes' : 'No'}</b><span class="muted" style="font-size:12.5px">${d}</span></div>`;
+    const prob = C.filter(c => c.status === 'FAIL' || c.status === 'warn');
+    $('#verdict').innerHTML = `<div class="verdict">${v(R.render, 'Can render', 'core tools')}${v(R.gpu_render, 'GPU speed', 'CuPy + NVIDIA GPU')}${v(R.ai, 'AI stages', 'venvs + models')}${R.jobs !== undefined ? v(R.jobs, 'Background jobs', 'temperature sensors') : ''}
+      <div class="v"><span class="sub">Encoder</span><b style="font-size:15px">${esc(R.encoder)}</b><span class="muted" style="font-size:12.5px">${R.jobs_running} job(s) running</span></div></div>
+      ${prob.length ? `<section class="card" style="margin-top:16px"><div class="hd"><h2>To fix</h2><span class="muted">${prob.length} item(s)</span></div><div class="bd"><ul class="find">${prob.map(c => `<li><span class="badge ${c.status === 'FAIL' ? 'b-bad' : 'b-warn'}">${c.status === 'FAIL' ? 'Missing' : 'Look at'}</span><span><b>${esc(c.what)}</b> <span class="muted">${esc(c.detail)}</span></span>${c.fix ? `<span class="fix">Fix: <code>${esc(c.fix)}</code></span>` : ''}</li>`).join('')}</ul></div></section>` : ''}`;
+    const TIER = {core: 'Needed to render', gpu: 'GPU speed', ai: 'AI stages'};
+    $('#all').innerHTML = Object.entries(TIER).map(([k, l]) => `<details ${k === 'core' ? 'open' : ''}><summary>${l}</summary><table><tbody>${C.filter(c => c.tier === k).map(c => `<tr><td style="width:90px">${({ok: '<span class="badge b-ok">OK</span>', FAIL: '<span class="badge b-bad">Missing</span>', warn: '<span class="badge b-warn">Look at</span>', opt: '<span class="badge b-idle">Optional</span>'})[c.status] || esc(c.status)}</td><td>${esc(c.what)}<div class="muted" style="font-size:12px">${esc(c.detail)}</div></td></tr>`).join('')}</tbody></table></details>`).join('');
+  });
+  loadConfig();
+}
+const SAFETY = /^VF_(TEMP_|THERMAL$|NO_CACHE$)/;
+async function loadConfig() {
+  const r = await api('/api/config');
+  if (!r.ok) return $('#cfg').innerHTML = `<p class="sub">${esc(r.error)}</p>`;
+  const by = {};
+  r.data.forEach(x => (by[x.group] = by[x.group] || []).push(x));
+  $('#cfg').innerHTML = Object.entries(by).map(([g, rows]) => `<details ${g === 'thermal' ? 'open' : ''}><summary>${esc(g)} <span class="muted">(${rows.length})</span></summary>
+    <div style="overflow:auto"><table><thead><tr><th>Setting</th><th>Value</th><th>From</th><th>What it sets</th><th><span class="sr">Actions</span></th></tr></thead><tbody>${rows.map(x => `<tr>
+    <td class="mono">${esc(x.name)}</td><td><input type="text" aria-label="${esc(x.name)} value" value="${esc(x.value)}" data-cfg="${esc(x.name)}" style="width:100%;min-width:140px"></td>
+    <td>${x.source === 'default' ? '<span class="muted">default</span>' : `<span class="badge b-run">${esc(x.source)}</span>`}</td><td class="sub">${esc(x.help)}${x.default !== x.value ? `<div class="muted" style="font-size:12px">default: ${esc(x.default)}</div>` : ''}</td>
+    <td style="white-space:nowrap"><button class="btn" type="button" data-save="${esc(x.name)}">Save</button>${x.source === 'file' ? `<button class="btn ghost" type="button" data-unset="${esc(x.name)}">Reset</button>` : ''}</td></tr>`).join('')}</tbody></table></div></details>`).join('');
+  $('#cfg').querySelectorAll('[data-save]').forEach(b => b.onclick = async () => {
+    const name = b.dataset.save, value = $(`[data-cfg="${CSS.escape(name)}"]`).value;
+    let r = await api('/api/config', {name, value});
+    if (!r.ok && r.needs_force && SAFETY.test(name)) {
+      if (!await confirmDlg(`Save ${name} = ${value}?`, esc(r.error), 'Save anyway', true)) return;
+      r = await api('/api/config', {name, value, force: true});
+    }
+    r.ok ? toast(`${name} saved`, 'ok') : toast(r.error || 'Not saved.', 'bad');
+    if (r.ok) loadConfig();
+  });
+  $('#cfg').querySelectorAll('[data-unset]').forEach(b => b.onclick = async () => {
+    const r = await api('/api/config', {name: b.dataset.unset, unset: true});
+    r.ok ? toast(`${b.dataset.unset} back to its default`, 'ok') : toast(r.error, 'bad');
+    loadConfig();
+  });
+}
+
+go();
+pollJobs();
+</script>
+</body>
+</html>

@@ -318,6 +318,27 @@ vf restart                                               # rerun a job a reboot 
 
 ---
 
+## 🖥️ GUI
+
+```bash
+vf gui                     # opens http://127.0.0.1:8765 (--port N, --no-open)
+```
+The same pipeline in the browser, for people who prefer clicking to typing. It runs the same `vf` commands and the
+same background jobs as `--detach`, so the terminal, the GUI and an MCP agent always see the same state.
+
+- **Episodes:** every series and episode, and a form for a new one (`vf new`).
+- **Episode:** the path as checkpoints: Generate (if there is a `_gen.py`), Lint, Voices, Keyframes, Preview render,
+  Final render, Check, Release cut. Each shows its state (not run, running with progress and ETA, done, out of date,
+  failed, blocked) and its preview: lint findings, the voice takes with players, the zoomable keyframe sheet, a video
+  player per format, the check gates, the release files. "Continue" moves to the next checkpoint.
+- **Jobs:** running and recent jobs with progress, the live log, Stop and Restart.
+- **Setup:** `vf doctor` (each problem with its fix), temperatures, and every `VF_*` setting.
+
+The rules stay: formats are chosen on every render (nothing is pre-ticked), one GPU job at a time, text encoders only
+when you tick "Allow text encoders", the watermark stays on unless you untick it. The page listens on 127.0.0.1 only.
+
+---
+
 ## 💧 Watermark
 
 Every video videoforge renders carries a small `hey24sheep.com/videoforge` mark in the bottom-right corner: about
