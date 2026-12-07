@@ -47,10 +47,7 @@ _WAN22_WGP = dict(num_inference_steps=4, guidance_phases=2, switch_threshold=900
                   activated_loras=['wan22_i2v_lightning_seko_v1_high.safetensors',
                                    'wan22_i2v_lightning_seko_v1_low.safetensors'],
                   loras_multipliers='1;0 0;1')
-_ENGINES = {'wan': dict(py=GEN_PY, mod='vf.gen.video', name='Wan 2.2 TI2V 5B', extra=dict(profile='fast'), fps=24),
-            'ltx': dict(py=TALK_PY, mod='vf.gen.ltx_batch', name='LTX-2.5 distilled', extra={}, fps=24),
-            'wan22': dict(py=TALK_PY, mod='vf.gen.ltx_batch', name='Wan 2.2 I2V A14B (WanGP int8)', fps=16,
-                          extra=dict(model='i2v_2_2', round=4, fps=16, wgp=_WAN22_WGP))}
+# engine facts (runner module, venv, fps, sizes, extra runner args): vf/engines.py
 UP = int(os.environ.get('VF_UP', 2))  # 2x HIGH beat 4x ULTRA on faces (2026-11-02: pores vs paint)  # final RTX VSR scale
 UPQ = os.environ.get('VF_UPQ', 'HIGH')  # RTX VSR quality for that pass
 FIN_VERSION = f'fin|denoise-med|expo-{EXPO_MODE}|vfg-high|vsr{UP}-{UPQ.lower()}|v3'
@@ -114,22 +111,30 @@ def _gen(args, timeout=1800, **env):
         run([GEN_PY, '-m'] + args, timeout=timeout, cwd=ROOT, env=e)
 
 
-def _engine_clips(eng, E, jobs, log):
-    """Raw clips from another engine's batch runner (one JSON line per finished clip on stdout)."""
-    log(f"  {eng}: generating {len(jobs)} clip(s) ({E['name']}, {jobs[0]['width']}x{jobs[0]['height']})")
-    tdir = tempfile.mkdtemp(prefix=f'vf_{eng}_')
+def _engine_clips(E, jobs, log, errors):
+    """Raw clips from another engine's batch runner (one JSON line per finished clip on stdout). A clip that fails, or
+    a runner that dies, leaves that job's `out` missing and its reason in errors[out]; it never raises for that."""
+    log(f"  {E.name}: generating {len(jobs)} clip(s) ({E.title}, {jobs[0]['width']}x{jobs[0]['height']})")
+    tdir = tempfile.mkdtemp(prefix=f'vf_{E.name}_')
     jf = os.path.join(tdir, 'jobs.json')
     # job frames are counted at 24 fps (stages._clip_frames); an engine with another native rate gets the same length
-    fr = lambda n: int(round((int(n) - 1) * E['fps'] / 24)) + 1
+    fr = lambda n: int(round((int(n) - 1) * E.fps / 24)) + 1
     json.dump([dict(image=j['image'], prompt=j['prompt'], seed=j['seed'], frames=fr(j['frames']), width=j['width'],
-                    height=j['height'], out=j['out'] + '.part.mp4', **E['extra'],
-                    **({'last_image': j['last_image']} if j.get('last_image') and eng == 'wan22' else {}))
+                    height=j['height'], out=j['out'] + '.part.mp4', **E.extra,
+                    **({'last_image': j['last_image']} if j.get('last_image') and E.last_image else {}))
                for j in jobs], open(jf, 'w'))
     from .gpulock import gpu_lock
     from .proc import _kill_tree
     import threading
-    with gpu_lock(f'vf {eng}'):
-        p = subprocess.Popen([E['py'], '-m', E['mod'], jf], cwd=ROOT, stdout=subprocess.PIPE, text=True)
+    with gpu_lock(f'vf {E.name}'):
+        try:
+            p = subprocess.Popen([E.python, '-m', E.module, jf], cwd=ROOT, stdout=subprocess.PIPE, text=True)
+        except OSError as e:  # the engine's venv is missing: every clip of this batch fails, the build decides
+            for j in jobs:
+                errors.setdefault(j['out'], f'{E.name} runner did not start ({type(e).__name__}: {e})')
+            log(f'    {E.name}: runner did not start ({type(e).__name__}: {e})')
+            shutil.rmtree(tdir, ignore_errors=True)
+            return
         dog = threading.Timer(900 * len(jobs) + 2700, _kill_tree, [p])  # a hung child must not hold the GPU lock forever
         dog.daemon = True
         dog.start()
@@ -140,13 +145,22 @@ def _engine_clips(eng, E, jobs, log):
                     j = jobs[r['i']]
                     if r.get('ok'):
                         src = r['out'] if os.path.exists(r['out']) else j['out'] + '.part.mp4'
-                        shutil.move(src, j['out'])
-                        log(f"    {eng} clip {r['i'] + 1}/{len(jobs)} {r.get('seconds', 0):.0f}s")
+                        if os.path.exists(src):
+                            shutil.move(src, j['out'])
+                            log(f"    {E.name} clip {r['i'] + 1}/{len(jobs)} {r.get('seconds', 0):.0f}s")
+                        else:
+                            errors[j['out']] = f'{E.name} reported ok but wrote no file'
+                            log(f"    {E.name} clip {r['i'] + 1} failed: reported ok but wrote no file")
                         # no finishing in parallel: the generator holds the GPU (2026-11-02: both crawl)
                     else:
-                        log(f"    {eng} clip {r['i'] + 1} failed: {r.get('error')}")
-            if p.wait(timeout=600):
-                raise subprocess.CalledProcessError(p.returncode, E['mod'])
+                        errors[j['out']] = f"{E.name}: {r.get('error')}"
+                        log(f"    {E.name} clip {r['i'] + 1} failed: {r.get('error')}")
+            rc = p.wait(timeout=600)
+            if rc:
+                log(f'    {E.name}: runner exited {rc}')
+                for j in jobs:
+                    if not os.path.exists(j['out']):
+                        errors.setdefault(j['out'], f'{E.name} runner exited {rc}')
         except BaseException:
             _kill_tree(p)  # never leave a generator child running after the lock is released
             raise
@@ -155,33 +169,54 @@ def _engine_clips(eng, E, jobs, log):
             shutil.rmtree(tdir, ignore_errors=True)
 
 
-def clips(jobs, log=print, on_clip=None):
-    """jobs: [{image, prompt, seed, frames, width, height, steps?}] -> [(path, fps)] (cached).
-    on_clip(i, path) is called as soon as each clip exists (cached ones first), so finishing can overlap with the
-    generation of the next clips (finishing needs <1 GB VRAM and ~2 GB RAM)."""
+def _clip_key(j, d):
+    """Cache key of one raw clip job (k6.clips). Keep this block byte-identical: it names every cached clip."""
+    if j.get('engine') == 'wan':
+        k = _key(WAN_VERSION, _fhash(j['image']), j['prompt'], j['seed'], j['frames'], j['width'], j['height'])
+    elif j.get('engine') == 'ltx':
+        k = _key(LTX_VERSION, _fhash(j['image']), j['prompt'], j['seed'], j['frames'], j['width'], j['height'])
+    elif j.get('engine') == 'wan22':
+        k = _key(WAN22_VERSION, _fhash(j['image']), j['prompt'], j['seed'], j['frames'], j['width'], j['height'],
+                 _fhash(j['last_image']) if j.get('last_image') else None)
+    else:
+        args = (_fhash(j['image']), j['prompt'], j['seed'], j['frames'], j['width'], j['height'], j.get('steps', 6))
+        k = _key(K6_VERSION, *args)
+        if K6_PREC == 'bf16' and not os.path.exists(os.path.join(d, k + '.mp4')):
+            k = _key(K6_VERSION_BF16, *args)
+    return k
+
+
+def _free_worker(log):
+    """Stop the shared gen worker before an engine child loads: the keyframe stage / judge leave Z-Image, Klein or the
+    VLM in it (VRAM, or ~8 GB of RAM when parked), and gpu_lock only serialises users, it does not mean VRAM is free.
+    Stopped, not parked: 2026-11-06 (an outro build) the parked worker's RAM made the K6 encode pass refuse to run
+    (14.2 GB free, needs 20). The worker reloads its models in ~6 s."""
+    try:
+        from .gen import bridge as _br
+        _br.stop_gen()
+    except Exception as e:
+        log(f'  clips: could not stop the gen worker ({type(e).__name__}: {e})')
+
+
+def clips(jobs, log=print, on_clip=None, errors=None):
+    """jobs: [{image, prompt, seed, frames, width, height, steps?, engine?}] -> [(path or None, fps)] (cached).
+    A clip that could not be made is None (its reason in errors[i] when an `errors` dict is given); the caller decides
+    (stages keeps the best existing take). on_clip(i, path) is called as soon as each clip exists (cached ones first)."""
+    from . import engines
+    from .memo import touch
     d = os.path.join(ROOT, 'cache', 'k6')
     os.makedirs(d, exist_ok=True)
+    engs = [engines.of_job(j) for j in jobs]  # unknown engine names raise here, before any GPU work
     todo, outs = [], []
     for j in jobs:
-        if j.get('engine') == 'wan':
-            k = _key(WAN_VERSION, _fhash(j['image']), j['prompt'], j['seed'], j['frames'], j['width'], j['height'])
-        elif j.get('engine') == 'ltx':
-            k = _key(LTX_VERSION, _fhash(j['image']), j['prompt'], j['seed'], j['frames'], j['width'], j['height'])
-        elif j.get('engine') == 'wan22':
-            k = _key(WAN22_VERSION, _fhash(j['image']), j['prompt'], j['seed'], j['frames'], j['width'], j['height'],
-                     _fhash(j['last_image']) if j.get('last_image') else None)
-        else:
-            args = (_fhash(j['image']), j['prompt'], j['seed'], j['frames'], j['width'], j['height'], j.get('steps', 6))
-            k = _key(K6_VERSION, *args)
-            if K6_PREC == 'bf16' and not os.path.exists(os.path.join(d, k + '.mp4')):
-                k = _key(K6_VERSION_BF16, *args)
+        k = _clip_key(j, d)
         out = os.path.join(d, k + '.mp4')
         outs.append(out)
-        from .memo import touch
         touch(out)  # vf/gc.py: raw takes of this build (re-roll decisions replay from them) are kept
         if not os.path.exists(out):
             todo.append(dict(j, id=k, out=out))
     told = set()
+    why = {}  # out path -> reason it is missing
 
     def tell():
         for i, o in enumerate(outs):
@@ -191,12 +226,14 @@ def clips(jobs, log=print, on_clip=None):
                     on_clip(i, o)
     if not todo:
         tell()
-    for eng, E in _ENGINES.items():
-        sub = [j for j in todo if j.get('engine') == eng]
+    else:
+        _free_worker(log)  # once, before the first engine child starts
+    for E in engines.ENGINES.values():
+        sub = [j for j in todo if E.runner == 'batch' and engines.of_job(j) is E]
         if sub:
-            _engine_clips(eng, E, sub, log)
+            _engine_clips(E, sub, log, why)
             tell()
-    todo = [j for j in todo if j.get('engine') not in _ENGINES]
+    todo = [j for j in todo if engines.of_job(j).runner == 'k6']
     if todo:
         log(f'  k6: generating {len(todo)} clip(s) ({sum(1 for j in todo if j["width"] > 400)} hi-res)')
         tdir = tempfile.mkdtemp(prefix='vf_k6_')
@@ -204,24 +241,33 @@ def clips(jobs, log=print, on_clip=None):
         json.dump(todo, open(jf, 'w'))
         from .gpulock import gpu_lock
         from .proc import run
-        # 2026-11-06 (an outro build): the keyframe stage left the gen worker parked in RAM (~8 GB), so the K6
-        # encode pass for a new prompt was refused (14.2 GB free, needs 20). The worker reloads its models in ~6 s:
-        # stop it outright before every K6 batch instead of parking it.
-        try:
-            from .gen import bridge as _br
-            _br.stop_gen()
-        except Exception as e:
-            log(f'  k6: could not stop the gen worker ({type(e).__name__}: {e})')
         try:
             with gpu_lock('vf k6'):
                 # no tell() while generating: the full-VAE decode reserves ~6.3 GB, so finishing a clip (VSR + frame
                 # generation) on the GPU at the same time overflows the 8 GB card and both stall (2026-11-02, 30 min)
                 run([GEN_PY, '-m', 'vf.gen.k6_batch', jf], timeout=900 * len(todo) + 2700, cwd=ROOT,
                     env=dict(os.environ, K6_PREC=K6_PREC))  # hi-res ~10 min/clip + an encode pass
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as e:
+            # k6_batch exits 0 when single clips fail (FAILED lines); non-zero = the whole batch (encode refused,
+            # model load, crash). Its clips are missing; the caller keeps earlier takes or stops with the shot names.
+            log(f'  k6: batch failed ({type(e).__name__}: {e})')
+            for j in todo:
+                why.setdefault(j['out'], f'k6 batch failed ({type(e).__name__}: {e})')
         finally:
             shutil.rmtree(tdir, ignore_errors=True)
+        for j in todo:
+            if not os.path.exists(j['out']):
+                why.setdefault(j['out'], 'k6 clip failed (see the FAILED line in the log)')
         tell()
-    return [(o, _ENGINES.get(j.get('engine'), {}).get('fps', 24)) for o, j in zip(outs, jobs)]
+    res = []
+    for i, (o, E) in enumerate(zip(outs, engs)):
+        if os.path.exists(o):
+            res.append((o, E.fps))
+        else:
+            res.append((None, E.fps))
+            if errors is not None:
+                errors[i] = why.get(o, 'clip missing')
+    return res
 
 
 def _expo(src, out, target_l=0.36, strength=0.6):

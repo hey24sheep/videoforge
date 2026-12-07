@@ -39,6 +39,30 @@ def _shot_lines(spec, s):
     return [d for d in spec.get('dialogue', []) if t0 - 0.2 < float(d.get('at', 0)) < t1]
 
 
+def _engine_rules(spec, s, g):
+    """`gen.engine` must be a registered engine (vf/engines.py; a typo used to fall back to K6 silently) and only
+    acts on the k6 profile; `gen.lipsync.line` must be the start of a dialogue line."""
+    from . import engines
+    out, sid = [], s['id']
+    m = dict(spec.get('gen') or {}, **g)  # episode/series gen defaults apply to every shot (stages._apply_defaults)
+    if m.get('engine'):
+        try:
+            engines.get(m['engine'])
+        except ValueError as e:
+            out.append(('error', sid, str(e)))
+        else:
+            prof = m.get('profile') or (spec.get('models') or {}).get('video_profile') or 'fast'
+            if prof != 'k6' and m['engine'] != engines.DEFAULT:
+                out.append(('warn', sid, f"engine {m['engine']!r} only acts with `profile: k6`; this shot uses "
+                                         f"profile {prof!r}, so it is ignored"))
+    ls = g.get('lipsync')
+    if isinstance(ls, dict):
+        pre = ls.get('line')
+        if pre is None or not any(str(d.get('text', '')).startswith(str(pre)) for d in spec.get('dialogue') or []):
+            out.append(('error', sid, f'gen.lipsync.line {pre!r} is not the start of any dialogue line'))
+    return out
+
+
 def lint(spec):
     """[(level, where, message)]; level in ('error', 'warn')."""
     out = []
@@ -98,6 +122,7 @@ def lint(spec):
                     out.append((lvl, sid, f'talk shot names a hand-held prop ("{mm.group(0)}") but its hands are out of '
                                           'frame: the prop floats (owner 2026-11-09). Drop it, or write "no ' + mm.group(0) + ' in frame"'))
                     break
+            out += _engine_rules(spec, s, g)
             need = s['dur'] * float(g.get('speed', 1.0))
             if need > 5.0 + 1e-6:
                 out.append(('warn', sid, f'needs {need:.2f}s of clip but clips are 5 s: it will be slowed to '
