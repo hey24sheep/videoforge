@@ -195,8 +195,13 @@ def run_jobs(jobs, emit=None):
     out = []
     for i, j in enumerate(jobs):
         t0 = time.time()
-        hit = os.path.exists(cached_path(j))
         try:
+            if 'kokoro' in j:   # {'kokoro': 'af_heart'}: just the cached reference wav (vf/voicedir.py Qwen/judge refs)
+                r = dict(i=i, ok=True, out=kokoro_ref(j['kokoro']), text=KOKORO_TEXT, seconds=round(time.time() - t0, 2))
+                out.append(r)
+                emit(r)
+                continue
+            hit = os.path.exists(cached_path(j))
             p = say(**j)
             meta = json.load(open(p + '.words.json', encoding='utf-8'))
             r = dict(i=i, ok=True, out=p, cached=hit, seconds=round(time.time() - t0, 2), wer=meta['wer'],

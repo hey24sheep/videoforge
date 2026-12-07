@@ -123,6 +123,21 @@ def resolve(spec, p):
     return os.path.normpath(os.path.join(spec['root'], p))
 
 
+KOKORO_VOICE = r'^[ab][fm]_\w+$'   # Kokoro US (a) / UK (b) English voices; other languages need extra packages
+
+
+def is_kokoro(ref):
+    """`kokoro:<voice>`: a synthetic reference the tts venv speaks once and caches (vf/gen/tts.kokoro_ref), not a file."""
+    return isinstance(ref, str) and ref.startswith('kokoro:')
+
+
+def voice_ref(spec, ref):
+    """A voice reference as the TTS job takes it: 'default' and `kokoro:<voice>` pass through, a path is resolved."""
+    if ref == 'default' or is_kokoro(ref):
+        return ref
+    return os.path.abspath(resolve(spec, ref))
+
+
 def for_format(layer, fmt):
     """Layer settings for one format: base, then `yt:` (also used by yt4k), then the format's own overrides."""
     base = {k: v for k, v in layer.items() if k not in FORMATS}

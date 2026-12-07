@@ -14,6 +14,7 @@ To remake a shot exactly: pin `gen.image` to keyframes/<shot>.png and `gen.seed`
 when the model files and settings are the same). A voice line: the take in voices/ is the audio itself.
 """
 import json, os, shutil, subprocess, sys, time
+from .spec import is_kokoro
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -62,8 +63,11 @@ def archive(yaml_path, out_dir=None, log=print):
         lines.append(dict({k: v[k] for k in v if k != 'wav'}, take=take))
     refs = {}
     for who, cfg in (spec.get('voices') or {}).items():
+        cfg = {'ref': cfg} if isinstance(cfg, str) else (cfg or {})
         ref = cfg.get('ref') or (cfg.get('direct') or {}).get('anchor')
-        if ref:
+        if ref == 'default' or is_kokoro(ref):
+            refs[who] = ref   # not a file: the string names the voice (the tts venv remakes a kokoro: wav)
+        elif ref:
             path = ref if os.path.isabs(ref) else os.path.normpath(os.path.join(ep, ref))
             if not os.path.exists(path):
                 path = os.path.normpath(os.path.join(os.path.dirname(ep), ref))

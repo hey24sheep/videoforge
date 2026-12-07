@@ -52,9 +52,19 @@ QWEN_MODE = {'xvec': 'design_xvec', 'qclone': 'clone', 'design': 'design', 'qclo
 
 
 def _fh(p):
-    """A file input of a line key = its CONTENT (vf/fhash.py): a moved repo or a restored archive keeps every take."""
+    """A file input of a line key = its CONTENT (vf/fhash.py): a moved repo or a restored archive keeps every take.
+    A `kokoro:<voice>` reference is not a file: the string itself is the key (the tts venv makes the same wav)."""
+    from .spec import is_kokoro
+    if is_kokoro(p):
+        return p
     from .fhash import content_hash
     return content_hash(p)
+
+
+def _path(resolve, p):
+    """A yaml reference -> absolute path; `kokoro:<voice>` passes through (made in the tts venv, see _kokoro_refs)."""
+    from .spec import is_kokoro
+    return p if is_kokoro(p) else os.path.abspath(resolve(p))
 
 
 def _num(x):
@@ -92,6 +102,8 @@ def _run(args, log, timeout=3600):
 
 
 def _ref_text(path):
+    if path.startswith('kokoro:'):
+        return None   # filled in with the text Kokoro spoke (_kokoro_refs)
     j = path + '.txt'
     return open(j, encoding='utf-8').read().strip() if os.path.exists(j) else None
 
@@ -101,8 +113,8 @@ def plan(spec, lines, resolve):
     out = []
     for d, v in lines:
         dv = dict(v['direct'], **(d.get('direct') or {}))   # a line may override seeds/takes (more tries for a hard line)
-        anchor = resolve(dv['anchor'])
-        ref = resolve(dv.get('ref') or v.get('ref') or dv['anchor'])
+        anchor = _path(resolve, dv['anchor'])
+        ref = _path(resolve, dv.get('ref') or v.get('ref') or dv['anchor'])
         text = d.get('say', d['text'])
         direction = d.get('direction') or dv.get('direction') or ''
         takes = []
@@ -110,12 +122,12 @@ def plan(spec, lines, resolve):
             for seed in dv.get('seeds') or [1, 2, 3]:
                 tj = dict(t, seed=int(seed), text=text, direction=direction)
                 if t['engine'] == 'cbox':
-                    tj['voice'] = os.path.abspath(resolve(t.get('ref') or ref))
+                    tj['voice'] = _path(resolve, t.get('ref') or ref)
                 elif t['engine'] in QWEN_MODE:
                     tj['mode'] = QWEN_MODE[t['engine']]
                     tj['character_voice'] = dv.get('character_voice', '') if t['engine'] in ('xvec', 'design') else ''
-                    r = resolve(t.get('xvec_ref') or t.get('ref') or ref)
-                    tj['ref_wav'] = os.path.abspath(r)
+                    r = _path(resolve, t.get('xvec_ref') or t.get('ref') or ref)
+                    tj['ref_wav'] = r
                     if t['engine'] == 'qclone':
                         tj['ref_text'] = t.get('ref_text') or _ref_text(r)
                 else:
@@ -123,7 +135,7 @@ def plan(spec, lines, resolve):
                 takes.append(tj)
         ka = (text, direction, anchor, d.get('emotion'), dv.get('banned'), dv.get('character', ''), takes)
         key = line_key(*ka)
-        out.append((d, key, takes, dict(anchor=os.path.abspath(anchor), banned=[b.lower() for b in dv.get('banned') or []],
+        out.append((d, key, takes, dict(anchor=anchor, banned=[b.lower() for b in dv.get('banned') or []],
                                           avoid=[a.lower() for a in (dv.get('avoid') or []) + (d.get('avoid') or [])],
                                           emotion=[e.lower() for e in d.get('emotion') or []],
                                           character=dv.get('character', ''), direction=direction, text=text)))
@@ -182,6 +194,34 @@ def _rank(r):
     return (w, -((r.get('matches_direction') or 0) + (r.get('naturalness') or 0)))
 
 
+def _kokoro_refs(qwen, judge):
+    """Qwen takes and the judge read reference FILES: make each `kokoro:<voice>` wav once in the tts venv (cached by
+    vf/gen/tts.kokoro_ref) and put its path in place. A Qwen clone of it gets the text Kokoro spoke as ref_text."""
+    from .spec import is_kokoro
+    names = sorted({j[k] for j in qwen + judge for k in ('ref_wav', 'anchor') if is_kokoro(j.get(k))})
+    if not names:
+        return {}
+    from .gen.bridge import run_gen
+    from .gpulock import gpu_lock
+    with gpu_lock('vf voicedir kokoro'):
+        res = run_gen('tts', [{'kokoro': n.split(':', 1)[1]} for n in names])
+    made = {}
+    for n, r in zip(names, res):
+        if not r.get('ok', True) or not r.get('out'):
+            raise RuntimeError(f"voicedir: could not make the {n} reference: {r.get('error')}")
+        made[n] = (os.path.abspath(r['out']), r.get('text'))
+    for q in qwen:
+        if q.get('ref_wav') in made:
+            path, text = made[q['ref_wav']]
+            q['ref_wav'] = path
+            if str(q.get('mode', '')).startswith('clone') and not q.get('ref_text'):
+                q['ref_text'] = text
+    for j in judge:
+        if j.get('anchor') in made:
+            j['anchor'] = made[j['anchor']][0]
+    return made
+
+
 def direct(spec, lines, resolve, log=print):
     """Make, measure and pick a take for every directed line. Sets d['_wav']; returns the report rows."""
     from .fhash import atomic_copy, atomic_write_json
@@ -208,6 +248,7 @@ def direct(spec, lines, resolve, log=print):
                 judge.append(dict(wav=wav, text=tj['text'], direction=meta['direction'] or meta['character'],
                                   who=d.get('who'), anchor=meta['anchor']))
         t0 = time.time()
+        _kokoro_refs(qwen, judge)
         for mode in sorted({q['mode'] for q in qwen}):   # one Qwen model per process
             jf = os.path.join(work, f'qwen_{mode}.json')
             json.dump([q for q in qwen if q['mode'] == mode], open(jf, 'w'), indent=1)

@@ -63,6 +63,31 @@ def _engine_rules(spec, s, g):
     return out
 
 
+def _voice_refs(cfg):
+    """Every reference string of one `voices:` entry (ref, direct.anchor/ref, each direct take's ref/xvec_ref)."""
+    if isinstance(cfg, str):
+        return [cfg]
+    cfg = cfg or {}
+    dv = cfg.get('direct') or {}
+    refs = [cfg.get('ref'), dv.get('anchor'), dv.get('ref')]
+    for t in dv.get('takes') or []:
+        if isinstance(t, dict):
+            refs += [t.get('ref'), t.get('xvec_ref')]
+    return [r for r in refs if isinstance(r, str)]
+
+
+def _kokoro_refs(spec):
+    """`kokoro:<voice>` must name a US (a*) or UK (b*) English Kokoro voice: other languages need extra packages."""
+    from .spec import KOKORO_VOICE, is_kokoro
+    out = []
+    for who, cfg in (spec.get('voices') or {}).items():
+        for r in _voice_refs(cfg):
+            if is_kokoro(r) and not re.match(KOKORO_VOICE, r.split(':', 1)[1]):
+                out.append(('error', f'voices.{who}', f'{r!r} is not a Kokoro English voice: write kokoro:<a|b><f|m>_<name> '
+                                                      '(e.g. kokoro:af_heart, kokoro:bm_george)'))
+    return out
+
+
 def lint(spec):
     """[(level, where, message)]; level in ('error', 'warn')."""
     out = []
@@ -156,6 +181,7 @@ def lint(spec):
     for who, ds in mute.items():
         out.append(('warn', 'dialogue', f'{len(ds)} line(s) of {who!r} have no voice (series.yaml voices) and no wav:, '
                                          'so they are captions without audio'))
+    out += _kokoro_refs(spec)
     # dialogue: lines must not overlap or start after the end
     ds = sorted(spec.get('dialogue', []), key=lambda d: float(d.get('at', 0)))
     for d in ds:

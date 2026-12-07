@@ -27,7 +27,7 @@ def voice_of(spec, d):
 def _tts_job(spec, d, v):
     ref = v.get('ref', 'default')
     job = dict(text=d.get('say', d['text']),  # `say:` = spoken wording when it differs from the caption
-               voice=ref if ref == 'default' or str(ref).startswith('kokoro:') else os.path.abspath(S.resolve(spec, ref)))
+               voice=S.voice_ref(spec, ref))
     for k in ('exaggeration', 'cfg_weight', 'temperature', 'seed'):
         val = d.get(k, v.get(k))
         if val is not None:  # only pass what's set: the cache keys on the arguments actually given
