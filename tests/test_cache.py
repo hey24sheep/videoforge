@@ -346,9 +346,14 @@ def test_k6_precision_in_key(vfc, tmp_path, monkeypatch):
     os.makedirs(d)
     assert len({k6._clip_key_new(j, p) for p in ('fp8store', 'bf16', 'int8')}) == 3
     old_fp8 = _write(os.path.join(d, k6._clip_key_legacy(j, 'fp8store') + '.mp4'), b'approved fp8 clip')
-    monkeypatch.setattr(k6, 'K6_PREC', 'int8')            # int8 never reads (or writes) the fp8 key space
-    assert k6._clip_key(j, d) == k6._clip_key_new(j, 'int8')
-    assert not os.path.exists(os.path.join(d, k6._clip_key_new(j, 'int8') + '.mp4'))
+    j2 = dict(j, prompt='made with int8 before 2026-12-07')
+    old_i8 = _write(os.path.join(d, k6._clip_key_legacy(j2, 'fp8store') + '.mp4'), b'approved int8 clip')
+    monkeypatch.setattr(k6, 'K6_PREC', 'int8')   # the old code wrote int8 clips under the fp8 key: adopted as int8
+    k = k6._clip_key(j2, d)
+    assert k == k6._clip_key_new(j2, 'int8')
+    assert open(os.path.join(d, k + '.mp4'), 'rb').read() == b'approved int8 clip' and os.path.exists(old_i8)
+    assert fhash.legacy_abspath(os.path.join(d, k + '.mp4')) == old_i8
+    assert k6._clip_key(dict(j2, prompt='new'), d) == k6._clip_key_new(dict(j2, prompt='new'), 'int8')
     monkeypatch.setattr(k6, 'K6_PREC', 'bf16')            # bf16: an fp8 clip is reused first, as before
     k = k6._clip_key(j, d)
     assert k == k6._clip_key_new(j, 'fp8store')
@@ -473,7 +478,8 @@ def test_touch_writes_partial_manifest(vfc, tmp_path, monkeypatch):
     p = _write(vfc / 'k6' / 'a.mp4', b'1')
     memo.touch(p)
     ms = [m for m in manifests.load_all() if m['episode'] == str(ep)]
-    assert ms and not ms[0]['final'] and os.path.abspath(p) in ms[0]['paths']
+    assert ms and not ms[0]['final'] and '@cache/k6/a.mp4' in ms[0]['paths']
+    assert os.path.abspath(p) in manifests.entries(ms[0])[0]
 
 
 # ------------------------------------------------------------------ performance

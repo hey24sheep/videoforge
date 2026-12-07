@@ -6,7 +6,8 @@
                       TTS lines, key art — anything whose inputs (prompt, seed, model, source file) recur
 
 Key = BLAKE2(function qualname + NORMALISED source (no comments, docstrings or blank lines) of the function and of
-            every videoforge function it reaches + fingerprint of the arguments, bound by name with defaults filled).
+            every videoforge function it reaches (module constants holding absolute paths left out) + fingerprint of
+            the arguments, bound by name, an argument equal to its default left out).
             Arrays hash by content; existing file/dir paths hash by CONTENT (vf/fhash.py: stat-cached, the path is not
             part of it); numbers by value (1 == 1.0); sets sorted; dicts/lists recursively.
 
@@ -18,7 +19,7 @@ that path; the call is skipped when the path already exists for the same key. Wr
 rename), so a crashed run never leaves a half-written cache entry, and a per-key lock makes a second writer of the
 same key (thread or process) wait for the first and reuse its result.
 """
-import functools, hashlib, inspect, math, os, pickle, sys, types, threading
+import functools, hashlib, inspect, math, os, pickle, re, sys, types, threading
 from collections import OrderedDict
 import numpy as np
 
@@ -79,8 +80,27 @@ def _is_vf_obj(o):
     return _vf_module(sys.modules.get(getattr(o, '__module__', None) or ''))
 
 
+_ABS = re.compile(r'^(?:[A-Za-z]:[\\/]|\\\\|/)')   # C:\ or C:/, \\server, /posix
+
+
+def _has_path(o, depth=0):
+    """True when a constant holds an absolute filesystem path (FONT_DIRS = [r'C:\\Windows\\Fonts', <repo>/fonts]):
+    such a value names WHERE things are, not what the code does, and a moved repo must not re-key every function
+    that reads it (render segments)."""
+    if isinstance(o, str):
+        return bool(_ABS.match(o))
+    if depth < 4 and isinstance(o, (list, tuple)):
+        return any(_has_path(v, depth + 1) for v in o)
+    if depth < 4 and isinstance(o, dict):
+        return any(_has_path(k, depth + 1) or _has_path(v, depth + 1) for k, v in o.items())
+    return False
+
+
 def _const_repr(o):
-    """repr of a module constant, or None when it isn't stable data (objects print their address)."""
+    """repr of a module constant, or None when it isn't stable data (objects print their address) or names a
+    location (an absolute path, see _has_path)."""
+    if _has_path(o):
+        return None
     if isinstance(o, (int, float, str, tuple, bool)):
         return repr(o)
     if isinstance(o, (dict, list)):
@@ -300,9 +320,27 @@ def _code_part(fn):
     return 'v:' + (v() if callable(v) else str(v))
 
 
+def _is_default(v, d):
+    """v equals the parameter's default (numbers by value; arrays and objects never count as equal)."""
+    if d is inspect.Parameter.empty:
+        return False
+    if v is d:
+        return True
+    num = (int, float)
+    if isinstance(v, num) and isinstance(d, num) and not isinstance(v, bool) and not isinstance(d, bool):
+        return v == d
+    if type(v) is not type(d) or not isinstance(v, (str, bytes, bool, tuple, list, dict)):
+        return False
+    try:
+        return fingerprint(v) == fingerprint(d)
+    except Exception:
+        return False
+
+
 def _canon(fn, args, kwargs):
-    """Arguments bound to parameter names with the defaults filled in: f(1), f(a=1) and f(1, b=2) (b's default) give
-    one key. Falls back to the raw (args, kwargs) when the call can't be bound."""
+    """Arguments bound to parameter names; an argument equal to its parameter's default is LEFT OUT: f(1), f(a=1)
+    and f(1, b=2) (b's default) give one key, and adding a new optional parameter keeps every existing key
+    (CLAUDE.md: omit unset optionals). Falls back to the raw (args, kwargs) when the call can't be bound."""
     kw = {k: v for k, v in kwargs.items() if not k.startswith('_')}
     try:
         sig = _SIG.get(fn)
@@ -312,12 +350,12 @@ def _canon(fn, args, kwargs):
         if any(p.kind == P.VAR_POSITIONAL for p in sig.parameters.values()):
             raise TypeError
         b = sig.bind_partial(*args, **kwargs)
-        b.apply_defaults()
         d = {}
         for name, v in b.arguments.items():
-            if sig.parameters[name].kind == P.VAR_KEYWORD:
+            prm = sig.parameters[name]
+            if prm.kind == P.VAR_KEYWORD:
                 d.update({k: x for k, x in v.items() if not k.startswith('_')})
-            elif name != 'out' and not name.startswith('_'):
+            elif name != 'out' and not name.startswith('_') and not _is_default(v, prm.default):
                 d[name] = v
         return ['bound', d]
     except (TypeError, ValueError):
@@ -336,31 +374,39 @@ def legacy_key(fn, args, kwargs):
     return memo_legacy.key_for(fn, args, kwargs, _VERSIONS)
 
 
-def _entries(fn, k):
+def _entries(fn, k, root=None):
     tier, exts = _KIND[fn]
-    d = os.path.join(tier_dir(tier), fn.__qualname__)
+    d = os.path.join(root if root else tier_dir(tier), fn.__qualname__)
     return [os.path.join(d, k + e) for e in exts]
 
 
 def _adopt_legacy(fn, k, args, kwargs):
-    """No entry under the new key: look for the old key's entry and adopt it (hard link + alias). Cheap: only runs on
-    a miss, and a miss of genuinely new work costs one stat-based legacy key + 1-2 exists checks."""
+    """No entry under the new key: look for the old key's entry (this cache root, then, for the global tier, the old
+    roots of vf/fhash.legacy_roots) and adopt it (hard link + alias). Returns the key to use: k, or the OLD key when
+    its entry is in this cache root but could not be adopted (it is then read where it is - never regenerated).
+    Cheap: only runs on a miss; a miss of genuinely new work costs one stat-based legacy key + a few exists checks."""
     if fn not in _KIND or os.environ.get('VF_NO_CACHE') == '1':
-        return
+        return k
     try:
         new = _entries(fn, k)
         if any(os.path.exists(p) for p in new):
-            return
+            return k
         lk = legacy_key(fn, args, kwargs)
         if lk == k:
-            return
-        for o, n in zip(_entries(fn, lk), new):
-            if os.path.exists(o):
-                fhash.adopt(o, n, what=f'cache {fn.__qualname__}')
-                STATS['adopted'] += 1
-                return
+            return k
+        roots = [None] + (fhash.legacy_roots() if _KIND[fn][0] == 'global' else [])
+        for r in roots:
+            for o, n in zip(_entries(fn, lk, r), new):
+                if os.path.exists(o):
+                    got = fhash.adopt_or_old(o, n, what=f'cache {fn.__qualname__}')
+                    if got == n:
+                        STATS['adopted'] += 1
+                        return k
+                    if r is None:
+                        return lk   # same folder: the old name serves as the key
     except Exception as e:   # the legacy layer must never break a build: worst case is a regeneration
         print(f'  cache: legacy lookup for {fn.__qualname__} failed ({type(e).__name__}: {e})')
+    return k
 
 
 def key_for(fn, args, kwargs):
@@ -373,7 +419,7 @@ def key_for(fn, args, kwargs):
     that only test a path (gen/*.cached_path) find it too."""
     k = new_key(fn, args, kwargs)
     if fn in _KIND:
-        _adopt_legacy(fn, k, args, kwargs)
+        k = _adopt_legacy(fn, k, args, kwargs)
     return k
 
 

@@ -11,7 +11,9 @@ from vf import fhash  # noqa: E402
 
 @pytest.fixture(autouse=True)
 def _isolated_cache(tmp_path_factory):
-    old = fhash.CACHE_ROOT
+    old, old_legacy = fhash.CACHE_ROOT, fhash.LEGACY_ROOTS
     fhash.set_cache_root(str(tmp_path_factory.mktemp('cache_root')))
+    fhash.LEGACY_ROOTS = []   # legacy lookups never read the real <repo>/cache (tests set their own old roots)
     yield
+    fhash.LEGACY_ROOTS = old_legacy
     fhash.set_cache_root(old)

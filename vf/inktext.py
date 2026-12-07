@@ -64,12 +64,32 @@ def _relief(im, items):
     return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8))
 
 
+def _out_path(key, notes):
+    """Inked keyframe of (keyframe CONTENT, notes) in <cache>/ink. One made before 2026-12-07 (key: the keyframe's path
+    + mtime, always in <repo>/cache/ink) is adopted under the new name with its .json (hard link keeps the mtime, an
+    alias keeps the old path), so the clip or stamp keyed on it downstream is found too: nothing is redone."""
+    from .fhash import adopt_or_old, cache_dir, content_hash, find_legacy, legacy_abspath
+    h = hashlib.sha1(json.dumps(['ink|v2', content_hash(key), notes], sort_keys=True).encode()).hexdigest()[:20]
+    out = cache_dir('ink', h + '.png')
+    if os.path.exists(out) and os.path.exists(out + '.json'):
+        return out
+    try:   # FROZEN old key
+        ho = hashlib.sha1(json.dumps([legacy_abspath(key), os.path.getmtime(key), notes],
+                                     sort_keys=True).encode()).hexdigest()[:20]
+        old = find_legacy('ink', ho + '.png')
+        if old and os.path.exists(old + '.json'):
+            os.makedirs(os.path.dirname(out), exist_ok=True)
+            return adopt_or_old(old, out, what='ink')
+    except OSError:
+        pass
+    return out
+
+
 def ink(key, notes):
     """key: keyframe path; notes: dict or list of dicts (see module doc). Returns (inked image path, box)."""
     from PIL import Image, ImageDraw, ImageFilter, ImageChops
     notes = notes if isinstance(notes, list) else [notes]
-    h = hashlib.sha1(json.dumps([os.path.abspath(key), os.path.getmtime(key), notes], sort_keys=True).encode()).hexdigest()[:20]
-    out = os.path.join(ROOT, 'cache', 'ink', h + '.png')
+    out = _out_path(key, notes)
     meta = out + '.json'
     if os.path.exists(out) and os.path.exists(meta):
         return out, json.load(open(meta))['box']
@@ -109,8 +129,11 @@ def ink(key, notes):
     box = [round(max(0, diff[0] / W - pad), 3), round(max(0, diff[1] / H - pad), 3),
            round(min(1, diff[2] / W + pad), 3), round(min(1, diff[3] / H + pad), 3)]
     os.makedirs(os.path.dirname(out), exist_ok=True)
-    res.save(out)
-    json.dump(dict(box=box, key=os.path.abspath(key), notes=notes), open(meta, 'w'))
+    from .fhash import atomic_write_json, tmp_name
+    tmp = tmp_name(out) + '.png'   # a new file, then a rename: never written in place (it may be a hard link of an
+    res.save(tmp)                  # adopted old entry, whose bytes and mtime old keys depend on)
+    os.replace(tmp, out)
+    atomic_write_json(meta, dict(box=box, key=os.path.abspath(key), notes=notes), indent=None)
     return out, box
 
 

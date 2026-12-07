@@ -13,7 +13,7 @@ import atexit, hashlib, json, os, threading, time, uuid
 from . import fhash
 
 FLUSH_S = 20.0
-VERSION = 3
+VERSION = 4   # v4 (2026-12-07): entries relative to the cache root ('@cache/...') or the episode ('@ep/...')
 _L = threading.RLock()
 _RUN = dict(root=None, id=None, paths=set(), started=0.0, last=0.0, dirty=False)
 
@@ -48,6 +48,50 @@ def note(p):
             flush()
 
 
+def _under(a, base):
+    """'/'-relative path of absolute `a` inside `base`, or None."""
+    if not base:
+        return None
+    nb = os.path.normcase(os.path.normpath(os.path.abspath(base)))
+    if os.path.normcase(a).startswith(nb + os.sep):
+        return a[len(nb) + 1:].replace(os.sep, '/')
+    return None
+
+
+def to_entry(p, root):
+    """A path as stored in a v4 manifest: '@cache/<rel>' under the cache root, '@ep/<rel>' under the episode folder,
+    else absolute. A moved repo or cache then still resolves to the right files."""
+    a = os.path.normpath(os.path.abspath(p))
+    for tag, base in (('@cache/', fhash.CACHE_ROOT), ('@ep/', root)):
+        r = _under(a, base)
+        if r is not None:
+            return tag + r
+    return a
+
+
+def entries(m):
+    """-> (absolute paths, unknown entries) of a manifest. v4: '@cache/' resolves against the CURRENT cache root,
+    '@ep/' against the manifest's episode; an absolute v4 entry was outside both when written (not a cache file).
+    Older manifests hold absolute paths only: one outside the current cache root and outside its episode folder is
+    UNKNOWN (the repo or cache moved, or VF_GLOBAL_CACHE changed): gc can't tell which current file it protects."""
+    ep = m.get('episode') or ''
+    out, unknown = [], []
+    v4 = (m.get('_v') or 0) >= 4
+    for x in m.get('paths') or []:
+        if not isinstance(x, str):
+            continue
+        if x.startswith('@cache/'):
+            out.append(os.path.join(fhash.CACHE_ROOT, *x[7:].split('/')))
+        elif x.startswith('@ep/'):
+            out.append(os.path.join(ep, *x[4:].split('/')))
+        else:
+            out.append(x)
+            if not v4 and _under(os.path.normpath(os.path.abspath(x)), fhash.CACHE_ROOT) is None \
+                    and _under(os.path.normpath(os.path.abspath(x)), ep) is None:
+                unknown.append(x)
+    return out, unknown
+
+
 def _path(root, rid):
     return os.path.join(folder(), episode_id(root), rid + '.json')
 
@@ -62,9 +106,10 @@ def flush(final=False, label=None, extra=()):
         p = _path(root, _RUN['id'] + (f'_{label}' if final and label else ''))
         os.makedirs(os.path.dirname(p), exist_ok=True)
         try:
-            fhash.atomic_write_json(p, dict(_v=VERSION, episode=root, started=_RUN['started'], written=time.time(),
-                                            final=bool(final), label=label, pid=os.getpid(), paths=sorted(paths)),
-                                    indent=0)
+            fhash.atomic_write_json(p, dict(_v=VERSION, episode=root, cache_root=fhash.CACHE_ROOT,
+                                            started=_RUN['started'], written=time.time(), final=bool(final),
+                                            label=label, pid=os.getpid(),
+                                            paths=sorted({to_entry(x, root) for x in paths})), indent=0)
         except OSError:
             return None
         if final:   # the final manifest holds every path of the partial one: drop it (manifests add up otherwise)

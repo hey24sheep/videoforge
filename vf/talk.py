@@ -65,9 +65,11 @@ def _cached(new, legacy_fn, what):
             old = legacy_fn()
         except OSError:
             old = None
-        if old and old != new and os.path.exists(old):
-            from .fhash import adopt
-            adopt(old, new, what=what)
+        if old and old != new:
+            from .fhash import adopt_or_old, legacy_candidates
+            for o in legacy_candidates(old):   # this cache root, then <repo>/cache (talk lived there before 2026-12-07)
+                if os.path.exists(o):
+                    return adopt_or_old(o, new, what=what)   # the old path itself if it can't be adopted
     return new
 
 

@@ -83,22 +83,34 @@ def _rename(name, old, new):
 
 def _adopt_line(k, lk, log):
     """Line cached under its OLD key (before 2026-12-07): its takes, picks and JSON become reachable under the new key
-    (hard links + aliases, vf/fhash.adopt). Nothing is acted or judged again."""
-    from .fhash import adopt, atomic_write_json
+    (hard links + aliases, vf/fhash.adopt). Searched here, then in <repo>/cache/voicedir (where it always lived before
+    2026-12-07, whatever VF_GLOBAL_CACHE said). A take that can't be adopted is used where it is (its absolute path
+    stays in the JSON). Nothing is acted or judged again."""
+    from .fhash import adopt_or_old, atomic_write_json, legacy_roots
     if not lk or lk == k or os.path.exists(os.path.join(CACHE, k + '.json')):
         return False
+    bases = [CACHE] + [os.path.join(r, 'voicedir') for r in legacy_roots()]
+    base = next((b for b in bases if os.path.exists(os.path.join(b, lk + '.json'))
+                 or glob.glob(os.path.join(glob.escape(os.path.join(b, 'takes')), glob.escape(lk) + '_*.wav'))), None)
+    if base is None:
+        return False
     hit = False
-    for old in glob.glob(os.path.join(glob.escape(os.path.join(CACHE, 'takes')), glob.escape(lk) + '_*.wav')):
-        adopt(old, os.path.join(CACHE, 'takes', _rename(os.path.basename(old), lk, k)), log=None, what='voice take')
+    got = {}   # old basename -> path to use
+    for old in glob.glob(os.path.join(glob.escape(os.path.join(base, 'takes')), glob.escape(lk) + '_*.wav')):
+        os.makedirs(os.path.join(CACHE, 'takes'), exist_ok=True)
+        got[os.path.basename(old)] = adopt_or_old(old, os.path.join(CACHE, 'takes', _rename(os.path.basename(old), lk, k)),
+                                                  log=None, what='voice take')
         hit = True
-    for old in glob.glob(os.path.join(glob.escape(CACHE), glob.escape(lk) + '_pick_*.wav')):
+    for old in glob.glob(os.path.join(glob.escape(base), glob.escape(lk) + '_pick_*.wav')):
         rest = os.path.basename(old)[len(lk) + len('_pick_'):]
-        adopt(old, os.path.join(CACHE, f'{k}_pick_{_rename(rest, lk, k)}'), log=None, what='voice pick')
-    oj = os.path.join(CACHE, lk + '.json')
+        adopt_or_old(old, os.path.join(CACHE, f'{k}_pick_{_rename(rest, lk, k)}'), log=None, what='voice pick')
+    oj = os.path.join(base, lk + '.json')
     if os.path.exists(oj):
         r = json.load(open(oj, encoding='utf-8'))
         for t in r.get('takes', []) + ([r['pick']] if r.get('pick') else []):
-            t['wav'] = os.path.join(CACHE, 'takes', _rename(os.path.basename(t['wav']), lk, k))
+            b0 = os.path.basename(t['wav'])
+            t['wav'] = got.get(b0) or os.path.join(CACHE, 'takes', _rename(b0, lk, k))
+        os.makedirs(CACHE, exist_ok=True)
         atomic_write_json(os.path.join(CACHE, k + '.json'), r)
         log(f"  voicedir: kept the takes of '{str(r.get('text', ''))[:40]}' (made under the old key {lk})")
         hit = True

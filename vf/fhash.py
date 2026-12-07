@@ -13,8 +13,12 @@ the old key is ADOPTED: adopt(old, new) hard-links the file (and its sidecars <s
 old path stays valid for yaml pins - and records an ALIAS new -> old path. legacy_abspath(new) returns the old path,
 so a downstream legacy key (which hashed the input's absolute path) is reproduced exactly even though the input was
 adopted under a new name. Nothing is regenerated. Adoptions are logged to <cache>/_adopted.log.
+The alias is stored BEFORE the new name exists (table, else a <new>.legacy text file); if neither can be written the
+new name is not made and adopt_or_old() hands back the old path to use as it is. A file inside an adopted folder
+resolves through the folder's alias. Old entries are searched in CACHE_ROOT and in the old roots (legacy_roots():
+<repo>/cache, where k6/k6fin/voicedir/talk/ink always lived, and VF_GLOBAL_CACHE as the old memo read it).
 To retire the legacy layer later: delete the legacy lookups (vf/memo_legacy.py, the *_legacy functions in k6,
-voicedir and talk); the content keys stand on their own.
+voicedir, talk and cast, inktext's old key); the content keys stand on their own.
 
 Standard library only: the AI venvs import vf.memo, which imports this.
 """
@@ -53,6 +57,52 @@ def set_cache_root(path):
     CACHE_ROOT = os.path.normpath(os.path.abspath(path))
     _DB.update(conn=None, pid=None, path=None)
     _MEM.clear()
+
+
+# ------------------------------------------------------------------ where the OLD code kept its caches
+# Before 2026-12-07 the caches did not share one root: k6, k6fin, voicedir, talk, check, ink and the gen worker's
+# default lived in <repo>/cache; memo (and cast, which uses memo's tier) used VF_GLOBAL_CACHE as given, a relative
+# value meaning the WORKING directory. Legacy lookups search these too and adopt what they find into CACHE_ROOT.
+LEGACY_ROOTS = None   # None = computed (legacy_roots); tests set a list (never the real cache/)
+
+
+def legacy_roots():
+    """Old cache roots other than CACHE_ROOT that exist: <repo>/cache and VF_GLOBAL_CACHE seen from the cwd."""
+    if LEGACY_ROOTS is not None:
+        cand = list(LEGACY_ROOTS)
+    else:
+        cand = [os.path.join(ROOT, 'cache')]
+        v = os.environ.get('VF_GLOBAL_CACHE')
+        if v:
+            cand.append(os.path.abspath(v))
+    out, seen = [], {os.path.normcase(CACHE_ROOT)}
+    for c in cand:
+        n = os.path.normcase(os.path.normpath(os.path.abspath(c)))
+        if n not in seen and os.path.isdir(c):
+            seen.add(n)
+            out.append(os.path.normpath(os.path.abspath(c)))
+    return out
+
+
+def find_legacy(*parts):
+    """First existing <root>/<parts> over CACHE_ROOT, then the old roots; None when there is none."""
+    for r in [CACHE_ROOT] + legacy_roots():
+        p = os.path.join(r, *parts)
+        if os.path.exists(p):
+            return p
+    return None
+
+
+def legacy_candidates(path):
+    """`path` (under CACHE_ROOT) and the same relative path under every old root (existing or not)."""
+    out = [path]
+    try:
+        rel = os.path.relpath(path, CACHE_ROOT)
+    except ValueError:
+        return out
+    if rel.startswith('..'):
+        return out
+    return out + [os.path.join(r, rel) for r in legacy_roots()]
 
 
 # ------------------------------------------------------------------ stat cache (sqlite)
@@ -156,14 +206,44 @@ def content_hash(p):
 
 
 # ------------------------------------------------------------------ legacy aliases + adoption
-def legacy_abspath(p):
-    """The absolute path the OLD key code saw for this file: its own, unless it was adopted from an old cache path."""
-    a = os.path.abspath(p)
+LEGACY_SUFFIX = '.legacy'   # <new>.legacy: a text file naming the old path, written when the alias table can't be
+
+
+def _alias_of(a):
+    """The stored old path of exactly `a` (alias table, else the <a>.legacy sidecar), or None."""
     try:
         r = _q('SELECT legacy FROM alias WHERE path=?', (os.path.normcase(a),))
     except sqlite3.Error:
         r = None
-    return r[0][0] if r else a
+    if r:
+        return r[0][0]
+    side = a + LEGACY_SUFFIX
+    if os.path.isfile(side):
+        try:
+            v = open(side, encoding='utf-8').read().strip()
+            return v or None
+        except OSError:
+            return None
+    return None
+
+
+def legacy_abspath(p):
+    """The absolute path the OLD key code saw for this file: its own, unless it was adopted from an old cache path.
+    A file inside an adopted folder (a memo_file('/') output) resolves through the folder's alias."""
+    a = os.path.abspath(p)
+    r = _alias_of(a)
+    if r:
+        return r
+    root = os.path.normcase(CACHE_ROOT)
+    d, rel = a, []
+    while True:   # parents inside the cache root only (a few lookups, on legacy-key paths only)
+        d, tail = os.path.split(d)
+        if not tail or not os.path.normcase(d).startswith(root + os.sep):
+            return a
+        rel.insert(0, tail)
+        r = _alias_of(d)
+        if r:
+            return os.path.join(r, *rel)
 
 
 def legacy_fh(p):
@@ -173,11 +253,19 @@ def legacy_fh(p):
 
 
 def _alias(new, old_legacy):
+    """Record new -> old path. True when it is stored (alias table, else a <new>.legacy sidecar file)."""
     try:
-        _q('INSERT OR REPLACE INTO alias(path, legacy, made) VALUES (?,?,?)',
-           (os.path.normcase(os.path.abspath(new)), old_legacy, time.time()), write=True)
+        if _db() is not None:
+            _q('INSERT OR REPLACE INTO alias(path, legacy, made) VALUES (?,?,?)',
+               (os.path.normcase(os.path.abspath(new)), old_legacy, time.time()), write=True)
+            return True
     except sqlite3.Error:
         pass
+    try:
+        atomic_write_bytes(os.path.abspath(new) + LEGACY_SUFFIX, old_legacy.encode('utf-8'))
+        return True
+    except OSError:
+        return False
 
 
 def _link_or_copy(src, dst):
@@ -206,7 +294,7 @@ def _sidecars(old):
     out = []
     for q in glob.glob(os.path.join(glob.escape(d), glob.escape(stem) + '.*')):
         n = os.path.basename(q)
-        if q == old or n.endswith(('.tmp', '.part.mp4', '.lock')) or '.tmp.' in n or os.path.isdir(q):
+        if q == old or n.endswith(('.tmp', '.part.mp4', '.lock', LEGACY_SUFFIX)) or '.tmp.' in n or os.path.isdir(q):
             continue
         out.append((q, n[len(stem):]))
     return stem, out
@@ -214,42 +302,74 @@ def _sidecars(old):
 
 def adopt(old, new, log=print, what='cache'):
     """Make the legacy entry `old` reachable as `new` without regenerating it: hard link (copy if the volume has no
-    links) of the file or of every file in a folder, its sidecars too, plus an alias new -> old for legacy keys
-    further down the chain. The old path keeps working. Returns new."""
+    links, e.g. an old root on another drive) of the file or of every file in a folder, its sidecars too, plus an
+    alias new -> old for legacy keys further down the chain. The alias is stored FIRST: when it can't be (neither in
+    the table nor as a <new>.legacy file) `new` is not created and OSError is raised - callers then use `old` as it
+    is (a new name without its alias would break every downstream legacy key for good). The old path keeps working.
+    Returns new."""
     if os.path.exists(new):
         return new
     os.makedirs(os.path.dirname(new) or '.', exist_ok=True)
     old_legacy = legacy_abspath(old)
-    if os.path.isdir(old):
-        tmp = tmp_name(new)
-        for root, _, files in os.walk(old):
-            for f in files:
-                q = os.path.join(root, f)
-                t = os.path.join(tmp, os.path.relpath(q, old))
-                os.makedirs(os.path.dirname(t), exist_ok=True)
-                try:
-                    os.link(q, t)
-                except OSError:
-                    shutil.copy2(q, t)
-        os.makedirs(tmp, exist_ok=True)
-        try:
-            os.replace(tmp, new)
-        except OSError:
-            shutil.rmtree(tmp, ignore_errors=True)
-            if not os.path.exists(new):
-                raise
-    else:
-        _link_or_copy(old, new)
+    if not _alias(new, old_legacy):
+        raise OSError(f'adopt: cannot record the alias of {new}')
+    try:
+        if os.path.isdir(old):
+            tmp = tmp_name(new)
+            for root, _, files in os.walk(old):
+                for f in files:
+                    q = os.path.join(root, f)
+                    t = os.path.join(tmp, os.path.relpath(q, old))
+                    os.makedirs(os.path.dirname(t), exist_ok=True)
+                    try:
+                        os.link(q, t)
+                    except OSError:
+                        shutil.copy2(q, t)
+            os.makedirs(tmp, exist_ok=True)
+            try:
+                os.replace(tmp, new)
+            except OSError:
+                shutil.rmtree(tmp, ignore_errors=True)
+                if not os.path.exists(new):
+                    raise
+        else:
+            _link_or_copy(old, new)
+    except BaseException:
+        if not os.path.exists(new):
+            _unalias(new)
+        raise
+    if not os.path.isdir(old):
         stem, side = _sidecars(old)
         nstem = os.path.splitext(os.path.basename(new))[0] if '.' in os.path.basename(new) else os.path.basename(new)
         for q, rest in side:
             t = os.path.join(os.path.dirname(new), nstem + rest)
             if not os.path.exists(t):
-                _link_or_copy(q, t)
-                _alias(t, legacy_abspath(q))
-    _alias(new, old_legacy)
+                try:
+                    if _alias(t, legacy_abspath(q)):
+                        _link_or_copy(q, t)
+                except OSError:
+                    pass   # a sidecar (qc report, mouth track) is remade cheaply; the media itself is adopted
     _log(f'{what}: kept {_short(old)} as {os.path.basename(new)} (old key; nothing regenerated)', log)
     return new
+
+
+def adopt_or_old(old, new, log=print, what='cache'):
+    """adopt(), but on any I/O error the OLD path itself (it exists and its legacy keys are its own): never a
+    regeneration because a link or the alias could not be written."""
+    try:
+        return adopt(old, new, log=log, what=what)
+    except OSError as e:
+        _log(f'{what}: could not adopt {_short(old)} ({type(e).__name__}: {e}); using it where it is', log)
+        return old
+
+
+def _unalias(new):
+    a = os.path.abspath(new)
+    try:
+        _q('DELETE FROM alias WHERE path=?', (os.path.normcase(a),), write=True)
+    except sqlite3.Error:
+        pass
+    _rm(a + LEGACY_SUFFIX)
 
 
 def _short(p):
@@ -340,12 +460,10 @@ def key_lock(name, timeout=None, log=None):
                         said = True
                     time.sleep(0.1)
             yield got
-        finally:
-            if got:
+        finally:   # the lock file is never removed: on POSIX a waiter that opened it before an unlink would lock
+            if got:  # the orphaned inode while a newcomer locks a fresh file (two holders of one key)
                 _funlock(fd)
             os.close(fd)
-            if got:
-                _rm(p)
     finally:
         tl.release()
 
