@@ -12,7 +12,8 @@ failure.
 | Item | Used for |
 |---|---|
 | Windows 10/11 | the AI venvs and helper binaries are Windows builds; lint, CPU render and the GUI also run on Linux/macOS |
-| NVIDIA GPU, 8 GB+ VRAM, recent driver | AI generation, CUDA compositing, NVENC encoding |
+| NVIDIA GPU, 8 GB+ VRAM, driver 570 or newer | AI generation, CUDA compositing, NVENC encoding |
+| 32 GB RAM | the AI stages (loading a text encoder needs ~20 GB free) |
 | Python 3.12 | the render environment and the AI environments (4, plus the optional `judge`) |
 | ffmpeg 7+ on the PATH (or `VF_FFMPEG`) | encoding, muxing, loudness |
 | ~150 GB free disk | model weights and the clip cache |
@@ -66,7 +67,7 @@ setx VF_AI_ROOT $env:VF_AI_ROOT
 py -3.12 -m venv "$env:VF_AI_ROOT\tools\envs\gen"
 & "$env:VF_AI_ROOT\tools\envs\gen\Scripts\pip" install -r setup/requirements-gen.txt --extra-index-url https://download.pytorch.org/whl/cu128
 ```
-Repeat for `tts` (`.../whl/cu124`), `talk`, `music`, and optionally `judge` (`.../whl/cu126`).
+Repeat for `tts` (`.../whl/cu124`), `talk` and `music` (`.../whl/cu128`), and optionally `judge` (`.../whl/cu126`).
 Every path below is relative to the AI root, written `<AI_ROOT>`. All stages, tools and model paths follow
 `VF_AI_ROOT`; the variables in [Configuration](#configuration) override single paths.
 
@@ -98,7 +99,7 @@ vf lint  series/demo/ep01/episode.yaml               # spec check, no GPU
 vf build series/demo/ep01/episode.yaml --formats short --preview   # no AI models needed
 vf check series/demo/ep01/episode.yaml               # quality gates on the render
 py -3.12 -m vf.mograph render examples/titles/demo_titles.yaml   # title sequence, CPU only
-py -3.12 -m vf.mcp_server --help                                 # MCP server installed (pip install -e ".[mcp]")
+py -3.12 -m vf.mcp_server --help                                 # only if you want the MCP server: py -3.12 -m pip install -e ".[mcp]" first
 ```
 Expected: `vf doctor` ends with `render yes · GPU speed yes · AI stages yes · background jobs yes` (each problem line carries its fix;
 `opt` lines are optional parts); the demo writes `series/demo/ep01/out/demo_episode_01_short_preview.mp4` and

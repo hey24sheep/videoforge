@@ -25,9 +25,15 @@ foreach ($exe in 'py', 'git', 'ffmpeg') {
         throw "$exe is not on PATH. Install the prerequisites, open a new terminal, run this again:`n  winget install Python.Python.3.12 Git.Git Gyan.FFmpeg"
     }
 }
-& py -3.12 --version *> $null
+# through cmd: a missing 3.12 must not raise PowerShell's NativeCommandError before the message below
+cmd /c "py -3.12 --version >nul 2>&1"
 if ($LASTEXITCODE -ne 0) { throw "Python 3.12 not found. Install it, open a new terminal, run this again:`n  winget install Python.Python.3.12" }
 $global:LASTEXITCODE = 0
+$drive = Split-Path -Qualifier $AiRoot
+$free = (Get-PSDrive ($drive.TrimEnd(':')) -ErrorAction SilentlyContinue).Free
+if ($free -and $free -lt 170GB) {
+    Write-Host ("warning: {0} has {1:N0} GB free; the AI part needs ~20 GB now and up to ~150 GB of model weights later (-AiRoot picks another drive)." -f $drive, ($free / 1GB)) -ForegroundColor Yellow
+}
 if (-not (Get-Command nvidia-smi -ErrorAction SilentlyContinue)) {
     Write-Host 'warning: nvidia-smi not found: no NVIDIA driver? The AI stages need one (install the latest NVIDIA driver).' -ForegroundColor Yellow
 }

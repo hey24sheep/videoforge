@@ -241,7 +241,7 @@ def doctor_rows(gpu_probe=True):
          'set VF_AI_ROOT (or VF_HF_HOME) to your models folder; weights download there on first use')
     for sub in ('flux2-klein-4b', 'ace-step-1.5'):   # both download on first use: not a blocker
         item('ai', os.path.isdir(os.path.join(models, sub)), f'model {sub}', 'downloads on first use',
-             f'or now: {GEN_PY} -m vf.gen.fetch_models', optional=True)
+             'nothing to do: it downloads the first time a step needs it', optional=True)
     from .inktext import FONT_DIRS
     item('ai', any(os.path.exists(os.path.join(d, 'Inkfree.ttf')) for d in FONT_DIRS), 'ink font (Inkfree.ttf)',
          '', 'only for gen.ink text on props: copy Inkfree.ttf into fonts/', optional=True)

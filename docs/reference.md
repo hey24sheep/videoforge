@@ -113,22 +113,31 @@ cache hits still report them). Layout: each text's rendered box inside the safe 
 Sources: straight-edged matte slabs in cut-outs. QC errors stop the build (layout) or withhold the final file
 (frames) unless `--force`; warnings are listed in `out/qc_<fmt>.json`.
 
-## Models (tuned for an 8 GB RTX 4060) - details in docs/video_model.md, docs/model_optimization_plan.md
-All open models, run locally; nothing calls a paid API.
-| Stage | Model | Notes |
-|---|---|---|
-| Video, default | Kandinsky 6.0 Lite distill (`profile: k6`) | 6 steps, BF16 block-offloaded; `hires: true` for face close-ups |
-| Video, LTX (`gen: {engine: ltx}`) | LTX-2.5 distilled 22B INT8 via Wan2GP (`vf/gen/ltx_batch.py`) | 8 steps, 384x704 (`VF_LTX_SIZE`), ~50 s per clip; beat K6 on hands, walking and grabs in a blind A/B (5.4 vs 3.0). Licence: free for commercial use under $10M yearly revenue |
-| Video, fast | Wan2.2-TI2V-5B-Turbo (`profile: fast`) | ~50 s per 5 s clip at 832x480 |
-| Video, quality | Wan2.2-I2V-A14B GGUF Q4 + lightx2v (`profile: quality`) | ~10 min per clip |
-| Key frames | Z-Image-Turbo (W8A8 INT8) | best-of-N by face identity |
-| Key-frame edits, cast lock | FLUX.2 Klein 4B (W8A8 INT8) | redraws with reference faces; also used for prop edits |
-| Talking shots | InfiniteTalk via Wan2GP (INT8) | audio-driven acting, cut points chosen so no mouth moves without voice |
-| Lip-sync (older path) | MuseTalk, LatentSync | LatentSync at 8 steps / guidance 1.0 |
-| Voices | Chatterbox, Qwen3-TTS, Kokoro; checked by faster-whisper, ECAPA, Step-Audio-2-mini | directed takes, best take kept |
-| Music | ACE-Step 1.5 turbo | `tools/make_music.py`, ranked with CLAP (`tools/clap_rank.py`) |
-| Checks | Qwen3-VL-4B judge, YuNet + SFace, SyncNet, Depth-Anything-V2-Small | yes/no frame questions, identity, sync, parallax depth |
-| Finishing | RIFE (ncnn), Real-ESRGAN anime (ncnn), NVIDIA RTX VSR + frame generation | interpolation and upscaling |
+## Models
+Tuned for an 8 GB RTX 4060; details in docs/video_model.md and docs/model_optimization_plan.md. Everything runs
+locally; nothing calls a paid API. Licences were checked on 2026-12-07 from each model card or LICENSE file: read the
+current one before commercial use, since they can change.
+
+| Stage | Model | Notes | Licence |
+|---|---|---|---|
+| Video, default | Kandinsky 6.0 Lite distill (`profile: k6`) | 6 steps, BF16 block-offloaded; `hires: true` for face close-ups | MIT |
+| Video, LTX (`gen: {engine: ltx}`) | LTX-2.5 distilled 22B INT8 via Wan2GP (`vf/gen/ltx_batch.py`) | 8 steps, 384x704 (`VF_LTX_SIZE`), ~50 s per clip; beat K6 on hands, walking and grabs in a blind A/B (5.4 vs 3.0) | LTX-2.x Community License: commercial use only under $10M yearly revenue |
+| Video, fast | Wan2.2-TI2V-5B-Turbo (`profile: fast`) | ~50 s per 5 s clip at 832x480 | Apache-2.0 |
+| Video, quality | Wan2.2-I2V-A14B GGUF Q4 + lightx2v Lightning LoRAs (`profile: quality`, `engine: wan22`) | ~5-10 min per clip | Apache-2.0 (model and LoRAs) |
+| Key frames | Z-Image-Turbo (W8A8 INT8) | best-of-N by face identity | Apache-2.0 |
+| Key-frame edits, cast lock | FLUX.2 Klein 4B (W8A8 INT8) | redraws with reference faces; also used for prop edits | Apache-2.0 |
+| Talking shots | InfiniteTalk via Wan2GP (INT8) | audio-driven acting, cut points chosen so no mouth moves without voice | Apache-2.0 |
+| Lip-sync (older path) | MuseTalk, LatentSync | LatentSync at 8 steps / guidance 1.0 | MuseTalk MIT; LatentSync code Apache-2.0, weights OpenRAIL++ (use restrictions) |
+| Voices | Chatterbox, Qwen3-TTS, Kokoro-82M | directed takes, best take kept | Chatterbox MIT; Qwen3-TTS, Kokoro Apache-2.0 |
+| Voice checks | faster-whisper (Whisper weights), ECAPA, Step-Audio-2-mini | words, voice match, acting judge | faster-whisper MIT, Whisper weights Apache-2.0, Step-Audio-2-mini Apache-2.0 |
+| Music | ACE-Step 1.5 turbo | `tools/make_music.py`, ranked with CLAP (`tools/clap_rank.py`) | MIT |
+| Checks | Qwen3-VL-4B judge, YuNet + SFace, SyncNet, Depth-Anything-V2-Small | yes/no frame questions, identity, sync, parallax depth | Qwen3-VL, Depth-Anything-V2-Small Apache-2.0; syncnet_python code MIT (its weights state no licence) |
+| Finishing | RIFE (ncnn), Real-ESRGAN anime (ncnn), NVIDIA RTX VSR + frame generation | interpolation and upscaling | RIFE MIT, Real-ESRGAN BSD-3-Clause; NVIDIA RTX SDK (nvidia-vfx): free, not open source |
+
+Tools: **Wan2GP** (runs LTX, Wan2.2 and InfiniteTalk) is under the WanGP Community License 2.0: free to use locally,
+also at a company, and you may sell what you make with it, but not resell, embed or host Wan2GP itself as a paid
+product or service. Depth-Anything-V2 Base/Large are non-commercial: videoforge uses only Small. Never use a model
+whose licence you have not read for paid work.
 
 ### Video engines (`gen: {profile: k6, engine: NAME}`)
 `vf/engines.py` lists every engine that can make the raw clip of a K6-path shot: `k6` (the default, no `engine:` key),

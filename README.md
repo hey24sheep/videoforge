@@ -6,7 +6,7 @@
 </picture>
 
 **Turn a script into finished, platform-ready episodes: YouTube 16:9 and Shorts / Reels 9:16.**
-**Open models only, running on your own GPU.**
+**Open-weight models, running on your own GPU.**
 
 For creators who make AI video series on one 8 GB NVIDIA card, with no paid APIs.
 
@@ -19,7 +19,7 @@ For creators who make AI video series on one 8 GB NVIDIA card, with no paid APIs
 
 <a href="docs/media/showreel.mp4"><img src="docs/media/showreel.webp" width="820" alt="videoforge showreel: 15 seconds of AI science-fiction footage"></a>
 
-<sub>Made end to end by videoforge on one 8 GB laptop GPU: script, AI shots, original music, grade and titles. Open models only, no stock footage. ▶ <a href="docs/media/showreel.mp4">Watch with sound</a> · spec: <a href="series/showreel/reel/episode.yaml">series/showreel/reel/episode.yaml</a></sub>
+<sub>Made end to end by videoforge on one 8 GB laptop GPU: script, AI shots, original music, grade and titles. Open-weight models, no stock footage. ▶ <a href="docs/media/showreel.mp4">Watch with sound</a> · spec: <a href="series/showreel/reel/episode.yaml">series/showreel/reel/episode.yaml</a></sub>
 
 [Quickstart](#-quickstart-first-video-in-about-5-minutes) · [Features](#-features) · [Why](#-why-videoforge) · [Setup](docs/setup.md) · [Create](#-create-a-series-and-an-episode) ·
 [Release](#-render-check-release) · [GUI](#️-gui) · [MCP](#-mcp-server-let-an-ai-agent-run-the-studio) ·
@@ -55,7 +55,8 @@ py -3.12 -m pip install -e ".[gpu]"
 ```powershell
 vf setup
 ```
-If `vf` is not found, use `py -3.12 -m vf setup` (and `py -3.12 -m vf` for every other command).
+If `vf` is not found (pip puts it in Python's `Scripts` folder, which winget's Python leaves off the PATH), run
+`.\vf setup` from the repo folder, or `py -3.12 -m vf setup`, and the same form for every other command.
 
 **4. First video**: the demo episode uses bundled media and no AI models (~10 s on the GPU):
 ```powershell
@@ -107,8 +108,8 @@ encoders. Manual install, every setting and the thermal guard: [docs/setup.md](d
   release cut with intro and outro.
 - **Checks before you watch.** Automatic gates catch artifacts, lip-sync drift and loudness problems, and redo bad
   takes, so a review round is about story, not defects.
-- **Open all the way.** Open models with their licences listed, Apache-2.0 code, and an MCP server so any AI agent can
-  drive it.
+- **Open where it counts.** Open-weight models with every licence listed in the [model table](docs/reference.md#models),
+  Apache-2.0 code, and an MCP server so any AI agent can drive it.
 
 ---
 
@@ -455,7 +456,7 @@ Not in git: renders (`out/`), caches (`cache/`, `.vfcache/`), job logs, QA rende
 **Good to know**
 - videoforge is provided as is, without warranty (Apache 2.0, sections 7 and 8).
 - AI models, tools and packages installed during setup keep their own licences; check each model card before
-  commercial use (the list is in [docs/reference.md](docs/reference.md)). The creative-writing skills in
+  commercial use (each licence is listed in [docs/reference.md](docs/reference.md#models); LTX-2.5 has a revenue limit and Wan2GP may not be resold). The creative-writing skills in
   `.claude/skills/` are third-party, Apache-2.0.
 - You are responsible for what you make with it. Don't clone a real person's face or voice without their consent.
 - The videoforge name and logo (`branding/`) belong to hey24sheep and are not covered by the Apache licence
