@@ -1,15 +1,16 @@
 """One-command tools for the whole package (2026-11-09, owner: "videoforge as a complete package and run tool").
 
-  vf run <ep_gen.py | episode.yaml> [--until STAGE] [--preview] [--detach]
+  vf run <ep_gen.py | episode.yaml> [--until STAGE] [--formats F] [--allow-encode] [--preview] [--detach]
       the full path from script to release, each stage a subprocess, stops at the first failure:
         gen       run the episode generator (if a *_gen.py is given) -> episode.yaml
         lint      vf lint (errors stop the run)
         voices    vf voices (directed voices, out/voices.json); then gen again so shots follow the real takes
-        keyframes vf keyframes --formats short (+ out/keyframes_sheet.jpg)
+        keyframes vf keyframes --formats F (+ out/keyframes_sheet.jpg); the default last stage
         cut       vf cut: intro + episode + outro, vf check, join, phone copy (or a --preview build)
         framecheck  the learned frame checker (vf/framecheck.py) on the new build: out/framecheck_fixes.md. It
                   never stops the run (skipped with a note when no model is trained yet).
-      --until keyframes stops for a keyframe review; --detach starts the same run under tools/jobwatch.py (survives
+      --until defaults to keyframes (stop for the sheet review); --formats is needed from keyframes on, and text
+      encoders load only with --allow-encode (the old run forced both: short + encoders on). --detach starts the same run under tools/jobwatch.py (survives
       the session) and prints the job id to watch.
   vf doctor   checks interpreters, venvs, GPU/VRAM, NVENC, ffmpeg, model folders, fonts, free disk
   vf new <series> <ep> --no N --title "Title"   scaffolds series/<series>/<ep>/<ep>_gen.py on vf/autolayout.py
@@ -33,13 +34,23 @@ def _sh(args, log):
     return r.returncode
 
 
-def run(target, until='framecheck', preview=False, detach=False, log=print):
+def run(target, until='keyframes', preview=False, detach=False, log=print, formats=None):
+    """formats: list (or comma string) of output formats; needed from the keyframes stage on (no default: the owner
+    picks the formats of every render). Text encoders load only when VF_ALLOW_ENCODE=1 (`vf run --allow-encode`)."""
     target = os.path.abspath(target)
+    if not os.path.exists(target):
+        log(f'no such file: {target}')
+        return 2
+    fmts = ','.join(formats) if isinstance(formats, (list, tuple)) else (formats or '')
+    if STAGES.index(until) >= STAGES.index('keyframes') and not fmts:
+        log(f'--until {until} needs --formats (e.g. short or yt,short)')
+        return 2
     if detach:
         name = 'run_' + os.path.basename(os.path.dirname(target))
         args = [_py(), os.path.join(ROOT, 'tools', 'jobwatch.py'), 'run', '--name', name, '--env', 'VF_GC=0',
-                '--env', 'PYTHONIOENCODING=utf-8', '--', 'python', '-m', 'vf', 'run', target, '--until', until] + \
-               (['--preview'] if preview else [])
+                '--env', 'PYTHONIOENCODING=utf-8', '--', _py(), '-m', 'vf', 'run', target, '--until', until] + \
+               (['--formats', fmts] if fmts else []) + (['--preview'] if preview else []) + \
+               (['--allow-encode'] if os.environ.get('VF_ALLOW_ENCODE') == '1' else [])
         return subprocess.run(args, cwd=ROOT).returncode
     gen = target if target.endswith('.py') else None
     ep = os.path.join(os.path.dirname(target), 'episode.yaml') if gen else target
@@ -54,9 +65,9 @@ def run(target, until='framecheck', preview=False, detach=False, log=print):
         ('gen', regen),
         ('lint', lambda: _lint(ep, log)),
         ('voices', lambda: _sh([_py(), '-m', 'vf', 'voices', ep], log) or regen()),
-        ('keyframes', lambda: _sh([_py(), '-m', 'vf', 'keyframes', ep, '--formats', 'short', '--allow-encode'], log)),
-        ('cut', lambda: _sh([_py(), '-m', 'vf', 'build', ep, '--formats', 'short', '--preview', '--allow-encode'], log)
-         if preview else _sh([_py(), '-m', 'vf', 'cut', ep], log)),
+        ('keyframes', lambda: _sh([_py(), '-m', 'vf', 'keyframes', ep, '--formats', fmts], log)),
+        ('cut', lambda: _sh([_py(), '-m', 'vf', 'build', ep, '--formats', fmts, '--preview'], log)
+         if preview else _sh([_py(), '-m', 'vf', 'cut', ep, '--formats', fmts], log)),
         ('framecheck', lambda: _framecheck(ep, log) if not preview else 0),
     ]
     for i, (name, fn) in enumerate(steps):
@@ -200,11 +211,16 @@ if __name__ == '__main__':
 '''
 
 
-def new(series, ep, no, title, log=print):
+def new(series, ep, no, title, log=print, force=False):
     d = os.path.join(ROOT, 'series', series, ep)
     p = os.path.join(d, f'{ep}_gen.py')
     if os.path.exists(p):
         log(f'exists: {p}')
+        return 1
+    y = os.path.join(d, 'episode.yaml')
+    if os.path.exists(y) and not force and not open(y, encoding='utf-8').readline().startswith('# GENERATED'):
+        log(f'{os.path.relpath(y, ROOT)} is hand-written: the generator would overwrite it on its first run.\n'
+            f'Pick a new episode folder, or pass --force to scaffold anyway.')
         return 1
     os.makedirs(d, exist_ok=True)
     open(p, 'w', encoding='utf-8').write(TEMPLATE.format(series=series, ep=ep, title=title, no=no))

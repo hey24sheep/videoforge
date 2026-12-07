@@ -52,7 +52,7 @@ SETTINGS = [
     ('VF_TEMP_ZONE', 'limit', 'thermal', 'limit (owner 2026-11-15) = the ACPI zone keeps the same pause/kill limits as CPU and GPU; watch = ignored'),
     ('VF_TEMP_CPU_OFFSET', '8', 'thermal', 'C added to the ACPI zone (it reads below the CPU cores under load)'),
     ('VF_TEMP_BLIND', '3', 'thermal', 'polls with no readable sensor before a job is paused (fail closed)'),
-    ('VF_CPU_CORES', 'quarter', 'thermal', 'logical cores a job may use (default a quarter, at least 2)'),
+    ('VF_CPU_CORES', '0', 'thermal', 'logical cores a job may use (0 = a quarter of them, at least 2)'),
     ('VF_TEMP_RECOVER', '60', 'thermal', 'seconds at half speed after a thermal pause'),
     ('VF_TEMP_HOLD', '10', 'thermal', 'seconds a reading must stay at/above a limit before the guard acts'),
     ('VF_TEMP_CRIT_HOLD', '3', 'thermal', 'seconds at/above VF_TEMP_CRIT before the emergency stop'),
@@ -75,6 +75,58 @@ SETTINGS = [
     ('VF_GEN_TIMEOUT', '3600', 'worker', 'seconds per gen child run / worker reply'),
 ]
 NAMES = {s[0] for s in SETTINGS}
+
+# What `vf config set` accepts. Anything else is refused (exit 2), so a typo cannot turn into a silent bad setting.
+_FLAGS = ('0', '1')
+KINDS = {n: ('path',) for n, d, g, h in SETTINGS if g == 'paths'}
+KINDS.update({n: ('choice',) + _FLAGS for n in (
+    'VF_WATERMARK', 'VF_GPU', 'VF_NO_CACHE', 'VF_GC', 'VF_ALLOW_ENCODE', 'VF_THERMAL', 'VF_TEMP_AMD', 'VF_ARCHIVE',
+    'VF_LTX_COOL_DECODE', 'VF_TALK_COOL_DECODE', 'VF_GEN_PERSIST')})
+KINDS.update({
+    'VF_ENCODER': ('choice', 'auto', 'nvenc', 'cpu'),
+    'VF_TEMP_ZONE': ('choice', 'limit', 'watch'),
+    'VF_JOB_PRIORITY': ('choice', 'below_normal', 'idle', 'normal'),
+    'VF_TALK_PROFILE': ('choice', '4', '5'),
+    'VF_LTX_MODEL': ('text',), 'VF_TEMP_LHM': ('text',),
+    'VF_TALK_PIN': ('num', 0, 1),
+})
+for _n in ('VF_HOST_CACHE_GB', 'VF_DEV_CACHE_GB', 'VF_ENCODE_MIN_RAM', 'VF_ENCODE_VRAM_CAP', 'VF_PROC_VRAM_GB',
+           'VF_TEMP_CPU_OFFSET', 'VF_TEMP_RECOVER', 'VF_TEMP_HOLD', 'VF_TEMP_CRIT_HOLD', 'VF_TEMP_POLL',
+           'VF_TEMP_FAST_POLL', 'VF_GEN_IDLE', 'VF_GEN_PARK_IDLE', 'VF_GEN_TIMEOUT', 'VF_TALK_PRELOAD'):
+    KINDS[_n] = ('num', 0, None)
+for _n in ('VF_LTX_STEPS', 'VF_TEMP_BLIND', 'VF_CPU_CORES', 'VF_TALK_CORES', 'VF_LTX_CORES', 'VF_GEN_PORT'):
+    KINDS[_n] = ('int', 0, None)
+for _n in ('VF_TEMP_MAX', 'VF_TEMP_RESUME', 'VF_TEMP_SOFT', 'VF_TEMP_CRIT', 'VF_TEMP_HOT_MIN'):
+    KINDS[_n] = ('num', 20, 110)
+# Owner rule (2026-11-14): CPU, GPU and RAM never pass 80 C. Raising a thermal limit above its default, or turning the
+# guard off, needs --force.
+SAFETY = {'VF_TEMP_MAX', 'VF_TEMP_RESUME', 'VF_TEMP_SOFT', 'VF_TEMP_CRIT', 'VF_TEMP_HOT_MIN'}
+
+
+def validate(name, value, force=False):
+    """None when `vf config set name value` may be saved, else the reason (one line)."""
+    if name not in NAMES:
+        import difflib
+        near = difflib.get_close_matches(name, NAMES, 3, 0.6)
+        return f'{name} is not a setting' + (f'; did you mean {" / ".join(near)}?' if near else '; see vf config')
+    k = KINDS.get(name, ('text',))
+    if k[0] == 'choice' and value not in k[1:]:
+        return f'{name} takes {" | ".join(k[1:])}, not {value!r}'
+    if k[0] in ('num', 'int'):
+        try:
+            x = float(value) if k[0] == 'num' else int(value)
+        except ValueError:
+            return f'{name} takes {"a number" if k[0] == "num" else "a whole number"}, not {value!r}'
+        if (k[1] is not None and x < k[1]) or (k[2] is not None and x > k[2]):
+            return f'{name} must be between {k[1]} and {k[2] if k[2] is not None else "any"}, not {value}'
+    if not force:
+        default = {s[0]: s[1] for s in SETTINGS}[name]
+        if name in SAFETY and float(value) > float(default):
+            return (f'{name} {value} is above the safe default {default} C (owner limit: never past 80 C); '
+                    'add --force if you really mean it')
+        if name == 'VF_THERMAL' and value == '0':
+            return 'VF_THERMAL 0 turns the thermal guard off (owner limit: never past 80 C); add --force if you mean it'
+    return None
 
 
 def load_file():
@@ -134,6 +186,7 @@ def main(argv):
     ap.add_argument('value', nargs='?')
     ap.add_argument('--json', action='store_true', help='print the table as JSON')
     ap.add_argument('--group', default=None, help='only this group: ' + ', '.join(sorted({s[2] for s in SETTINGS})))
+    ap.add_argument('--force', action='store_true', help='set: save a value above a safety default anyway')
     a = ap.parse_args(argv)
     from . import ui
     if a.action == 'path':
@@ -153,6 +206,10 @@ def main(argv):
         n = 0
         for k, v in src.items():
             if str(v) != str(defaults.get(k)):
+                why = validate(k, str(v), a.force)
+                if why:
+                    ui.warn(f'skipped: {why}')
+                    continue
                 d[k] = str(v)
                 n += 1
         _save(d)
@@ -166,14 +223,19 @@ def main(argv):
             name = 'VF_' + name
         if a.action == 'get':
             r = [x for x in rows() if x[0] == name]
-            print(r[0][1] if r else '')
-            return 0 if r else 1
+            if not r:
+                ui.fail(validate(name, '') or f'{name}: not set')
+                return 2
+            print(r[0][1])
+            return 0
         d = load_file()
         if a.action == 'set':
             if a.value is None:
                 ap.error('set needs a value')
-            if name not in NAMES:
-                ui.warn(f'{name} is not a known setting (saved anyway)')
+            why = validate(name, a.value, a.force)
+            if why:
+                ui.fail(why)
+                return 2
             d[name] = a.value
             _save(d)
             ui.ok(f'{name} = {a.value}  (saved to {os.path.basename(FILE)})')

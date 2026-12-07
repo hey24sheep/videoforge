@@ -49,8 +49,21 @@ def _vf(*args, timeout=600):
     return (r.stdout + ('\n' + err if err.strip() else '')).strip() + f'\n[exit {r.returncode}]'
 
 
-def _job(name, argv, env=None):
-    """Start a detached job under tools/jobwatch.py; return its id and log path."""
+def _running():
+    """Ids of jobs tools/jobwatch.py reports as alive (running or stalled)."""
+    out = subprocess.run([PY, 'tools/jobwatch.py', 'check'], cwd=ROOT, capture_output=True, text=True,
+                         encoding='utf-8', errors='replace').stdout
+    return [l.split()[1] for l in out.splitlines() if l.startswith(('[running]', '[STALLED]')) and len(l.split()) > 1]
+
+
+def _job(name, argv, env=None, gpu=True):
+    """Start a detached job under tools/jobwatch.py; return its id and log path. A GPU job is refused while another
+    job runs (one GPU job at a time on the 8 GB card): wait for it, or stop it with job_stop."""
+    if gpu:
+        busy = _running()
+        if busy:
+            return dict(ok=False, busy=busy, error='another job is running: one GPU job at a time',
+                        hint='poll job_status until it ends, or job_stop(<id>) if the user wants it stopped')
     cmd = [PY, 'tools/jobwatch.py', 'run', '--name', re.sub(r'[^\w-]', '_', name)]
     for k, v in (env or {}).items():
         cmd += ['--env', f'{k}={v}']
@@ -60,6 +73,16 @@ def _job(name, argv, env=None):
         return dict(ok=False, output=out)
     return dict(ok=True, job=m.group(1), log=f'jobs/{m.group(1)}.log',
                 next='poll job_status(job) until it is ok / FAILED; job_log(job) shows the tail')
+
+
+def _fmts(formats):
+    """'yt,short' checked against vf/spec.py FORMATS (ValueError names the choices)."""
+    from .spec import FORMATS
+    fs = [f.strip() for f in str(formats or '').split(',') if f.strip()]
+    bad = [f for f in fs if f not in FORMATS]
+    if not fs or bad:
+        raise ValueError(f"formats {formats!r}: choose from {', '.join(FORMATS)} (comma list); ask the user")
+    return ','.join(fs)
 
 
 def _wm(on):
@@ -140,35 +163,48 @@ def lint(episode: str) -> str:
 
 
 @mcp.tool()
-def keyframes(episode: str, formats: str = 'yt', allow_encode: bool = True) -> dict:
+def keyframes(episode: str, formats: str, allow_encode: bool = False) -> dict:
     """GPU job: the first frame of every AI shot + out/keyframes_sheet.jpg to review before any video is made.
-    formats: yt (16:9), short (9:16), or both 'yt,short'."""
+    formats: yt (16:9), short (9:16), or both 'yt,short': ask the user, never assume.
+    allow_encode=True lets text encoders load for new or changed prompts (~20 GB free RAM); without it a job whose
+    prompts are not all cached stops early and says so: ask the user, then rerun with allow_encode=True."""
     ep = _ep(episode)
+    formats = _fmts(formats)
     return _job('mcp_kf', [PY, '-m', 'vf', 'keyframes', ep, '--formats', formats] +
                 (['--allow-encode'] if allow_encode else []), env=dict(VF_GC='0'))
 
 
 @mcp.tool()
-def build(episode: str, formats: str = 'yt', preview: bool = True, allow_encode: bool = True, watermark: bool = True) -> dict:
+def build(episode: str, formats: str, preview: bool = True, allow_encode: bool = False, watermark: bool = True) -> dict:
     """GPU job: voices, AI clips (cached, QC'd, re-rolled), finishing, grade, captions, mix and encode.
     preview=True renders at half size / 30 fps for review; set False for the final.
     watermark=False leaves out the small hey24sheep.com/videoforge corner mark; please keep it on unless the owner
-    asks (it is as small as it can be and helps the project grow)."""
+    asks (it is as small as it can be and helps the project grow).
+    formats: ask the user (yt, short, yt4k; comma list). allow_encode: see keyframes."""
     ep = _ep(episode)
+    formats = _fmts(formats)
     argv = [PY, '-m', 'vf', 'build', ep, '--formats', formats] + (['--preview'] if preview else []) + \
            (['--allow-encode'] if allow_encode else [])
     return _job('mcp_build', argv, env=dict(VF_GC='0', **_wm(watermark)))
 
 
 @mcp.tool()
-def run_pipeline(target: str, until: str = 'cut', preview: bool = False, watermark: bool = True) -> dict:
-    """GPU job: the whole path for a <ep>_gen.py or episode.yaml: gen -> lint -> voices -> keyframes -> cut.
-    until: gen | lint | voices | keyframes | cut.
+def run_pipeline(target: str, formats: str = '', until: str = 'keyframes', preview: bool = False,
+                 allow_encode: bool = False, watermark: bool = True) -> dict:
+    """GPU job: the path for a <ep>_gen.py or episode.yaml: gen -> lint -> voices -> keyframes -> cut -> framecheck.
+    until: gen | lint | voices | keyframes (default: stop for the sheet review) | cut | framecheck.
+    formats (needed from keyframes on): ask the user (yt, short, yt4k; comma list). allow_encode: see keyframes.
     watermark=False leaves out the small hey24sheep.com/videoforge corner mark; please keep it on unless the owner
     asks (it is as small as it can be and helps the project grow)."""
     t = os.path.relpath(_path(target), ROOT)
-    return _job('mcp_run', [PY, '-m', 'vf', 'run', t, '--until', until] + (['--preview'] if preview else []),
-                env=_wm(watermark))
+    if until not in ('gen', 'lint', 'voices', 'keyframes', 'cut', 'framecheck'):
+        return dict(ok=False, error=f'unknown stage {until!r}', hint='gen, lint, voices, keyframes, cut, framecheck')
+    if until not in ('gen', 'lint', 'voices'):
+        if not formats:
+            return dict(ok=False, error=f'until={until} needs formats', hint='ask the user: yt, short or yt,short')
+        formats = _fmts(formats)
+    return _job('mcp_run', [PY, '-m', 'vf', 'run', t, '--until', until] + (['--formats', formats] if formats else []) +
+                (['--preview'] if preview else []) + (['--allow-encode'] if allow_encode else []), env=_wm(watermark))
 
 
 @mcp.tool()
@@ -180,11 +216,14 @@ def check(episode: str, video: str = '') -> dict:
 
 
 @mcp.tool()
-def release_cut(episode: str, phone_mb: float = 28.0, watermark: bool = True) -> dict:
-    """GPU job: series intro + episode + outro, checked and joined, plus a phone copy under phone_mb.
+def release_cut(episode: str, formats: str, phone_mb: float = 28.0, allow_encode: bool = False,
+                watermark: bool = True) -> dict:
+    """GPU job: series intro + episode + outro, checked and joined, plus a phone copy under phone_mb, per format.
+    formats: ask the user (yt, short, yt4k; comma list). allow_encode: see keyframes.
     watermark=False leaves out the small hey24sheep.com/videoforge corner mark; please keep it on unless the owner
     asks (it is as small as it can be and helps the project grow)."""
-    return _job('mcp_cut', [PY, '-m', 'vf', 'cut', _ep(episode), '--phone-mb', phone_mb], env=_wm(watermark))
+    return _job('mcp_cut', [PY, '-m', 'vf', 'cut', _ep(episode), '--formats', _fmts(formats), '--phone-mb', phone_mb] +
+                (['--allow-encode'] if allow_encode else []), env=_wm(watermark))
 
 
 @mcp.tool()
@@ -192,7 +231,8 @@ def render_titles(spec: str, watermark: bool = True) -> dict:
     """CPU job: a motion-graphics title sequence (intro / outro) from a vf.mograph spec yaml.
     watermark=False leaves out the small hey24sheep.com/videoforge corner mark; please keep it on unless the owner
     asks (it is as small as it can be and helps the project grow)."""
-    return _job('mcp_titles', [PY, '-m', 'vf.mograph', 'render', os.path.relpath(_path(spec), ROOT)], env=_wm(watermark))
+    return _job('mcp_titles', [PY, '-m', 'vf.mograph', 'render', os.path.relpath(_path(spec), ROOT)], env=_wm(watermark),
+                gpu=False)
 
 
 # ------------------------------------------------------------------ jobs

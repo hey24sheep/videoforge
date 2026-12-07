@@ -126,7 +126,27 @@ def _unregister_build():
         pass
 
 
+def check_formats(formats):
+    """['yt', 'short'] from 'yt,short' or a list; SystemExit on an unknown name, before any GPU work (a typo used to
+    run the whole AI stage, then crash at the first render, and `shrot` made landscape clips)."""
+    fs = [f.strip() for f in (formats.split(',') if isinstance(formats, str) else formats) if f and f.strip()]
+    bad = [f for f in fs if f not in S.FORMATS]
+    if not fs or bad:
+        raise SystemExit(f"unknown format {', '.join(map(repr, bad)) or '(none)'}: choose from {', '.join(S.FORMATS)}"
+                         " (comma list, e.g. yt,short)")
+    return fs
+
+
+def _formats_arg(s):
+    """argparse type= for --formats: the same check, as a usage error."""
+    try:
+        return check_formats(s)
+    except SystemExit as e:
+        raise argparse.ArgumentTypeError(str(e))
+
+
 def build(path, formats, preview=False, force=False):
+    formats = check_formats(formats)
     from .proc import job_guard
     _register_build()
     job_guard()  # every child (ffmpeg, gen steps, the gen worker) dies with this build, even on a crash
@@ -279,7 +299,7 @@ def main(argv=None):
     cf.add_argument('rest', nargs=argparse.REMAINDER)
     b = sub.add_parser('build', help='render an episode.yaml to one or more formats')
     b.add_argument('episode')
-    b.add_argument('--formats', default=None, help='comma list: ' + ','.join(S.FORMATS))
+    b.add_argument('--formats', type=_formats_arg, required=True, help='comma list: ' + ','.join(S.FORMATS))
     b.add_argument('--preview', action='store_true')
     b.add_argument('--force', action='store_true')
     b.add_argument('--no-cache', action='store_true')
@@ -295,7 +315,8 @@ def main(argv=None):
     g.add_argument('--apply', action='store_true')
     k = sub.add_parser('keyframes', help='generate only the first frames of AI shots + a review contact sheet')
     k.add_argument('episode')
-    k.add_argument('--formats', default=None)
+    k.add_argument('--formats', type=_formats_arg, required=True, help='comma list: ' + ','.join(S.FORMATS) +
+                   ' (clip aspect follows it: short = 9:16)')
     k.add_argument('--allow-encode', action='store_true', help=enc_help)
     v = sub.add_parser('voices', help='generate (and ASR-check) only the dialogue lines; print their timings')
     v.add_argument('episode')
@@ -307,7 +328,11 @@ def main(argv=None):
     ck.add_argument('--no-sync', action='store_true', help='skip the SyncNet model run (no GPU)')
     ru = sub.add_parser('run', help='whole path: gen -> lint -> voices -> keyframes -> cut (vf/runner.py)')
     ru.add_argument('target', help='<ep>_gen.py or episode.yaml')
-    ru.add_argument('--until', default='framecheck', choices=['gen', 'lint', 'voices', 'keyframes', 'cut', 'framecheck'])
+    ru.add_argument('--until', default='keyframes', choices=['gen', 'lint', 'voices', 'keyframes', 'cut', 'framecheck'],
+                    help='last stage to run (default keyframes: stop for the sheet review)')
+    ru.add_argument('--formats', type=_formats_arg, default=None,
+                    help='comma list: ' + ','.join(S.FORMATS) + ' (needed from keyframes on)')
+    ru.add_argument('--allow-encode', action='store_true', help=enc_help)
     ru.add_argument('--preview', action='store_true')
     ru.add_argument('--detach', action='store_true', help='run under tools/jobwatch.py (survives the session)')
     ru.add_argument('--no-watermark', action='store_true', help='leave out the small hey24sheep.com/videoforge corner mark (please keep it: README Watermark)')
@@ -317,8 +342,12 @@ def main(argv=None):
     nw.add_argument('ep')
     nw.add_argument('--no', type=int, required=True)
     nw.add_argument('--title', required=True)
+    nw.add_argument('--force', action='store_true', help='scaffold even next to a hand-written episode.yaml')
     cu = sub.add_parser('cut', help='release cut: series intro (episode name filled in) + episode + outro, check, join, phone copy')
     cu.add_argument('episode')
+    cu.add_argument('--formats', type=_formats_arg, required=True,
+                    help='comma list: ' + ','.join(S.FORMATS) + ' (one release file + phone copy each)')
+    cu.add_argument('--allow-encode', action='store_true', help=enc_help)
     cu.add_argument('--skip-build', action='store_true', help='join the newest renders on disk')
     cu.add_argument('--no-check', action='store_true')
     cu.add_argument('--phone-mb', type=float, default=28.0)
@@ -360,13 +389,15 @@ def main(argv=None):
     if a.cmd in ('run', 'doctor', 'new'):
         from . import runner
         if a.cmd == 'run':
-            sys.exit(runner.run(a.target, a.until, a.preview, a.detach))
+            if a.until not in ('gen', 'lint', 'voices') and not a.formats:
+                ru.error(f'--until {a.until} needs --formats (e.g. --formats short or yt,short)')
+            sys.exit(runner.run(a.target, a.until, a.preview, a.detach, formats=a.formats))
         if a.cmd == 'doctor':
             sys.exit(runner.doctor(log=ui.doctor_line))
-        sys.exit(runner.new(a.series, a.ep, a.no, a.title))
+        sys.exit(runner.new(a.series, a.ep, a.no, a.title, force=a.force))
     if a.cmd == 'cut':
         from .cut import cut
-        r = cut(a.episode, a.skip_build, a.no_check, a.phone_mb)
+        r = cut(a.episode, a.skip_build, a.no_check, a.phone_mb, formats=a.formats)
         sys.exit(0 if r['ok'] else 1)
     if a.cmd == 'script-qa':
         from .checks import script_qa
@@ -377,14 +408,13 @@ def main(argv=None):
         items = lint(S.load(a.episode))
         for lvl, where, msg in items:
             print(f'[{lvl}] {where}: {msg}')
-        print(f"{sum(i[0] == 'error' for i in items)} error(s), {sum(i[0] == 'warn' for i in items)} warning(s)")
-        return
+        errs = sum(i[0] == 'error' for i in items)
+        print(f"{errs} error(s), {sum(i[0] == 'warn' for i in items)} warning(s)")
+        sys.exit(1 if errs else 0)
     if a.cmd == 'keyframes':
         from .stages import keyframes, contact_sheet
-        if not a.formats:
-            sys.exit('which formats? pass --formats (clip aspect follows it)')
         spec = S.load(a.episode)
-        got = keyframes(spec, a.formats.split(','))
+        got = keyframes(spec, a.formats)
         out = os.path.join(spec['root'], 'out', 'keyframes_sheet.jpg')
         os.makedirs(os.path.dirname(out), exist_ok=True)
         contact_sheet([(s['id'], p) for s, p in got], out)
@@ -416,9 +446,7 @@ def main(argv=None):
         return
     if a.no_cache:
         os.environ['VF_NO_CACHE'] = '1'
-    if not a.formats:
-        sys.exit('which formats? pass --formats (e.g. yt,short). Options: ' + ', '.join(S.FORMATS))
-    build(a.episode, a.formats.split(','), a.preview, a.force)
+    build(a.episode, a.formats, a.preview, a.force)
 
 
 if __name__ == '__main__':
