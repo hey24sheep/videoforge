@@ -390,6 +390,17 @@ def _run_judge(bridge, spec, shots_clips, log):
     return out
 
 
+# errors a new seed cannot fix (memory, a runner or worker that died): re-rolling them only repeats the model load
+# and the failure. The shot keeps its best earlier take, or the build stops naming it.
+_NO_REROLL = ('out of memory', 'oom', 'runner did not start', 'runner exited', 'gen worker failed', 'silent for',
+              'hung after', 'batch failed')
+
+
+def _seed_fixable(err):
+    e = (err or '').lower()
+    return not any(w in e for w in _NO_REROLL)
+
+
 UNJUDGED_PENALTY = 1.0  # score added to a take the judge could not check: a judged clean take is preferred
 
 
@@ -498,7 +509,7 @@ def generate(spec, formats, log=print, retries=None):
                     continue
                 s = shots[i]
                 missing[i] = r.get('error') or 'no clip'
-                if attempt < max(shot_rr(s), cast_rr(s)):
+                if attempt < max(shot_rr(s), cast_rr(s)) and _seed_fixable(missing[i]):
                     nxt.append(i)
                     log(f"    {s['id']}: clip failed ({missing[i]}) -> re-roll")
                 elif best[i] is not None:

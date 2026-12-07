@@ -39,8 +39,8 @@ def _shot(sid, **g):
 class FakeClips:
     """k6.clips stand-in: plan[attempt][shot index in the batch] = file name, or None for a failed clip."""
 
-    def __init__(self, tmp, plan):
-        self.tmp, self.plan, self.batches = tmp, plan, []
+    def __init__(self, tmp, plan, err='k6 clip failed (VRAM cap)'):
+        self.tmp, self.plan, self.batches, self.err = tmp, plan, [], err
 
     def __call__(self, jobs, log=print, on_clip=None, errors=None):
         self.batches.append([j['seed'] for j in jobs])
@@ -48,7 +48,7 @@ class FakeClips:
         for n, name in enumerate(self.plan[len(self.batches) - 1]):
             if name is None:
                 if errors is not None:
-                    errors[n] = 'k6 clip failed (VRAM cap)'
+                    errors[n] = self.err
                 out.append((None, 24))
             else:
                 p = os.path.join(str(self.tmp), name)
@@ -502,3 +502,37 @@ def test_engine_runner_idle_watchdog(monkeypatch, tmp_path):
     errs = {}
     k6._engine_clips(engines.get('ltx'), jobs, lambda *a: None, errs)
     assert gone.is_set() and 'silent' in errs[jobs[0]['out']]
+
+
+def test_no_reroll_when_a_new_seed_cannot_help(monkeypatch, gen_env):
+    """A runner that died / ran out of memory is not re-rolled with another seed (it would only fail again)."""
+    fc = FakeClips(gen_env.tmp, [['a0.mp4'], [None], [None]], err='ltx runner exited 3')
+    monkeypatch.setattr(k6, 'clips', fc)
+    monkeypatch.setattr(stages, '_qc_clip', _qc({'a0.mp4': 3.0}))
+    monkeypatch.setattr(bridge, 'run_gen', _judge({}))
+    spec = _spec(gen_env.tmp, [_shot('s1')])
+    stages.generate(spec, ['short'], log=lambda *a: None, retries=2)
+    assert fc.batches == [[1], [1001]]   # QC re-roll once, then the runner failure stops re-rolling
+    assert os.path.basename(spec['shots'][0]['gen']['_take']['raw']) == 'a0.mp4'
+
+
+def test_gen_worker_crash_keeps_earlier_take(monkeypatch, gen_env):
+    """profile fast/quality: the gen worker dying on a re-roll is a missing clip, not a dead build."""
+    calls = []
+
+    def run_gen(kind, jobs, check=True, **kw):
+        if kind != 'video':
+            return _judge({})(kind, jobs, check=check, **kw)
+        calls.append(1)
+        if len(calls) == 1:
+            p = os.path.join(str(gen_env.tmp), 'w0.mp4')
+            open(p, 'w').close()
+            return [dict(ok=True, out=p, fps=24)]
+        raise ConnectionResetError('worker died')
+    monkeypatch.setattr(bridge, 'run_gen', run_gen)
+    monkeypatch.setattr(stages, '_qc_clip', _qc({'w0.mp4': 3.0}))
+    shot = _shot('s1')
+    shot['gen']['profile'] = 'fast'
+    spec = _spec(gen_env.tmp, [shot])
+    stages.generate(spec, ['short'], log=lambda *a: None, retries=1)
+    assert os.path.basename(spec['shots'][0]['gen']['_take']['raw']) == 'w0.mp4'

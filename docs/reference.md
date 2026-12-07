@@ -147,6 +147,14 @@ file: the build keeps the shot's best earlier take, and stops with the shot name
 2. Add one `Engine(...)` entry to `ENGINES` in `vf/engines.py`: name, title, version string, `runner='batch'`, venv,
    module, native fps, default portrait size, whether `k6_size` overrides it, whether it pins `last_image`, and the
    fixed `extra` arguments.
-3. Add its cache key: a version constant in `vf/k6.py` and a branch in `k6._clip_key`. Never change an existing
-   branch or constant: every cached, approved clip is named by them.
-4. Add a row for it to `tests/test_engines.py`'s key table and run `python -m pytest -q tests`.
+   If the runner reads settings from environment variables, list them in `env=((name, VF_VAR, default), ...)`: they
+   become part of the cache key.
+3. Nothing else: the clip cache key is built from the engine's name, `version`, `extra`, fps and `env` settings
+   (`k6._clip_key_new`). Bump `version` whenever the runner's output changes; never change an existing engine's
+   version without meaning to regenerate its clips.
+4. Run `python -m pytest -q tests` (`test_new_engine_gets_its_own_key` checks the key rules).
+
+A runner line that is not a result JSON object is shown in the build log, not parsed. A runner that prints nothing on
+stdout or stderr for `VF_ENGINE_IDLE` seconds (2700) is killed; `vf.thermal.wait_cool` prints a line every 5 min,
+so thermal pauses never trip it. A clip that fails because of memory or a dead runner is not re-rolled with
+another seed: the shot keeps its best earlier take, or the build stops naming it.

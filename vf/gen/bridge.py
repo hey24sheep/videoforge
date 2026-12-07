@@ -84,13 +84,21 @@ def start_gen(wait=120):
     raise RuntimeError(f'gen worker did not start; see {LOG}')
 
 
-def stop_gen():
+def stop_gen(wait=20):
+    """Stop the gen worker and wait until its process is gone (it answers 'stop' before it has freed VRAM/RAM, so
+    the next model process could start next to it); killed if it is still there after `wait` seconds."""
     try:
         s, f = _request({'cmd': 'stop'}, timeout=10)
         with s:
             f.readline()
     except OSError:
         pass
+    t = time.time()
+    while _worker_pid() is not None:
+        if time.time() - t > wait:
+            kill_gen()
+            break
+        time.sleep(0.2)
 
 
 def _worker_pid():
