@@ -160,7 +160,7 @@ def plan(log=print, now=None):
         except (OSError, ValueError):
             lm = None
         y = os.path.join(ep, 'episode.yaml')
-        if lm is not None and lm.get('_v') != 2 and _has_gen(y) and n not in eps:
+        if lm is not None and (lm.get('_v') or 0) < 2 and _has_gen(y) and n not in eps:
             # v1 manifests list only render segments: trusting one would recycle every AI clip of that episode
             return [], f'{_rel(ep)} has an old-format manifest: rebuild it once first'
         if lm is not None:
