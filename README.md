@@ -1,6 +1,9 @@
 <div align="center">
 
-# 🎬 videoforge
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/brand/videoforge-logo-dark.svg">
+  <img src="docs/media/brand/videoforge-logo-light.svg" alt="videoforge" height="72">
+</picture>
 
 **Turn a script into finished, platform-ready episodes: YouTube 16:9 and Shorts / Reels 9:16.**
 **Open models only, running on your own GPU.**
@@ -532,3 +535,7 @@ If you redistribute videoforge or a fork of it, keep the NOTICE file and credit 
 
 AI models, tools and packages installed during setup keep their own licences; check each model card before
 commercial use. The creative-writing skills in `.claude/skills/` are third-party, Apache-2.0.
+
+The videoforge name and logo (`docs/media/brand/`) belong to hey24sheep. The Apache licence does not cover them
+(section 6): use them to credit or link to videoforge, but not as the name or logo of your own product or fork.
+The logo's lettering is drawn from Chakra Petch (SIL Open Font License 1.1; see `docs/media/brand/OFL-ChakraPetch.txt`).

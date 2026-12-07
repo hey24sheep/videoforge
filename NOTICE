@@ -16,8 +16,15 @@ Videos rendered with videoforge carry a small "hey24sheep.com/videoforge" mark i
 It can be turned off (README: Watermark), but please keep it on: it is as small as it can be, and it helps the
 project grow and stay maintained.
 
+Name and logo
+-------------
+"videoforge" and the VF logo (docs/media/brand/) belong to hey24sheep. The Apache License 2.0 does not grant
+rights to them (section 6). Use them to credit or link to videoforge, not as the name or logo of another product.
+
 Third-party material
 --------------------
 - .claude/skills/: creative-writing skills, Apache License 2.0 (see .claude/skills/CREATIVE_WRITING_SKILLS_LICENSE.txt
   and .claude/skills/CREATIVE_WRITING_SKILLS_SOURCE.txt).
+- docs/media/brand/: logo lettering drawn from Chakra Petch by Cadson Demak, SIL Open Font License 1.1
+  (docs/media/brand/OFL-ChakraPetch.txt).
 - AI models, tools and Python packages are downloaded separately at setup time and keep their own licences.

@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>videoforge</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27%3E%3Crect width=%2724%27 height=%2724%27 rx=%277%27 fill=%27%23c9f25a%27/%3E%3Cpath d=%27M9 6.5v11l8.5-5.5z%27 fill=%27%231d2a0c%27/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22 width=%2264%22 height=%2264%22%3E%3Cdefs%3E%3ClinearGradient id=%22tlR1s%22 x1=%220%22 y1=%2264%22 x2=%2264%22 y2=%220%22 gradientUnits=%22userSpaceOnUse%22%3E%3Cstop offset=%220.0%22 stop-color=%22%23905efe%22/%3E%3Cstop offset=%220.125%22 stop-color=%22%239d5eff%22/%3E%3Cstop offset=%220.25%22 stop-color=%22%23a95efe%22/%3E%3Cstop offset=%220.375%22 stop-color=%22%23b55efe%22/%3E%3Cstop offset=%220.5%22 stop-color=%22%23c25dfd%22/%3E%3Cstop offset=%220.625%22 stop-color=%22%23cd5dfb%22/%3E%3Cstop offset=%220.75%22 stop-color=%22%23d95ef7%22/%3E%3Cstop offset=%220.875%22 stop-color=%22%23e45ef3%22/%3E%3Cstop offset=%221.0%22 stop-color=%22%23f05eee%22/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width=%2264%22 height=%2264%22 rx=%2212%22 fill=%22url%28%23tlR1s%29%22/%3E%3Cg transform=%22translate%283.86 5.12%29 scale%280.84%29%22%3E%3Cpath d=%22M2.00 10.00 L17.00 10.00 L25.77 32.71 L33.00 10.00 L48.00 10.00 L34.00 54.00 L19.00 54.00Z M51.60 10.00 L65.00 10.00 L60.86 23.00 L47.46 23.00Z M45.71 28.50 L58.00 28.50 L64.50 35.00 L58.00 41.50 L41.58 41.50Z%22 fill=%22%231d0638%22/%3E%3C/g%3E%3C/svg%3E">
 <style>
 /* VOICE  a pro tool for one creator: calm, dense, exact, with one bright mark
    IDEA   an editing suite: a monitor, a timeline of shots, a render queue of checkpoints
    PICTURE the episode monitor beside the next step, and a filmstrip timeline of real frames with its dialogue track
-   COLOUR graphite ground, near-white ink, slate-tape lime as the one accent; status green, amber, red, blue
+   COLOUR graphite ground, near-white ink, videoforge purple (the logo tile) as the one accent; status green, amber, red, blue
    TYPE   the system's display face (Segoe UI Variable / SF Pro) 700 + the same text face; mono only for timecode
    LAYOUT laptop: top bar, monitor 7fr + next step 5fr, timeline full width, rail 264px + step panel; phone stacks */
 :root {
@@ -26,17 +26,17 @@
   --text:      oklch(0.96 0.004 var(--h));
   --text-2:    oklch(0.80 0.008 var(--h));
   --text-3:    oklch(0.68 0.01 var(--h));
-  --accent:    oklch(0.89 0.19 122);
-  --accent-ink: oklch(0.89 0.19 122);
-  --accent-strong: oklch(0.94 0.17 120);
-  --accent-soft: oklch(0.89 0.19 122 / 0.13);
-  --on-accent: oklch(0.2 0.04 125);
+  --accent:    oklch(0.70 0.22 305);
+  --accent-ink: oklch(0.80 0.15 305);
+  --accent-strong: oklch(0.76 0.21 310);
+  --accent-soft: oklch(0.70 0.22 305 / 0.16);
+  --on-accent: oklch(0.20 0.09 300);
   --ok:   oklch(0.80 0.15 155);  --ok-soft:   oklch(0.80 0.15 155 / 0.14);
   --warn: oklch(0.83 0.14 70);   --warn-soft: oklch(0.83 0.14 70 / 0.15);
   --bad:  oklch(0.72 0.19 25);   --bad-soft:  oklch(0.72 0.19 25 / 0.15);
   --run:  oklch(0.78 0.13 235);  --run-soft:  oklch(0.78 0.13 235 / 0.15);
   --screen: oklch(0.08 0.004 var(--h));
-  --focus: oklch(0.89 0.19 122);
+  --focus: oklch(0.80 0.15 305);
   --shadow: 0 1px 0 oklch(1 0 0 / 0.035) inset, 0 12px 32px -12px oklch(0 0 0 / 0.5);
   --r: 14px; --r-s: 9px;
   --font: "Segoe UI Variable Text", "Segoe UI Variable", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -56,16 +56,16 @@
   --text:      oklch(0.2 0.01 var(--h));
   --text-2:    oklch(0.40 0.01 var(--h));
   --text-3:    oklch(0.48 0.012 var(--h));
-  --accent:    oklch(0.89 0.19 122);
-  --accent-ink: oklch(0.50 0.14 130);
-  --accent-strong: oklch(0.84 0.2 124);
-  --accent-soft: oklch(0.89 0.19 122 / 0.22);
+  --accent:    oklch(0.66 0.23 302);
+  --accent-ink: oklch(0.48 0.22 295);
+  --accent-strong: oklch(0.61 0.24 300);
+  --accent-soft: oklch(0.66 0.23 302 / 0.14);
   --ok:   oklch(0.50 0.13 155);  --ok-soft:   oklch(0.60 0.15 155 / 0.13);
   --warn: oklch(0.53 0.13 60);   --warn-soft: oklch(0.80 0.14 70 / 0.22);
   --bad:  oklch(0.52 0.19 25);   --bad-soft:  oklch(0.62 0.19 25 / 0.12);
   --run:  oklch(0.50 0.14 240);  --run-soft:  oklch(0.60 0.13 240 / 0.12);
   --screen: oklch(0.16 0.006 var(--h));
-  --focus: oklch(0.50 0.14 130);
+  --focus: oklch(0.48 0.22 295);
   --shadow: 0 1px 2px oklch(0.3 0.01 var(--h) / 0.06), 0 14px 32px -14px oklch(0.3 0.01 var(--h) / 0.18);
 }
 * { box-sizing: border-box; min-width: 0; }
@@ -86,7 +86,8 @@ code, .mono { font-family: var(--mono); font-size: 13px; }
 /* top bar */
 .top { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 20px; padding: 10px max(3vw, 16px); background: oklch(from var(--bg) l c h / 0.86); backdrop-filter: blur(14px); border-bottom: 1px solid var(--line-soft); }
 .brand { display: flex; align-items: center; gap: 10px; font: 700 17px/1 var(--display); letter-spacing: -0.02em; color: var(--text); text-decoration: none; }
-.brand .logo { width: 30px; height: 30px; border-radius: 9px; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; }
+.brand .logo { width: 30px; height: 30px; display: grid; place-items: center; }
+.brand .logo svg { display: block; }
 .tabs { display: flex; gap: 2px; padding: 3px; background: var(--bg-2); border: 1px solid var(--line-soft); border-radius: 11px; }
 .tabs a.nav { display: flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 8px; color: var(--text-2); text-decoration: none; font-weight: 600; font-size: 14px; }
 .tabs a.nav:hover { color: var(--text); }
@@ -325,7 +326,7 @@ audio { height: 36px; max-width: 260px; }
 .find li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; align-items: start; padding: 12px 14px; border-radius: 11px; background: var(--bg-2); border: 1px solid var(--line-soft); }
 .fix { grid-column: 2; color: var(--text-2); font-size: 13.5px; overflow-wrap: anywhere; }
 .log { background: oklch(0.12 0.005 var(--h)); color: oklch(0.88 0.006 var(--h)); font: 12.5px/1.55 var(--mono); padding: 14px 16px; border-radius: 11px; max-height: 460px; overflow: auto; white-space: pre-wrap; word-break: break-word; border: 1px solid var(--line-soft); }
-.log .e { color: oklch(0.76 0.17 25); } .log .w { color: oklch(0.85 0.13 75); } .log .s { color: oklch(0.89 0.19 122); font-weight: 600; }
+.log .e { color: oklch(0.76 0.17 25); } .log .w { color: oklch(0.85 0.13 75); } .log .s { color: var(--accent-ink); font-weight: 600; }
 details > summary { cursor: pointer; color: var(--text-2); font-weight: 600; padding: 4px 0; }
 details > summary:hover { color: var(--text); }
 .empty { text-align: center; padding: 44px 16px; color: var(--text-2); display: grid; gap: 10px; justify-items: center; }
@@ -378,7 +379,7 @@ dialog .ft { padding: 14px 24px; border-top: 1px solid var(--line-soft); display
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="top">
-  <a class="brand" href="#/episodes" aria-label="videoforge library"><span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M7.5 5v14l11-7z"/></svg></span><span class="nm">videoforge</span></a>
+  <a class="brand" href="#/episodes" aria-label="videoforge library"><span class="logo" aria-hidden="true"><svg viewBox="0 0 64 64" width="30" height="30"><defs><linearGradient id="vfLogoG" x1="0" y1="64" x2="64" y2="0" gradientUnits="userSpaceOnUse"><stop offset="0.0" stop-color="#905efe"/><stop offset="0.125" stop-color="#9d5eff"/><stop offset="0.25" stop-color="#a95efe"/><stop offset="0.375" stop-color="#b55efe"/><stop offset="0.5" stop-color="#c25dfd"/><stop offset="0.625" stop-color="#cd5dfb"/><stop offset="0.75" stop-color="#d95ef7"/><stop offset="0.875" stop-color="#e45ef3"/><stop offset="1.0" stop-color="#f05eee"/></linearGradient></defs><rect width="64" height="64" rx="14" fill="url(#vfLogoG)"/><g transform="translate(6.16 7.68) scale(0.76)"><path d="M3.00 10.00 L16.00 10.00 L26.09 36.12 L35.00 10.00 L48.00 10.00 L33.00 54.00 L20.00 54.00Z M51.20 10.00 L65.00 10.00 L61.25 21.00 L47.45 21.00Z M45.23 27.50 L55.00 27.50 L60.50 33.00 L55.00 38.50 L41.48 38.50Z" fill="#1d0638"/></g></svg></span><span class="nm">videoforge</span></a>
   <nav class="tabs" aria-label="Main">
     <a class="nav" href="#/episodes" data-nav="episodes">Library</a>
     <a class="nav" href="#/jobs" data-nav="jobs">Jobs <span id="nav-jobs" class="badge b-run" hidden></span></a>
