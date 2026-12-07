@@ -24,10 +24,12 @@ def path():
     v = os.environ.get('VF_CONFIG_FILE')
     return os.path.normpath(os.path.join(ROOT, os.path.expanduser(v))) if v else FILE
 _AI = '<AI_ROOT>'
+DEFAULT_AI_ROOT = r'C:\videoforge-ai'          # setup/install.ps1 default
+LEGACY_AI_ROOT = r'D:\claude_work\hero_film'  # used instead when it exists (installs made before 2026-12-07)
 
 # (name, default as shown, group, what it sets). Defaults mirror the code; the code stays the source of truth.
 SETTINGS = [
-    ('VF_AI_ROOT', r'D:\claude_work\hero_film', 'paths', 'root of the AI venvs (tools/envs/), tools and models'),
+    ('VF_AI_ROOT', r'C:\videoforge-ai', 'paths', 'root of the AI venvs (tools/envs/), tools and models'),
     ('VF_GEN_PYTHON', _AI + r'\tools\envs\gen\Scripts\python.exe', 'paths', 'interpreter of the gen venv'),
     ('VF_TTS_PYTHON', _AI + r'\tools\envs\tts\Scripts\python.exe', 'paths', 'interpreter of the tts venv'),
     ('VF_HF_HOME', _AI + r'\models\hf', 'paths', 'Hugging Face model cache'),
@@ -249,6 +251,10 @@ def apply():
     _APPLIED[0] = True
     for k, v in load_file().items():
         os.environ.setdefault(k, v)
+    # one AI-root default for every module and child process (they read VF_AI_ROOT from the environment): an existing
+    # install in the first folder videoforge used keeps working; everyone else gets the installer's default
+    if not os.environ.get('VF_AI_ROOT'):
+        os.environ['VF_AI_ROOT'] = LEGACY_AI_ROOT if os.path.isdir(LEGACY_AI_ROOT) else DEFAULT_AI_ROOT
 
 
 def rows():

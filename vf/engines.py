@@ -38,7 +38,13 @@ class Engine:
         import os
         s = dict(extra=self.extra, fps=self.fps)
         for name, var, default in self.env:
-            s[name] = type(default)(os.environ.get(var, default))
+            v = os.environ.get(var)
+            if v is None:
+                s[name] = default
+            elif isinstance(default, bool):   # bool('0') is True: parse flags explicitly
+                s[name] = v.strip().lower() in ('1', 'true', 'yes', 'on')
+            else:
+                s[name] = type(default)(v)
         return s
 
     @property

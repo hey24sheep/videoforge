@@ -200,7 +200,12 @@ def run_gen(module, jobs, timeout=None, check=True, persistent=None):
         try:
             with s:
                 for line in f:
-                    r = json.loads(line)
+                    try:
+                        r = json.loads(line)
+                    except ValueError:   # a line cut off by a dying worker: no result for it
+                        continue
+                    if not isinstance(r, dict):
+                        continue
                     if r.get('done'):
                         if r.get('error'):
                             results.setdefault('_error', r['error'])

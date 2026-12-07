@@ -138,14 +138,14 @@ def _k6_fakes(monkeypatch, tmp, engine_ok=True, k6_exc=None):
             else:
                 errors[j['out']] = f'{E.name}: RuntimeError: no video'
 
-    def run(args, **kw):
+    def run(cmd, name, log, on_line, env=None):   # k6._run_watched for the k6_batch child
         order.append('k6')
         if k6_exc:
-            raise k6_exc
-        for j in json.load(open(args[3])):
+            return f'exited 1 ({k6_exc!r})'
+        for j in json.load(open(cmd[3])):
             open(j['out'], 'w').close()
     monkeypatch.setattr(k6, '_engine_clips', eng)
-    monkeypatch.setattr(proc, 'run', run)
+    monkeypatch.setattr(k6, '_run_watched', run)
     return order
 
 
@@ -536,3 +536,75 @@ def test_gen_worker_crash_keeps_earlier_take(monkeypatch, gen_env):
     spec = _spec(gen_env.tmp, [shot])
     stages.generate(spec, ['short'], log=lambda *a: None, retries=1)
     assert os.path.basename(spec['shots'][0]['gen']['_take']['raw']) == 'w0.mp4'
+
+
+def test_engine_result_lines_cannot_poison_other_keys(monkeypatch, tmp_path):
+    """A 1-based or negative `i`, an `out` naming another job's file, `seconds: null` or `i: "0"`: no clip lands under
+    another job's key and nothing raises."""
+    from vf import engines
+    jobs = [dict(JOB, out=str(tmp_path / 'a.mp4')), dict(JOB, out=str(tmp_path / 'b.mp4'))]
+    open(jobs[0]['out'] + '.part.mp4', 'w').write('A')
+    lines = [json.dumps(dict(i=-1, ok=True)) + '\n', json.dumps(dict(i=2, ok=True)) + '\n',
+             json.dumps(dict(i='0', ok=True)) + '\n',
+             json.dumps(dict(i=1, ok=True, out=jobs[0]['out'] + '.part.mp4')) + '\n',
+             json.dumps(dict(i=0, ok=True, seconds=None)) + '\n']
+    _runner(monkeypatch, lines)
+    errs = {}
+    k6._engine_clips(engines.get('ltx'), jobs, lambda *a: None, errs)
+    assert open(jobs[0]['out']).read() == 'A'
+    assert not os.path.exists(jobs[1]['out']) and 'wrote no file' in errs[jobs[1]['out']]
+
+
+def test_k6_failed_line_reason_reaches_reroll_decision(monkeypatch, tmp_path):
+    from vf import gpulock
+    monkeypatch.setattr(gpulock, 'gpu_lock', lambda *a, **k: contextlib.nullcontext())
+    monkeypatch.setattr(k6, '_fhash', lambda p: f'H({p})')
+    monkeypatch.setattr(k6, '_fhash_legacy', lambda p: f'H({p})')
+    monkeypatch.setattr(bridge, 'stop_gen', lambda: None)
+
+    def run(cmd, name, log, on_line, env=None):
+        j = json.load(open(cmd[3]))[0]
+        on_line(f"FAILED {j['id']}: 480x864x121 does not fit in the 6.9 GB sampling cap\n")
+    monkeypatch.setattr(k6, '_run_watched', run)
+    errs = {}
+    res = k6.clips([dict(JOB)], log=lambda *a: None, errors=errs)
+    assert res[0][0] is None and 'does not fit' in errs[0]
+    assert not stages._seed_fixable(errs[0])
+    assert stages._seed_fixable('k6 clip failed (see the FAILED line in the log)')
+    assert stages._seed_fixable('render of room_zoom.png drifted') and not stages._seed_fixable('CUDA OOM')
+
+
+def test_identical_jobs_made_once(monkeypatch, tmp_path):
+    order = _k6_fakes(monkeypatch, tmp_path)
+    seen = []
+    real = k6._run_watched
+
+    def run(cmd, *a, **k):
+        seen.append(len(json.load(open(cmd[3]))))
+        return real(cmd, *a, **k)
+    monkeypatch.setattr(k6, '_run_watched', run)
+    res = k6.clips([dict(JOB), dict(JOB)], log=lambda *a: None)
+    assert seen == [1] and res[0][0] == res[1][0] and os.path.exists(res[0][0])
+
+
+def test_k6_env_settings_key_only_when_changed(monkeypatch):
+    for v in ('K6_DECODE', 'K6_PRELIFT', 'K6_ATTN', 'K6_STEPS'):
+        monkeypatch.delenv(v, raising=False)
+    monkeypatch.setattr(k6, '_fhash', lambda p: 'H')
+    base = k6._clip_key_new(dict(JOB), 'bf16')
+    monkeypatch.setenv('K6_DECODE', 'vae')
+    assert k6._clip_key_new(dict(JOB), 'bf16') == base
+    monkeypatch.setenv('K6_DECODE', 'tae')
+    assert k6._clip_key_new(dict(JOB), 'bf16') != base
+    monkeypatch.delenv('K6_DECODE')
+    monkeypatch.setenv('K6_STEPS', '8')
+    assert k6._clip_key_new(dict(JOB), 'bf16') == k6._clip_key_new(dict(JOB, steps=8), 'bf16') != base
+
+
+def test_bool_engine_env(monkeypatch):
+    from vf import engines
+    E = engines.Engine('b', 'B', 'b|v1', 'batch', 'gen', 'm', 24, env=(('flag', 'VF_XFLAG', False),))
+    monkeypatch.setenv('VF_XFLAG', '0')
+    off = E.settings()['flag']
+    monkeypatch.setenv('VF_XFLAG', '1')
+    assert off is False and E.settings()['flag'] is True

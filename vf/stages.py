@@ -392,13 +392,14 @@ def _run_judge(bridge, spec, shots_clips, log):
 
 # errors a new seed cannot fix (memory, a runner or worker that died): re-rolling them only repeats the model load
 # and the failure. The shot keeps its best earlier take, or the build stops naming it.
-_NO_REROLL = ('out of memory', 'oom', 'runner did not start', 'runner exited', 'gen worker failed', 'silent for',
-              'hung after', 'batch failed')
+_NO_REROLL = ('out of memory', 'outofmemory', 'does not fit in the', 'did not start', 'runner exited',
+              'gen worker failed', 'silent for', 'hung after', 'batch failed')
 
 
 def _seed_fixable(err):
+    import re
     e = (err or '').lower()
-    return not any(w in e for w in _NO_REROLL)
+    return not (any(w in e for w in _NO_REROLL) or re.search(r'\boom\b', e))
 
 
 UNJUDGED_PENALTY = 1.0  # score added to a take the judge could not check: a judged clean take is preferred
@@ -441,11 +442,10 @@ def generate(spec, formats, log=print, retries=None):
     from .gen import bridge
     from . import engines
     for s in shots:   # an unknown engine stops here, before keyframes and talking shots spend GPU time
-        if (s['gen'].get('profile') or (spec.get('gen') or {}).get('profile')) == 'k6' or s['gen'].get('engine'):
-            try:
-                engines.get(s['gen'].get('engine') or (spec.get('gen') or {}).get('engine'))
-            except ValueError as e:
-                raise ValueError(f"shot {s['id']}: {e}") from None
+        try:          # (the same check _video_jobs makes later through _engine, for every profile)
+            engines.get(s['gen'].get('engine'))
+        except ValueError as e:
+            raise ValueError(f"shot {s['id']}: {e}") from None
     motion = spec.get('motion') or {}
     keyframes(spec, formats, log)
     # `gen: {talk: ...}` (vf/talk.py): InfiniteTalk acts the line; runs first because it moves shot boundaries, and

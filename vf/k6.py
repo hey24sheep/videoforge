@@ -189,8 +189,31 @@ def _clip_key_new(j, prec=None):
         return _key(CLIP_KEY, E.name, E.version, _num(E.settings()), _fhash(j['image']), j['prompt'],
                     _num(j['seed']), _num(j['frames']), _num(j['width']), _num(j['height']),
                     _fhash(j['last_image']) if j.get('last_image') and E.last_image else None)
-    return _key(CLIP_KEY, 'k6', K6_VERSION, dict(prec=prec), _fhash(j['image']), j['prompt'], _num(j['seed']),
-                _num(j['frames']), _num(j['width']), _num(j['height']), _num(j.get('steps', 6)))
+    env = _k6_env()
+    steps = j.get('steps', env.pop('steps', 6))
+    parts = (CLIP_KEY, 'k6', K6_VERSION, dict(prec=prec), _fhash(j['image']), j['prompt'], _num(j['seed']),
+             _num(j['frames']), _num(j['width']), _num(j['height']), _num(steps))
+    return _key(*parts, _num(env)) if env else _key(*parts)   # all defaults: the key is the same as without them
+
+
+# vf/gen/k6_batch.py settings that change the clip; a key carries only the ones set away from these defaults
+_K6_ENV = (('decode', 'K6_DECODE', 'vae'), ('prelift', 'K6_PRELIFT', 2.0), ('attn', 'K6_ATTN', 'sage'),
+           ('steps', 'K6_STEPS', 6))
+
+
+def _k6_env():
+    out = {}
+    for name, var, default in _K6_ENV:
+        v = os.environ.get(var)
+        if v is None:
+            continue
+        try:
+            v = type(default)(v)
+        except ValueError:
+            continue   # k6_batch would refuse it too
+        if v != default:
+            out[name] = v
+    return out
 
 
 def _clip_key_legacy(j, prec=None):
@@ -272,86 +295,106 @@ def _engine_clips(E, jobs, log, errors):
                     **({'last_image': j['last_image']} if j.get('last_image') and E.last_image else {}))
                for j in jobs], open(jf, 'w'))
     from .gpulock import gpu_lock
-    from .proc import _kill_tree
-    import sys, threading
-    with gpu_lock(f'vf {E.name}'):
+
+    def on_line(line):
+        """One stdout line: a result for one job (JSON with a valid integer `i`), else the runner's own log."""
         try:
-            p = subprocess.Popen([E.python, '-m', E.module, jf], cwd=ROOT, stdout=subprocess.PIPE,
-                                 stderr=subprocess.PIPE, text=True, errors='replace')
-        except OSError as e:  # the engine's venv is missing: every clip of this batch fails, the build decides
-            for j in jobs:
-                errors.setdefault(j['out'], f'{E.name} runner did not start ({type(e).__name__}: {e})')
-            log(f'    {E.name}: runner did not start ({type(e).__name__}: {e})')
-            shutil.rmtree(tdir, ignore_errors=True)
+            r = json.loads(line) if line.startswith('{') else None
+            i = r.get('i') if isinstance(r, dict) else None
+            ok_i = isinstance(i, int) and not isinstance(i, bool) and 0 <= i < len(jobs)
+        except ValueError:
+            r, ok_i = None, False
+        if not ok_i:
+            if line.strip():
+                log(f'    {E.name}: {line.rstrip()}')
             return
-        # idle watchdog, not a wall clock: a thermal pause prints a line every 5 min (vf.thermal.wait_cool), so only a
-        # runner silent on stdout AND stderr for ENGINE_IDLE_S is hung (a clip takes ~1-10 min)
-        last = [time.time()]
-        done = threading.Event()
-        killed = []
-
-        def pump_err():
-            for line in p.stderr:
-                last[0] = time.time()
-                sys.stderr.write(line)
-
-        def dog():
-            while not done.wait(min(10.0, max(ENGINE_IDLE_S / 10, 0.05))):
-                if time.time() - last[0] > ENGINE_IDLE_S:
-                    killed.append(1)
-                    log(f'    {E.name}: no output for {ENGINE_IDLE_S} s: runner killed')
-                    _kill_tree(p)
-                    return
-        threads = [threading.Thread(target=pump_err, daemon=True), threading.Thread(target=dog, daemon=True)]
-        for t in threads:
-            t.start()
+        j = jobs[i]
+        part = j['out'] + '.part.mp4'
         try:
-            for line in p.stdout:  # one JSON line per finished clip; anything else is the runner's own log
-                last[0] = time.time()
-                try:
-                    r = json.loads(line) if line.startswith('{') else None
-                    j = jobs[int(r['i'])] if isinstance(r, dict) else None
-                except (ValueError, KeyError, IndexError, TypeError):
-                    r = j = None
-                if j is None:
-                    if line.strip():
-                        log(f'    {E.name}: {line.rstrip()}')
-                    continue
-                if r.get('ok'):
-                    src = r.get('out') if r.get('out') and os.path.exists(r['out']) else j['out'] + '.part.mp4'
-                    if os.path.exists(src):
-                        os.replace(src, j['out'])
-                        log(f"    {E.name} clip {r['i'] + 1}/{len(jobs)} {r.get('seconds', 0):.0f}s")
-                    else:
-                        errors[j['out']] = f'{E.name} reported ok but wrote no file'
-                        log(f"    {E.name} clip {r['i'] + 1} failed: reported ok but wrote no file")
-                    # no finishing in parallel: the generator holds the GPU (2026-11-02: both crawl)
-                else:
-                    errors[j['out']] = f"{E.name}: {r.get('error')}"
-                    log(f"    {E.name} clip {r['i'] + 1} failed: {r.get('error')}")
+            secs = float(r.get('seconds') or 0)
+        except (TypeError, ValueError):
+            secs = 0.0
+        if r.get('ok'):
+            # only the job's own file counts: an `out` naming another job's file must never land under this key
+            src = r.get('out') if r.get('out') in (part, j['out']) else part
+            if src and os.path.exists(src):
+                os.replace(src, j['out'])
+                errors.pop(j['out'], None)
+                log(f"    {E.name} clip {i + 1}/{len(jobs)} {secs:.0f}s")
+            else:
+                errors[j['out']] = f'{E.name} reported ok but wrote no file'
+                log(f"    {E.name} clip {i + 1} failed: reported ok but wrote no file")
+            # no finishing in parallel: the generator holds the GPU (2026-11-02: both crawl)
+        else:
+            errors[j['out']] = f"{E.name}: {r.get('error')}"
+            log(f"    {E.name} clip {i + 1} failed: {r.get('error')}")
+
+    try:
+        with gpu_lock(f'vf {E.name}'):
+            rc = _run_watched([E.python, '-m', E.module, jf], E.name, log, on_line)
+    except (OSError, TimeoutError) as e:   # the venv is missing, or the GPU lock never came free
+        rc = f'did not start ({type(e).__name__}: {e})'
+    finally:
+        shutil.rmtree(tdir, ignore_errors=True)
+        for j in jobs:  # a killed runner's half-written clip: the next attempt has another key, nothing reuses it
             try:
-                rc = p.wait(timeout=600)
-            except subprocess.TimeoutExpired:  # stdout closed but the process hangs on teardown
+                os.remove(j['out'] + '.part.mp4')
+            except OSError:
+                pass
+    if rc:
+        log(f'    {E.name}: runner {rc}')
+        for j in jobs:
+            if not os.path.exists(j['out']):
+                errors.setdefault(j['out'], f'{E.name} runner {rc}')
+
+
+def _run_watched(cmd, name, log, on_line, env=None):
+    """Run a generator child, feed each stdout line to on_line, copy stderr through. Idle watchdog, not a wall clock:
+    a thermal pause prints a line every 5 min (vf.thermal.wait_cool), so only a child silent on stdout AND stderr for
+    ENGINE_IDLE_S is hung (a clip takes ~1-10 min). Returns None on exit 0, else a reason ('exited 3', 'silent for
+    ... (killed)', ...). Raises OSError when the child cannot start; kills the child on any exception."""
+    import sys, threading
+    from .proc import _kill_tree
+    p = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors='replace',
+                         env=env)
+    last = [time.time()]
+    done = threading.Event()
+    killed = []
+
+    def pump_err():
+        for line in p.stderr:
+            last[0] = time.time()
+            sys.stderr.write(line)
+
+    def dog():
+        while not done.wait(min(10.0, max(ENGINE_IDLE_S / 10, 0.05))):
+            if time.time() - last[0] > ENGINE_IDLE_S:
+                killed.append(1)
+                log(f'    {name}: no output for {ENGINE_IDLE_S} s: killed')
                 _kill_tree(p)
-                rc = 'hung after its last clip (killed)'
-            if killed:
-                rc = f'silent for {ENGINE_IDLE_S} s (killed)'
-            if rc:
-                log(f'    {E.name}: runner exited {rc}')
-                for j in jobs:
-                    if not os.path.exists(j['out']):
-                        errors.setdefault(j['out'], f'{E.name} runner exited {rc}')
-        except BaseException:
-            _kill_tree(p)  # never leave a generator child running after the lock is released
-            raise
-        finally:
-            done.set()
-            shutil.rmtree(tdir, ignore_errors=True)
-            for j in jobs:  # a killed runner's half-written clip: the next attempt has another key, nothing reuses it
-                try:
-                    os.remove(j['out'] + '.part.mp4')
-                except OSError:
-                    pass
+                return
+    for t in (threading.Thread(target=pump_err, daemon=True), threading.Thread(target=dog, daemon=True)):
+        t.start()
+    try:
+        for line in p.stdout:
+            last[0] = time.time()
+            try:
+                on_line(line)
+            except Exception as e:   # one odd line must never cost the rest of the batch
+                log(f'    {name}: could not read a line ({type(e).__name__}: {e}): {line.rstrip()[:200]}')
+        try:
+            rc = p.wait(timeout=600)
+        except subprocess.TimeoutExpired:  # stdout closed but the process hangs on teardown
+            _kill_tree(p)
+            return 'hung after its last clip (killed)'
+        if killed:
+            return f'silent for {ENGINE_IDLE_S} s (killed)'
+        return f'exited {rc}' if rc else None
+    except BaseException:
+        _kill_tree(p)  # never leave a generator child running after the lock is released
+        raise
+    finally:
+        done.set()
 
 
 def _free_worker(log):
@@ -382,7 +425,7 @@ def clips(jobs, log=print, on_clip=None, errors=None):
         out = os.path.join(d, k + '.mp4')
         outs.append(out)
         touch(out)  # vf/gc.py: raw takes of this build (re-roll decisions replay from them) are kept
-        if not os.path.exists(out):
+        if not os.path.exists(out) and all(t['out'] != out for t in todo):   # two identical jobs: made once
             todo.append(dict(j, id=k, out=out))
     told = set()
     why = {}  # out path -> reason it is missing
@@ -409,21 +452,32 @@ def clips(jobs, log=print, on_clip=None, errors=None):
         jf = os.path.join(tdir, 'jobs.json')
         json.dump(todo, open(jf, 'w'))
         from .gpulock import gpu_lock
-        from .proc import run
+        import sys
+        ids = {j['id']: j['out'] for j in todo}
+
+        def on_k6(line):
+            sys.stdout.write(line)   # the build log keeps k6_batch's lines as they were (vf/progress.py reads them)
+            sys.stdout.flush()
+            if line.startswith('FAILED '):   # "FAILED <id>: <reason>": the reason decides whether a re-roll can help
+                cid, _, msg = line[7:].partition(': ')
+                if cid in ids:
+                    why[ids[cid]] = f'k6: {msg.strip()}'
         try:
             with gpu_lock('vf k6'):
                 # no tell() while generating: the full-VAE decode reserves ~6.3 GB, so finishing a clip (VSR + frame
                 # generation) on the GPU at the same time overflows the 8 GB card and both stall (2026-11-02, 30 min)
-                run([GEN_PY, '-m', 'vf.gen.k6_batch', jf], timeout=900 * len(todo) + 2700, cwd=ROOT,
-                    env=dict(os.environ, K6_PREC=K6_PREC))  # hi-res ~10 min/clip + an encode pass
-        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as e:
-            # k6_batch exits 0 when single clips fail (FAILED lines); non-zero = the whole batch (encode refused,
-            # model load, crash). Its clips are missing; the caller keeps earlier takes or stops with the shot names.
-            log(f'  k6: batch failed ({type(e).__name__}: {e})')
-            for j in todo:
-                why.setdefault(j['out'], f'k6 batch failed ({type(e).__name__}: {e})')
+                rc = _run_watched([GEN_PY, '-m', 'vf.gen.k6_batch', jf], 'k6', log, on_k6,
+                                  env=dict(os.environ, K6_PREC=K6_PREC))
+        except (OSError, TimeoutError) as e:
+            rc = f'did not start ({type(e).__name__}: {e})'
         finally:
             shutil.rmtree(tdir, ignore_errors=True)
+        if rc:
+            # k6_batch exits 0 when single clips fail (FAILED lines); anything else = the whole batch (encode refused,
+            # model load, crash). Its clips are missing; the caller keeps earlier takes or stops with the shot names.
+            log(f'  k6: batch failed ({rc})')
+            for j in todo:
+                why.setdefault(j['out'], f'k6 batch failed ({rc})')
         for j in todo:
             if not os.path.exists(j['out']):
                 why.setdefault(j['out'], 'k6 clip failed (see the FAILED line in the log)')
