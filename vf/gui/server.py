@@ -251,8 +251,7 @@ def episode(rel):
                 try:
                     pk = _picks(d).get('keyframes') or {}
                     shots = [dict(shot=x['shot'], image=_rel(x['image']) if x.get('image') else None,
-                                  seed=pk.get(x['shot'], x.get('seed')), pinned=x['shot'] in pk,
-                                  auto_seed=x.get('auto_seed', 1), made_seed=x.get('seed'))
+                                  reroll=int(pk.get(x['shot']) or 0), made=int(x.get('reroll') or 0))
                              for x in json.load(open(kj, encoding='utf-8'))]
                     info['preview'] = dict(info['preview'] or {}, shots=shots)
                 except (ValueError, KeyError, TypeError):

@@ -4,8 +4,8 @@ Stored next to episode.yaml in picks.yaml (a generated episode.yaml is rewritten
 
   takes:                     # voicedir line key -> take file (out/voices.json lists both)
     3f9c0a...: 3f9c0a..._04.wav
-  keyframes:                 # shot id -> keyframe_seed (same as `keyframe_seed:` on the shot; this wins)
-    s03: 12
+  keyframes:                 # shot id -> re-roll count: new stills, same best-of-N / cast gate (gen.keyframe_reroll)
+    s03: 2
 
 An unknown or stale pick is ignored (the line's text changed -> new key; the take list changed -> no such file).
 `vf pick` sets and clears them; the GUI uses it.
@@ -42,11 +42,45 @@ def _save(root, d):
 
 
 def apply_keyframes(spec):
-    """Pinned keyframe seeds onto the shots' gen (spec.load calls this; no picks file = nothing changes)."""
+    """Re-roll counts onto the shots' gen (spec.load calls this; no picks file = nothing changes)."""
     kf = load(spec['root']).get('keyframes') or {}
     for s in spec['shots']:
-        if s.get('gen') and s['id'] in kf:
-            s['gen']['keyframe_seed'] = int(kf[s['id']])
+        if s.get('gen') and kf.get(s['id']):
+            s['gen']['keyframe_reroll'] = int(kf[s['id']])
+
+
+def _sync_voices(root, key, pin):
+    """Mark a pick in out/voices.json as `pending` (the mix and autolayout still use `wav` until vf voices runs)."""
+    import json
+    p = os.path.join(root, 'out', 'voices.json')
+    try:
+        rows = json.load(open(p, encoding='utf-8'))
+    except (OSError, ValueError):
+        return
+    for r in rows:
+        if r.get('key') == key:
+            cur = os.path.basename(r.get('wav') or '').split('_pick_')[-1]
+            want = pin or r.get('auto')
+            if want and want != cur:
+                r['pending'] = want
+            else:
+                r.pop('pending', None)
+    with open(p + '.tmp', 'w', encoding='utf-8') as f:
+        json.dump(rows, f, indent=1)
+    os.replace(p + '.tmp', p)
+
+
+def write_keyframes(spec, shots):
+    """out/keyframes.json: every gen shot's keyframe and re-roll count (GUI per-shot cards). Best effort."""
+    import json
+    try:
+        os.makedirs(os.path.join(spec['root'], 'out'), exist_ok=True)
+        rows = [dict(shot=s['id'], image=s['gen'].get('_image'), reroll=int(s['gen'].get('keyframe_reroll', 0)),
+                     seed=s['gen'].get('keyframe_seed')) for s in shots if s.get('gen')]
+        with open(os.path.join(spec['root'], 'out', 'keyframes.json'), 'w', encoding='utf-8') as f:
+            json.dump(rows, f, indent=1)
+    except (OSError, TypeError, ValueError):
+        pass
 
 
 def main(argv):
@@ -56,7 +90,8 @@ def main(argv):
     ap.add_argument('episode', help='episode folder or episode.yaml')
     ap.add_argument('kind', choices=['take', 'keyframe'])
     ap.add_argument('key', help='take: the line key (out/voices.json "key"); keyframe: the shot id')
-    ap.add_argument('value', nargs='?', help='take: the take file name; keyframe: the seed. Leave out with --clear')
+    ap.add_argument('value', nargs='?', help='take: the take file name; keyframe: the re-roll count (1, 2, ...). '
+                    'Leave out with --clear')
     ap.add_argument('--clear', action='store_true', help='forget this pick (back to the automatic choice)')
     a = ap.parse_args(argv)
     root = a.episode if os.path.isdir(a.episode) else os.path.dirname(os.path.abspath(a.episode))
@@ -69,8 +104,9 @@ def main(argv):
     if a.kind == 'keyframe' and val is not None:
         try:
             val = int(val)
-        except ValueError:
-            raise ui.UsageError(f'seed must be a whole number, not {val!r} (e.g. vf pick ep02 keyframe s03 12)')
+            assert val >= 1
+        except (ValueError, AssertionError):
+            raise ui.UsageError(f're-roll count must be 1 or more, not {val!r} (e.g. vf pick ep02 keyframe s03 1)')
     if a.kind == 'take' and val is not None and (os.path.basename(val) != val or not val.startswith(a.key + '_')):
         raise ui.UsageError(f'{val!r} is not a take of line {a.key}: use a take file name from out/voices.json')
     d = load(root)
@@ -81,7 +117,9 @@ def main(argv):
         m[a.key] = val
     d[sect] = m
     _save(root, d)
-    what = 'take' if a.kind == 'take' else 'keyframe seed'
+    if a.kind == 'take':
+        _sync_voices(root, a.key, val)
+    what = 'take' if a.kind == 'take' else 'keyframe re-roll'
     ui.ok(f'{a.key}: automatic {what}' if a.clear else f'{a.key}: {what} {val}')
     ui.next_step(f'vf voices {a.episode}' if a.kind == 'take' else f'vf keyframes {a.episode} --formats short')
     return 0

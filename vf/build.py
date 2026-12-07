@@ -266,6 +266,8 @@ def _build(path, formats, preview=False, force=False):
               flush=True)
         t = time.time()
         n = generate(spec, formats)
+        from .picks import write_keyframes
+        write_keyframes(spec, spec['shots'])
         print(f'ai stage: {n} shot(s) in {time.time() - t:.1f}s (cached results return instantly)')
         takes = {s['id']: s['gen'].get('_take') for s in spec['shots'] if s.get('gen')}
         os.makedirs(os.path.join(spec['root'], 'out'), exist_ok=True)
@@ -603,9 +605,8 @@ def main(argv=None):
         out = os.path.join(spec['root'], 'out', 'keyframes_sheet.jpg')
         os.makedirs(os.path.dirname(out), exist_ok=True)
         contact_sheet([(s['id'], p) for s, p in got], out)
-        json.dump([dict(shot=s['id'], image=p, seed=s['gen'].get('keyframe_seed'),
-                        auto_seed=int(s['gen'].get('seed', 1))) for s, p in got],
-                  open(os.path.join(spec['root'], 'out', 'keyframes.json'), 'w'), indent=1)   # GUI: per-shot re-roll
+        from .picks import write_keyframes
+        write_keyframes(spec, [s for s, _ in got])   # GUI: per-shot re-roll cards
         ui.table(['shot', 'keyframe'], [(s['id'], p) for s, p in got])
         ui.ok(f'sheet: {out}')
         ui.next_step(f'look at the sheet; re-roll a frame with keyframe_seed:, then '

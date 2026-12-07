@@ -305,7 +305,9 @@ def t2i_jobs(spec, s, formats, r=0):
     W, H = _kf_size(formats, g)
     pinned = 'keyframe_seed' in g
     k = 1 if pinned else int(g.get('cast_candidates', 2))
-    seed0 = int(g.get('keyframe_seed', g.get('seed', 1))) + (0 if pinned else r * 1000)
+    from .stages import REROLL
+    seed0 = int(g.get('keyframe_seed', g.get('seed', 1))) + (0 if pinned else r * 1000) \
+        + REROLL * int(g.get('keyframe_reroll', 0))
     p = wrap_prompt(shot_style(spec.get('style'), g), g['keyframe'], _chars(spec), kind='keyframe')
     return [dict(prompt=p, width=W, height=H, seed=seed0 + c * 101) for c in range(k)]
 

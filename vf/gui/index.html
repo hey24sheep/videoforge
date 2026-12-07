@@ -730,12 +730,12 @@ function panel(s) {
     case 'keyframes':
       action = `${fmtPicker(s.id, 'Clip shape: which formats?')}<div class="row">${encBox(s.id)}</div>${runBtn('Make keyframes')}`;
       if (s.preview?.shots?.length) {
-        const changed = s.preview.shots.filter(k => k.seed !== k.made_seed).length;
-        prev = `<p class="sub" style="margin:0">${changed ? `${changed} frame${changed > 1 ? 's' : ''} set to re-roll: <b>Make keyframes</b> draws ${changed > 1 ? 'them' : 'it'} (the others come from the cache).` : 'Not right? Re-roll that one frame; the rest stay.'}</p>
-        <div class="kfs">${s.preview.shots.map(k => { const cur = k.seed ?? k.auto_seed; const pend = k.seed !== k.made_seed;
+        const changed = s.preview.shots.filter(k => k.reroll !== k.made).length;
+        prev = `<p class="sub" style="margin:0">${changed ? `${changed} frame${changed > 1 ? 's' : ''} set to change: <b>Make keyframes</b> draws ${changed > 1 ? 'them' : 'it'} (the others come from the cache).` : 'Not right? Re-roll that one frame; the rest stay. A re-roll draws new stills and keeps the face check.'}</p>
+        <div class="kfs">${s.preview.shots.map(k => { const pend = k.reroll !== k.made;
           return `<figure class="kf${pend ? ' pend' : ''}">${k.image ? `<img loading="lazy" src="${media(k.image)}&t=${s.mtime}" alt="Keyframe of shot ${esc(k.shot)}">` : '<div class="blank"></div>'}
-          ${pend ? '<span class="badge flag">Re-roll set</span>' : k.pinned ? '<span class="badge b-ok flag">Your pick</span>' : ''}<figcaption><b>${esc(k.shot)}</b><span class="tc">seed ${esc(cur)}</span>${k.pinned ? `<button class="linkbtn" type="button" data-pick="keyframe" data-key="${esc(k.shot)}" data-clear="1" aria-label="Back to the automatic keyframe for ${esc(k.shot)}">Reset</button>` : ''}</figcaption>
-          <button class="btn reroll" type="button" data-pick="keyframe" data-key="${esc(k.shot)}" data-value="${cur + 1}" aria-label="Re-roll the keyframe of ${esc(k.shot)}">${ICON.redo} Re-roll</button></figure>`; }).join('')}</div>`;
+          ${pend ? `<span class="badge flag">${k.reroll ? 'Re-roll set' : 'Back to first draw'}</span>` : ''}<figcaption><b>${esc(k.shot)}</b><span class="tc">${k.reroll ? `re-roll ${k.reroll}` : 'first draw'}</span>${k.reroll ? `<button class="linkbtn" type="button" data-pick="keyframe" data-key="${esc(k.shot)}" data-clear="1" aria-label="Back to the first draw for ${esc(k.shot)}">Reset</button>` : ''}</figcaption>
+          <button class="btn reroll" type="button" data-pick="keyframe" data-key="${esc(k.shot)}" data-value="${k.reroll + 1}" aria-label="Re-roll the keyframe of ${esc(k.shot)}">${ICON.redo} Re-roll</button></figure>`; }).join('')}</div>`;
       } else
       prev = s.preview?.sheet ? `<p class="sub" style="margin:0">Select the sheet to zoom. Make keyframes again to get per-shot re-roll buttons.</p>
         <div class="sheet-wrap"><button type="button" class="btn ghost" id="sheet-btn" aria-pressed="false" style="padding:0;display:block;width:100%"><img class="sheet" id="sheet" src="${media(s.preview.sheet)}&t=${s.mtime}" alt="Keyframe contact sheet: the first frame of every AI shot"></button></div>`
@@ -798,7 +798,7 @@ function wirePanel() {
     b.disabled = true;
     const r = await api('/api/pick', {episode: EP.path, kind: b.dataset.pick, key: b.dataset.key, value: b.dataset.value, clear: !!b.dataset.clear});
     if (!r.ok) { b.disabled = false; return toast(r.error || 'The pick was not saved.', 'bad'); }
-    toast(b.dataset.pick === 'take' ? (b.dataset.clear ? 'Back to the automatic take' : 'Take kept') : (b.dataset.clear ? 'Back to the automatic keyframe' : 'Re-roll set'), 'ok',
+    toast(b.dataset.pick === 'take' ? (b.dataset.clear ? 'Back to the automatic take' : 'Take kept') : (b.dataset.clear ? 'Back to the first draw' : 'Re-roll set'), 'ok',
       b.dataset.pick === 'take' ? 'Saved in picks.yaml. The next voices run or build uses it.' : 'Saved in picks.yaml. Make keyframes to draw it.');
     loadEpisode(false);
   });

@@ -328,7 +328,8 @@ video are NOT caveman.
   tools answer `{ok, exit, output[, error]}`, failures `{ok: false, error, hint}`.
 - Fonts: off Windows the default Windows fonts fall back to DejaVu/Arial in vf/spec.py (Windows names, keys unchanged).
 - Picks (2026-12-07): `<episode>/picks.yaml` (`vf pick`, GUI "Use this take" / "Re-roll") pins a voicedir take per line key and a
-  `keyframe_seed` per shot (applied in spec.load; wins over the yaml). No file = nothing changes. Commit it with the episode.
+  re-roll count per shot (spec.load sets `gen.keyframe_reroll`: seeds + N*10007, best-of-N and cast re-rolls kept). No file =
+  nothing changes. A kept take shows as `pending` in out/voices.json until vf voices / a build. Commit it with the episode.
 - The command table is `vf/ui.py` GROUPS (overview, `vf -h`, descriptions, examples). Add a new command there.
 - Never edit vf/layers.py, render.py, gpu.py, captions.py, camera.py or enc.py for UI text: they are hashed into the
   render cache key (renderer_code), so any change re-renders every segment.
