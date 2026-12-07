@@ -127,6 +127,7 @@ def _k6_fakes(monkeypatch, tmp, engine_ok=True, k6_exc=None):
     monkeypatch.setattr(gpulock, 'gpu_lock', lambda *a, **k: contextlib.nullcontext())
     monkeypatch.setattr(k6, 'ROOT', str(tmp))
     monkeypatch.setattr(k6, '_fhash', lambda p: f'H({p})')
+    monkeypatch.setattr(k6, '_fhash_legacy', lambda p: f'H({p})')
     monkeypatch.setattr(bridge, 'stop_gen', lambda: order.append('stop'))
 
     def eng(E, jobs, log, errors):

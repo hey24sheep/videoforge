@@ -25,7 +25,7 @@ Models: Qwen3-TTS 1.7B (Apache-2.0, voice venv), Chatterbox (MIT, tts venv via t
 (MIT) + SpeechBrain ECAPA (Apache-2.0) in tools/voice_qc.py, Step-Audio-2-mini (Apache-2.0, 4-bit) in tools/judge_voice.py.
 Cached per line in cache/voicedir/<key>.wav (+ .json with the scores of every take).
 """
-import hashlib, json, os, shutil, subprocess, sys, time
+import glob, hashlib, json, os, shutil, subprocess, sys, time
 _AI = os.environ.get('VF_AI_ROOT', r'D:\claude_work\hero_film')  # root of the AI venvs, tools and models (README: Configuration)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -33,15 +33,76 @@ ENVS = os.path.join(_AI, 'tools', 'envs')
 PY = {'voice': os.path.join(ENVS, 'voice', 'Scripts', 'python.exe'),
       'tts': os.path.join(ENVS, 'tts', 'Scripts', 'python.exe'),
       'judge': os.path.join(ENVS, 'judge', 'Scripts', 'python.exe')}
-CACHE = os.path.join(ROOT, 'cache', 'voicedir')
+from .fhash import cache_dir as _cache_dir
+CACHE = _cache_dir('voicedir')
 VERSION = 'voicedir|v1'
 GATES = dict(naturalness=9.3, anchor=0.6, wer=0.0)
 QWEN_MODE = {'xvec': 'design_xvec', 'qclone': 'clone', 'design': 'design', 'qclone_instruct': 'clone_instruct'}
 
 
 def _fh(p):
-    st = os.stat(p)
-    return f'{os.path.abspath(p)}|{st.st_size}|{int(st.st_mtime)}'
+    """A file input of a line key = its CONTENT (vf/fhash.py): a moved repo or a restored archive keeps every take."""
+    from .fhash import content_hash
+    return content_hash(p)
+
+
+def _fh_legacy(p):
+    """FROZEN (keys made before 2026-12-07): absolute path | size | whole-second mtime."""
+    from .fhash import legacy_fh
+    return legacy_fh(p)
+
+
+def _num(x):
+    if isinstance(x, float) and not isinstance(x, bool):
+        r = round(x, 9)
+        return int(r) if r == int(r) else r
+    return x
+
+
+def line_key(text, direction, anchor, emotion, banned, character, takes, legacy=False):
+    """Cache key of one directed line. legacy=True: FROZEN old key (path + mtime of the anchor and the cloned refs).
+    The new key hashes file CONTENT; the yaml's own ref/xvec_ref path strings are left out (their content is in
+    voice/ref_wav). The order of `takes` stays in the key: take files are numbered by it and it breaks rank ties."""
+    if legacy:
+        return _key(VERSION, text, direction, _fh_legacy(anchor), sorted(emotion or []), sorted(banned or []), character,
+                    [{k: (_fh_legacy(x) if k in ('voice', 'ref_wav') else x) for k, x in tj.items()} for tj in takes])
+    return _key('voicedir|v2', text, direction, _fh(anchor), sorted(emotion or []), sorted(banned or []), character,
+                [{k: (_fh(x) if k in ('voice', 'ref_wav') else _num(x)) for k, x in tj.items()
+                  if k not in ('ref', 'xvec_ref')} for tj in takes])
+
+
+def _take_path(w):
+    """A take as stored in a line's JSON (absolute when written) -> where it is now (the cache may have moved)."""
+    q = os.path.join(CACHE, 'takes', os.path.basename(w))
+    return q if os.path.exists(q) or not os.path.exists(w) else w
+
+
+def _rename(name, old, new):
+    return new + name[len(old):] if name.startswith(old) else name
+
+
+def _adopt_line(k, lk, log):
+    """Line cached under its OLD key (before 2026-12-07): its takes, picks and JSON become reachable under the new key
+    (hard links + aliases, vf/fhash.adopt). Nothing is acted or judged again."""
+    from .fhash import adopt, atomic_write_json
+    if not lk or lk == k or os.path.exists(os.path.join(CACHE, k + '.json')):
+        return False
+    hit = False
+    for old in glob.glob(os.path.join(glob.escape(os.path.join(CACHE, 'takes')), glob.escape(lk) + '_*.wav')):
+        adopt(old, os.path.join(CACHE, 'takes', _rename(os.path.basename(old), lk, k)), log=None, what='voice take')
+        hit = True
+    for old in glob.glob(os.path.join(glob.escape(CACHE), glob.escape(lk) + '_pick_*.wav')):
+        rest = os.path.basename(old)[len(lk) + len('_pick_'):]
+        adopt(old, os.path.join(CACHE, f'{k}_pick_{_rename(rest, lk, k)}'), log=None, what='voice pick')
+    oj = os.path.join(CACHE, lk + '.json')
+    if os.path.exists(oj):
+        r = json.load(open(oj, encoding='utf-8'))
+        for t in r.get('takes', []) + ([r['pick']] if r.get('pick') else []):
+            t['wav'] = os.path.join(CACHE, 'takes', _rename(os.path.basename(t['wav']), lk, k))
+        atomic_write_json(os.path.join(CACHE, k + '.json'), r)
+        log(f"  voicedir: kept the takes of '{str(r.get('text', ''))[:40]}' (made under the old key {lk})")
+        hit = True
+    return hit
 
 
 def _key(*parts):
@@ -86,13 +147,14 @@ def plan(spec, lines, resolve):
                 else:
                     raise ValueError(f"voices.{d.get('who')}.direct: unknown engine {t['engine']}")
                 takes.append(tj)
-        key = _key(VERSION, text, direction, _fh(anchor), sorted(d.get('emotion') or []),
-                   sorted(dv.get('banned') or []), dv.get('character', ''),
-                   [{k: (_fh(x) if k in ('voice', 'ref_wav') else x) for k, x in tj.items()} for tj in takes])
+        ka = (text, direction, anchor, d.get('emotion'), dv.get('banned'), dv.get('character', ''), takes)
+        key = line_key(*ka)
+        lkey = line_key(*ka, legacy=True)   # old key: adopt its takes, move picks.yaml pins made under it
         out.append((d, key, takes, dict(anchor=os.path.abspath(anchor), banned=[b.lower() for b in dv.get('banned') or []],
                                           avoid=[a.lower() for a in (dv.get('avoid') or []) + (d.get('avoid') or [])],
                                           emotion=[e.lower() for e in d.get('emotion') or []],
-                                          character=dv.get('character', ''), direction=direction, text=text)))
+                                          character=dv.get('character', ''), direction=direction, text=text,
+                                          legacy_key=lkey)))
     return out
 
 
@@ -150,8 +212,11 @@ def _rank(r):
 
 def direct(spec, lines, resolve, log=print):
     """Make, measure and pick a take for every directed line. Sets d['_wav']; returns the report rows."""
+    from .fhash import atomic_copy, atomic_write_json
     os.makedirs(os.path.join(CACHE, 'takes'), exist_ok=True)
     P = plan(spec, lines, resolve)
+    for d, k, takes, meta in P:
+        _adopt_line(k, meta.get('legacy_key'), log)
     todo = [(d, k, takes, meta) for d, k, takes, meta in P if not os.path.exists(os.path.join(CACHE, k + '.json'))]
     rows = []
     if todo:
@@ -185,7 +250,7 @@ def direct(spec, lines, resolve, log=print):
                                                           'seed') if tj.get(x) is not None} for tj in cbox])
             for tj, r in zip(cbox, res):
                 if r.get('ok', True) and r.get('out'):
-                    shutil.copyfile(r['out'], tj['out'])
+                    atomic_copy(r['out'], tj['out'])   # a take file is reused whenever it exists: never half-written
             try:
                 stop_gen()   # the judge needs ~6.7 GB of the card next
             except Exception:
@@ -214,25 +279,32 @@ def direct(spec, lines, resolve, log=print):
                                    anchor=q.get('anchor_sim'), heard=q.get('heard')))
             if not scored:
                 raise RuntimeError(f"voicedir: no take was made for line '{meta['text']}'")
-            json.dump(dict(text=meta['text'], who=d.get('who'), direction=meta['direction'], takes=scored),
-                      open(os.path.join(CACHE, k + '.json'), 'w'), indent=1)
+            atomic_write_json(os.path.join(CACHE, k + '.json'),
+                              dict(text=meta['text'], who=d.get('who'), direction=meta['direction'], takes=scored))
     from .picks import load as _load_picks
     pins = _load_picks(spec['root']).get('takes') or {}   # picks.yaml: the owner kept a take ("Use this take")
     for d, k, takes, meta in P:
         r = json.load(open(os.path.join(CACHE, k + '.json')))
         for t in r['takes']:
+            t['wav'] = _take_path(t['wav'])
             t['fails'] = _fails(t, meta)
         r['takes'].sort(key=_rank)
         pin = pins.get(k)
+        lk = meta.get('legacy_key')
+        if pin is None and lk and pins.get(lk):   # a pin made under the old line key: move it to the new key
+            pin = _rename(str(pins[lk]), lk, k)
+            from .picks import rekey_take
+            rekey_take(spec['root'], lk, k, pin)
+            pins[k] = pin
         pinned = any(os.path.basename(t['wav']) == pin for t in r['takes'])
         if pinned:
             r['takes'].sort(key=lambda t: os.path.basename(t['wav']) != pin)   # stable: the rest keep their rank
         p = r['pick'] = r['takes'][0]
         pick_wav = os.path.join(CACHE, f"{k}_pick_{os.path.basename(p['wav'])}")   # name changes with the pick
         if not os.path.exists(pick_wav):
-            shutil.copyfile(p['wav'], pick_wav)
+            atomic_copy(p['wav'], pick_wav)   # reused whenever it exists: a crash mid-copy must not leave half a take
         d['_wav'] = pick_wav
-        json.dump(r, open(os.path.join(CACHE, k + '.json'), 'w'), indent=1)
+        atomic_write_json(os.path.join(CACHE, k + '.json'), r)
         flag = bool(p['fails'])
         rows.append(dict(at=d.get('at'), who=d.get('who'), text=meta['text'], wav=d['_wav'], flagged=flag, direction=meta['direction'],
                          matches_direction=p.get('matches_direction'),

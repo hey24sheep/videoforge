@@ -54,7 +54,9 @@ Generic pipeline for the user's YouTube / Instagram series. Read README.md first
   - FP8 compute (`VF_FP8_COMPUTE=1`): -17 % per clip step, -32 % per keyframe, but measurably softer on
     structures (SSIM 0.825 vs 0.851): OFF by default (quality first). Own cache keys when on.
   - Over 8 GB VRAM Windows silently pages to system RAM and steps get 4-15x slower: keep the resident set < 8 GB.
-- Pass keyword args only, omit unset optionals (the cache keys on the arguments actually passed). Editing
+- Cache keys (2026-12-07, vf/fhash.py): files are keyed by CONTENT (sqlite stat cache `cache/_fhash.sqlite3`; keep it until
+  every episode has rebuilt once: it holds the old-key aliases), arguments are bound by name with defaults filled in. Old
+  path+mtime keys are tried second and adopted (hard link, `cache/_adopted.log`), never regenerated. Editing
   vf/gen/video.py, taehv.py or fetch_models.py invalidates every cached clip.
 - Shots use `gen:` blocks (vf/stages.py): keyframe/image -> i2v -> Real-ESRGAN upscale -> video layer.
   Episode/series `gen:` = defaults for every shot (e.g. `size: [1024, 576]`, `upscale: 0`). The only upscaler is

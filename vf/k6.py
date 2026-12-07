@@ -93,12 +93,128 @@ def _fin_code(engine=None):
 
 
 def _fhash(p):
-    st = os.stat(p)
-    return f'{os.path.abspath(p)}|{st.st_size}|{int(st.st_mtime)}'
+    """A file input of a key = its CONTENT (vf/fhash.py, stat-cached): moving or copying the repo keeps every key."""
+    from .fhash import content_hash
+    return content_hash(p)
+
+
+def _fhash_legacy(p):
+    """FROZEN (keys made before 2026-12-07): absolute path | size | whole-second mtime, the old path of an adopted file."""
+    from .fhash import legacy_fh
+    return legacy_fh(p)
 
 
 def _key(*parts):
     return hashlib.sha1(json.dumps(parts, sort_keys=True, default=str).encode()).hexdigest()[:24]
+
+
+def _num(x):
+    """New keys: numbers by value (24 == 24.0), floats to 9 places; recursive through lists and dicts."""
+    if isinstance(x, bool) or x is None:
+        return x
+    if isinstance(x, float):
+        r = round(x, 9)
+        return int(r) if r == int(r) else r
+    if isinstance(x, (list, tuple)):
+        return [_num(v) for v in x]
+    if isinstance(x, dict):
+        return {str(k): _num(v) for k, v in x.items()}
+    return x
+
+
+def _adopt(d, old_k, new_k, what):
+    from .fhash import adopt
+    adopt(os.path.join(d, old_k + '.mp4'), os.path.join(d, new_k + '.mp4'), what=what)
+    return new_k
+
+
+CLIP_KEY = 'clip|v2'   # new clip keys: content of the stills, engine settings and precision are part of the key
+# What the old (pre 2026-12-07) clip keys implied about the engine settings: an old entry is only reused when the
+# current settings are still these (the old keys held no settings: a changed LoRA / step count would have hit them).
+_LEGACY_SETTINGS = {
+    'wan': dict(extra=dict(profile='fast'), fps=24),
+    'ltx': dict(extra={}, fps=24, model='ltx2_25_22B_distilled', steps=8),
+    'wan22': dict(extra=dict(model='i2v_2_2', round=4, fps=16, wgp=dict(
+        num_inference_steps=4, guidance_phases=2, switch_threshold=900, guidance_scale=1, guidance2_scale=1,
+        flow_shift=5, sample_solver='euler', activated_loras=['wan22_i2v_lightning_seko_v1_high.safetensors',
+                                                            'wan22_i2v_lightning_seko_v1_low.safetensors'],
+        loras_multipliers='1;0 0;1')), fps=16),
+}
+_ENGINE_VERSION = {'wan': WAN_VERSION, 'ltx': LTX_VERSION, 'wan22': WAN22_VERSION}
+
+
+def _engine_settings(eng):
+    """Everything that changes an engine's output besides the job itself (canonical, JSON-able)."""
+    from .engines import get
+    E = get(eng)
+    s = dict(extra=E.extra, fps=E.fps)
+    if eng == 'ltx':   # read by vf/gen/ltx_batch.py in the child (same environment)
+        s.update(model=os.environ.get('VF_LTX_MODEL', 'ltx2_25_22B_distilled'),
+                 steps=int(os.environ.get('VF_LTX_STEPS', 8)))
+    return s
+
+
+def _clip_key_new(j, prec=None):
+    eng = j.get('engine')
+    if eng in _ENGINE_VERSION:
+        return _key(CLIP_KEY, eng, _ENGINE_VERSION[eng], _num(_engine_settings(eng)), _fhash(j['image']), j['prompt'],
+                    _num(j['seed']), _num(j['frames']), _num(j['width']), _num(j['height']),
+                    _fhash(j['last_image']) if j.get('last_image') and eng == 'wan22' else None)
+    return _key(CLIP_KEY, 'k6', K6_VERSION, dict(prec=prec), _fhash(j['image']), j['prompt'], _num(j['seed']),
+                _num(j['frames']), _num(j['width']), _num(j['height']), _num(j.get('steps', 6)))
+
+
+def _clip_key_legacy(j, prec=None):
+    """FROZEN: the key the old clips() block made (k6: the fp8 key, or the bf16 one for prec='bf16'). None when the
+    current engine settings differ from what the old key stood for."""
+    eng = j.get('engine')
+    f = _fhash_legacy
+    if eng in _ENGINE_VERSION:
+        if _engine_settings(eng) != _LEGACY_SETTINGS[eng]:
+            return None
+        if eng == 'wan22':
+            return _key(WAN22_VERSION, f(j['image']), j['prompt'], j['seed'], j['frames'], j['width'], j['height'],
+                        f(j['last_image']) if j.get('last_image') else None)
+        return _key(_ENGINE_VERSION[eng], f(j['image']), j['prompt'], j['seed'], j['frames'], j['width'], j['height'])
+    args = (f(j['image']), j['prompt'], j['seed'], j['frames'], j['width'], j['height'], j.get('steps', 6))
+    return _key(K6_VERSION_BF16 if prec == 'bf16' else K6_VERSION, *args)
+
+
+def _clip_key(j, d):
+    """Cache key of one raw clip in folder d. New key first; then the old key, adopted under the new one (hard link,
+    nothing regenerated). K6 precision: bf16 reuses a clip made in fp8store first (as before 2026-12-07, so approved
+    episodes stay identical); int8 (and any other) has its own keys only (it used to write under the fp8 key)."""
+    has = lambda k: os.path.exists(os.path.join(d, k + '.mp4'))
+    if j.get('engine') in _ENGINE_VERSION:
+        k = _clip_key_new(j)
+        if not has(k):
+            lk = _clip_key_legacy(j)
+            if lk and has(lk):
+                _adopt(d, lk, k, f"clip {j['engine']}")
+        return k
+    order = {'bf16': ['fp8store', 'bf16'], 'fp8store': ['fp8store']}.get(K6_PREC, [K6_PREC])
+    for p in order:
+        k = _clip_key_new(j, p)
+        if has(k):
+            return k
+    for p in order:
+        if p in ('fp8store', 'bf16'):
+            lk = _clip_key_legacy(j, p)
+            if has(lk):
+                return _adopt(d, lk, _clip_key_new(j, p), f'clip k6 {p}')
+    return _clip_key_new(j, K6_PREC)
+
+
+def _fin_key(raw, fps_in, fps_out, portrait, lipsync, expo, grade, legacy=False):
+    """Key of one finished clip. legacy=True: FROZEN old key (path + mtime of raw, the wav and the grade reference)."""
+    f = _fhash_legacy if legacy else _fhash
+    ls = dict(lipsync, wav=f(lipsync['wav'])) if lipsync else None
+    gr = (f(grade['ref']), float(grade.get('strength', 0.35))) if grade else None
+    code = _fin_code(lipsync.get('engine', 'musetalk') if lipsync else None)
+    if legacy:
+        return _key(FIN_VERSION, f(raw), fps_in, round(fps_out, 4), ls, expo, portrait, gr, *code)
+    return _key('fin|v2', FIN_VERSION, f(raw), _num(fps_in), _num(round(fps_out, 4)), _num(ls), _num(expo), portrait,
+                _num(gr), *code)
 
 
 def _gen(args, timeout=1800, **env):
@@ -169,23 +285,6 @@ def _engine_clips(E, jobs, log, errors):
             shutil.rmtree(tdir, ignore_errors=True)
 
 
-def _clip_key(j, d):
-    """Cache key of one raw clip job (k6.clips). Keep this block byte-identical: it names every cached clip."""
-    if j.get('engine') == 'wan':
-        k = _key(WAN_VERSION, _fhash(j['image']), j['prompt'], j['seed'], j['frames'], j['width'], j['height'])
-    elif j.get('engine') == 'ltx':
-        k = _key(LTX_VERSION, _fhash(j['image']), j['prompt'], j['seed'], j['frames'], j['width'], j['height'])
-    elif j.get('engine') == 'wan22':
-        k = _key(WAN22_VERSION, _fhash(j['image']), j['prompt'], j['seed'], j['frames'], j['width'], j['height'],
-                 _fhash(j['last_image']) if j.get('last_image') else None)
-    else:
-        args = (_fhash(j['image']), j['prompt'], j['seed'], j['frames'], j['width'], j['height'], j.get('steps', 6))
-        k = _key(K6_VERSION, *args)
-        if K6_PREC == 'bf16' and not os.path.exists(os.path.join(d, k + '.mp4')):
-            k = _key(K6_VERSION_BF16, *args)
-    return k
-
-
 def _free_worker(log):
     """Stop the shared gen worker before an engine child loads: the keyframe stage / judge leave Z-Image, Klein or the
     VLM in it (VRAM, or ~8 GB of RAM when parked), and gpu_lock only serialises users, it does not mean VRAM is free.
@@ -204,7 +303,8 @@ def clips(jobs, log=print, on_clip=None, errors=None):
     (stages keeps the best existing take). on_clip(i, path) is called as soon as each clip exists (cached ones first)."""
     from . import engines
     from .memo import touch
-    d = os.path.join(ROOT, 'cache', 'k6')
+    from .fhash import cache_dir
+    d = cache_dir('k6')
     os.makedirs(d, exist_ok=True)
     engs = [engines.of_job(j) for j in jobs]  # unknown engine names raise here, before any GPU work
     todo, outs = [], []
@@ -358,15 +458,15 @@ def finish(raw, fps_in, fps_out, portrait=True, lipsync=None, expo=0.36, grade=N
     """raw clip -> [lipsync] -> deblur -> exposure -> frame generation (fps_out) -> 4x upscale [-> lipsync]. Cached.
     lipsync `late: true` (MuseTalk only) runs it LAST, on the upscaled fps_out clip: frame generation otherwise blends
     two mouth shapes into a doubled "ghost" mouth, and the 4x upscale magnifies a mouth drawn at 480p (2026-11-03)."""
-    d = os.path.join(ROOT, 'cache', 'k6fin')
+    from .fhash import cache_dir
+    d = cache_dir('k6fin')
     os.makedirs(d, exist_ok=True)
-    ls = None
-    if lipsync:
-        ls = dict(lipsync, wav=_fhash(lipsync['wav']))
-    gr = (_fhash(grade['ref']), float(grade.get('strength', 0.35))) if grade else None
-    k = _key(FIN_VERSION, _fhash(raw), fps_in, round(fps_out, 4), ls, expo, portrait, gr,
-             *_fin_code(lipsync.get('engine', 'musetalk') if lipsync else None))
+    k = _fin_key(raw, fps_in, fps_out, portrait, lipsync, expo, grade)
     out = os.path.join(d, k + '.mp4')
+    if not os.path.exists(out):   # made before 2026-12-07: adopt the old key's finish (nothing is re-finished)
+        lk = _fin_key(raw, fps_in, fps_out, portrait, lipsync, expo, grade, legacy=True)
+        if os.path.exists(os.path.join(d, lk + '.mp4')):
+            _adopt(d, lk, k, 'finish')
     from .memo import touch
     touch(out)
     if os.path.exists(out):

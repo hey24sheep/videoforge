@@ -146,9 +146,9 @@ def keyframes(spec, formats, log=print):
                 anchor_out[o[1]] = r['out']
                 p = _cast_path(spec, o[1][0])  # the series keeps it: every later episode uses the same face
                 if p and not os.path.exists(p):
-                    import shutil
+                    from .fhash import atomic_copy
                     os.makedirs(os.path.dirname(p), exist_ok=True)
-                    shutil.copyfile(r['out'], p)
+                    atomic_copy(r['out'], p)  # a crash mid-copy must not leave a half anchor every episode reuses
                     log(f'    cast anchor saved: {p}')
             else:
                 o[1]['gen']['_cands'].append(r['out'])

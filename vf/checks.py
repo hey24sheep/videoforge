@@ -58,14 +58,33 @@ def shots_of(yaml_path):
     return out
 
 
-CHECK_CACHE = os.path.join(ROOT, 'cache', 'check')   # per-shot results keyed on the shot's own frames + audio
+from .fhash import cache_dir as _cache_dir
+CHECK_CACHE = _cache_dir('check')   # per-shot results keyed on the shot's own frames + audio + the checker's code
+# The code that produces each gate's measurement: a cached verdict is only reused while it is unchanged (2026-12-07:
+# keys held the shot only, so a fixed checker kept serving its old PASS/BLOCK).
+CHECKER_SRC = {'silent_mouth': ('tools/silent_mouth.py', 'tools/mouth_sync.py'),
+               'syncnet': ('vf/gen/syncnet.py',),
+               'props': ('vf/gen/judge.py',)}
 
 
-def _ckey(gate, *files):
-    """sha1 over the extracted shot files: an unchanged shot (same render) is never measured twice (2026-11-09: a
-    cached release spent ~7 of its 10.5 min re-measuring identical talk shots)."""
+def _checker(gate, extra=''):
+    """Short hash of the checker's source files (CRLF-proof) + `extra` (e.g. the questions asked)."""
     import hashlib
     h = hashlib.sha1(gate.encode())
+    for f in CHECKER_SRC.get(gate, ()):
+        try:
+            h.update(open(os.path.join(ROOT, f), 'rb').read().replace(bytes([13, 10]), bytes([10])))
+        except OSError:
+            h.update(f'missing:{f}'.encode())
+    h.update(extra.encode())
+    return h.hexdigest()[:10]
+
+
+def _ckey(gate, *files, code=''):
+    """sha1 over the extracted shot files: an unchanged shot (same render) is never measured twice (2026-11-09: a
+    cached release spent ~7 of its 10.5 min re-measuring identical talk shots). `code` = _checker(...)."""
+    import hashlib
+    h = hashlib.sha1((gate + ('|' + code if code else '')).encode())
     for f in files:
         with open(f, 'rb') as fh:
             for b in iter(lambda: fh.read(1 << 20), b''):
@@ -73,14 +92,23 @@ def _ckey(gate, *files):
     return os.path.join(CHECK_CACHE, f'{gate}_{h.hexdigest()[:24]}.json')
 
 
-def _fkey(gate, video, start, dur):
-    """Key on the DECODED frames of a segment (md5 of a small decode): stable even when a re-encode is not."""
-    r = subprocess.run(['ffmpeg', '-v', 'error', '-ss', f'{start:.3f}', '-t', f'{dur:.3f}', '-i', video, '-an',
-                        '-vf', 'scale=96:-2', '-f', 'md5', '-'], capture_output=True, text=True)
-    return os.path.join(CHECK_CACHE, f"{gate}_{r.stdout.strip().split('=')[-1][:24]}.json")
+def _fkey(gate, video, start, dur, code=''):
+    """Key on the DECODED frames of a segment (md5 of a small decode): stable even when a re-encode is not.
+    None when the decode failed (an empty md5 gave every failing shot ONE shared key and verdict): not cached."""
+    try:
+        r = subprocess.run(['ffmpeg', '-v', 'error', '-ss', f'{start:.3f}', '-t', f'{dur:.3f}', '-i', video, '-an',
+                            '-vf', 'scale=96:-2', '-f', 'md5', '-'], capture_output=True, text=True, timeout=600)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    md5 = r.stdout.strip().split('=')[-1].strip() if r.stdout.strip().startswith('MD5=') else ''
+    if r.returncode != 0 or len(md5) < 24:
+        return None
+    return os.path.join(CHECK_CACHE, f"{gate}{'_' + code if code else ''}_{md5[:24]}.json")
 
 
 def _cget(path):
+    if not path:
+        return None
     try:
         return json.load(open(path)) if os.path.exists(path) else None
     except Exception:
@@ -88,8 +116,11 @@ def _cget(path):
 
 
 def _cput(path, obj):
+    if not path:
+        return
     os.makedirs(CHECK_CACHE, exist_ok=True)
-    json.dump(obj, open(path, 'w'))
+    from .fhash import atomic_write_json
+    atomic_write_json(path, obj, indent=None)
 
 
 def silent_mouth(video, shots, log=print):
@@ -110,7 +141,7 @@ def silent_mouth(video, shots, log=print):
             args = ['--audio', a, p]
         else:
             log('  silent_mouth: no out/dialogue_stem.wav, judging against the full mix (music hides silences)')
-        ck = _ckey('silent_mouth_v1', *[x for x in args if x != '--audio'])
+        ck = _ckey('silent_mouth_v1', *[x for x in args if x != '--audio'], code=_checker('silent_mouth'))
         m = _cget(ck)
         if m is None:
             r = subprocess.run([TALK_PY, os.path.join(ROOT, 'tools', 'silent_mouth.py')] + args, capture_output=True,
@@ -199,7 +230,8 @@ def sync(video, shots, log=print):
         subprocess.run([ff, '-v', 'error', '-y', '-ss', f"{s['start']:.3f}", '-t', f"{s['end'] - s['start']:.3f}", '-i', video,
                         '-c:v', 'libx264', '-crf', '14', '-c:a', 'aac', p], check=True)
         jobs.append(dict(video=p))
-    keys = [_ckey('syncnet_v1', j['video']) for j in jobs]
+    code = _checker('syncnet')
+    keys = [_ckey('syncnet_v1', j['video'], code=code) for j in jobs]
     res = [_cget(k) for k in keys]
     miss = [i for i, r in enumerate(res) if r is None]
     log(f'[check] SyncNet on {len(jobs)} lip-synced shot(s) ({len(jobs) - len(miss)} unchanged, cached)')
@@ -242,8 +274,9 @@ def props(video, shots, names, out_dir, log=print):
                    dict(q=f'Is a hand gripping the handle or body of the {n}?', expect='yes'),
                    dict(q=f'Is the {n} hanging from a hook or bracket on a wall, or standing on a surface?', expect='yes')]
         jobs.append(dict(clip=p, questions=qs, frames=8, describe=False))
-    keys = [_fkey('props_v1_' + '-'.join(names), video, s['start'] + 0.05, max(0.4, s['end'] - s['start'] - 0.1))
-            for s in todo]
+    code = _checker('props', json.dumps([j['questions'] for j in jobs[:1]] + [names], sort_keys=True))
+    keys = [_fkey('props_v1_' + '-'.join(names), video, s['start'] + 0.05, max(0.4, s['end'] - s['start'] - 0.1),
+                  code=code) for s in todo]
     res = [_cget(k) for k in keys]
     miss = [i for i, r in enumerate(res) if r is None]
     log(f'[check] prop review ({", ".join(names)}) on {len(jobs)} shot(s) ({len(jobs) - len(miss)} unchanged, cached)')

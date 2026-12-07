@@ -100,6 +100,7 @@ to `vf.config.json` (not committed); an environment variable wins over the file.
 | `VF_GLOBAL_CACHE` | `./cache` | shared cache of AI clips, voices, stills |
 | `VF_ALLOW_ENCODE` | off | allow loading text encoders for new prompts (needs ~20 GB free RAM) |
 | `VF_GC` | `1` | `0` = skip the cache clean-up after a build |
+| `VF_GC_DAYS` | `30` | the clean-up keeps every cache file used or written in this many days |
 | `VF_NO_CACHE` | off | `1` = ignore the disk caches |
 | `VF_GPU` | `1` | `0` = NumPy instead of CUDA in the compositor (very slow) |
 | `VF_WATERMARK` | `1` | `0` = no corner mark ([please keep it](../README.md#-watermark)) |

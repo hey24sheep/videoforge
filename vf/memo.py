@@ -5,44 +5,56 @@
     @memo('global')   on disk shared by every series/episode (videoforge/cache): AI clips, upscales, mattes,
                       TTS lines, key art — anything whose inputs (prompt, seed, model, source file) recur
 
-Key = BLAKE2(function qualname + source of the function and of every videoforge function it reaches
-            + fingerprint of the arguments). Arrays hash by content; existing file/dir paths hash by
-            (path, size, mtime) of every file inside; dicts/lists recursively.
+Key = BLAKE2(function qualname + NORMALISED source (no comments, docstrings or blank lines) of the function and of
+            every videoforge function it reaches + fingerprint of the arguments, bound by name with defaults filled).
+            Arrays hash by content; existing file/dir paths hash by CONTENT (vf/fhash.py: stat-cached, the path is not
+            part of it); numbers by value (1 == 1.0); sets sorted; dicts/lists recursively.
+
+Old keys (path + mtime, raw source, until 2026-12-07) stay reachable: on a miss the key the old code made is computed
+(vf/memo_legacy.py, frozen) and a hit there is adopted under the new key (hard link + alias, vf/fhash.adopt).
 
 Functions that produce FILES use @memo_file(tier, suffix): the decorator passes `out=<cache path>` and returns
-that path; the call is skipped when the path already exists for the same key. Writes are atomic (tmp + rename),
-so a crashed run never leaves a half-written cache entry.
+that path; the call is skipped when the path already exists for the same key. Writes are atomic (unique tmp +
+rename), so a crashed run never leaves a half-written cache entry, and a per-key lock makes a second writer of the
+same key (thread or process) wait for the first and reuse its result.
 """
-import functools, hashlib, inspect, os, pickle, sys, types, threading
+import functools, hashlib, inspect, math, os, pickle, sys, types, threading
 from collections import OrderedDict
 import numpy as np
 
+from . import fhash, manifests
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-GLOBAL_DIR = os.environ.get('VF_GLOBAL_CACHE', os.path.join(ROOT, 'cache'))
+GLOBAL_DIR = fhash.CACHE_ROOT   # informational: tier_dir() reads fhash.CACHE_ROOT (one cache root for every module)
 _project = {'dir': None}
 _mem = OrderedDict()
 _MEM_MAX = 512
 _lock = threading.Lock()
-STATS = {'hit': 0, 'miss': 0}
-# Every disk-cache path this process read or wrote (vf/gc.py keeps exactly what the latest build of each episode
-# touched; 2026-11-03: superseded takes/finishes/stamps were never removed and grew to ~14 GB).
+STATS = {'hit': 0, 'miss': 0, 'adopted': 0}
+# Every disk-cache path this process read or wrote. vf/manifests.py records them per run (progressively) and vf/gc.py
+# keeps what any recent run used (2026-11-03: superseded takes/finishes/stamps were never removed and grew to ~14 GB).
 TOUCHED = set()
 
 
 def touch(p):
-    TOUCHED.add(os.path.abspath(p))
+    a = os.path.abspath(p)
+    TOUCHED.add(a)
+    manifests.note(a)
     return p
-SALT = 'vf1'  # bump to invalidate every cache entry after a semantic change of this module
+
+
+SALT = 'vf2'  # bump to invalidate every cache entry after a semantic change of this module (vf1 = vf/memo_legacy.py)
 
 
 def set_project(path):
-    """Episode folder: project-tier entries live in <path>/.vfcache."""
+    """Episode folder: project-tier entries live in <path>/.vfcache. Also starts this run's usage manifest."""
     _project['dir'] = os.path.abspath(path)
+    manifests.begin(_project['dir'])
 
 
 def tier_dir(tier):
     if tier == 'global':
-        d = GLOBAL_DIR
+        d = fhash.CACHE_ROOT
     elif tier == 'project':
         if not _project['dir']:
             raise RuntimeError('memo: set_project() before using project-tier caches')
@@ -55,6 +67,7 @@ def tier_dir(tier):
 
 # ------------------------------------------------------------------ code fingerprint
 _code_h = {}
+_src_h = {}
 
 
 def _vf_module(m):
@@ -120,12 +133,55 @@ def _referenced_modules(c, g, fn_module):
     return mods, files
 
 
+def norm_source(src):
+    """Source text without comments, docstrings, blank lines and trailing spaces (indentation kept): editing a comment
+    or a docstring no longer re-runs code-hashed functions (render segments, mixes, upscales). Text based, so the
+    result is the same on every Python version (ast.dump is not)."""
+    import ast, io, textwrap, tokenize
+    src = textwrap.dedent(src.replace('\r\n', '\n'))
+    try:
+        tree = ast.parse(src)
+    except SyntaxError:
+        return src
+    lines = src.split('\n')
+    spans = []   # (line0, byte col0, line1, byte col1), lines 1-based, end exclusive
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Module)) and node.body:
+            b = node.body[0]
+            if isinstance(b, ast.Expr) and isinstance(b.value, ast.Constant) and isinstance(b.value.value, str):
+                spans.append((b.lineno, b.col_offset, b.end_lineno, b.end_col_offset))
+    try:
+        for t in tokenize.generate_tokens(io.StringIO(src).readline):
+            if t.type == tokenize.COMMENT:
+                ln = lines[t.start[0] - 1]
+                spans.append((t.start[0], len(ln[:t.start[1]].encode()), t.end[0], len(ln[:t.end[1]].encode())))
+    except (tokenize.TokenError, SyntaxError):
+        pass
+    bl = [ln.encode() for ln in lines]
+    for l0, c0, l1, c1 in sorted(spans, reverse=True):   # later spans first: earlier offsets stay valid
+        if l0 == l1:
+            bl[l0 - 1] = bl[l0 - 1][:c0] + bl[l0 - 1][c1:]
+        else:
+            bl[l0 - 1] = bl[l0 - 1][:c0]
+            for i in range(l0, l1 - 1):
+                bl[i] = b''
+            bl[l1 - 1] = bl[l1 - 1][c1:]
+    return '\n'.join(x for x in (b.decode('utf-8', 'replace').rstrip() for b in bl) if x.strip())
+
+
+def _src(o):
+    k = id(o)
+    if k not in _src_h:
+        _src_h[k] = norm_source(inspect.getsource(o))
+    return _src_h[k]
+
+
 def _walk(fn, h, seen):
     if id(fn) in seen:
         return
     seen.add(id(fn))
     try:
-        h.update(inspect.getsource(fn).encode())
+        h.update(_src(fn).encode())
     except (OSError, TypeError):
         h.update(getattr(getattr(fn, '__code__', None), 'co_code', b''))
     co = getattr(fn, '__code__', None)
@@ -143,7 +199,7 @@ def _walk(fn, h, seen):
                 _walk(o, h, seen)
             elif isinstance(o, type) and _is_vf_obj(o):
                 try:
-                    h.update(inspect.getsource(o).encode())
+                    h.update(_src(o).encode())
                 except (OSError, TypeError):
                     pass
             elif not name.startswith('_') and name in g:
@@ -164,7 +220,7 @@ def _walk(fn, h, seen):
             if p not in seen:
                 seen.add(p)
                 try:
-                    h.update(open(p, 'rb').read())
+                    h.update(norm_source(open(p, encoding='utf-8', errors='replace').read()).encode())
                 except OSError:
                     pass
     visit(co)
@@ -181,35 +237,21 @@ def code_hash(fn):
 
 
 # ------------------------------------------------------------------ argument fingerprint
-_PFP = {}
-
-
-def _path_fp(p, h):
-    """(size, mtime) of a file or of every file in a folder; computed once per process per path (assets don't
-    change during a build, and walking a 120-frame folder each call cost ~4 ms)."""
-    p = os.path.abspath(p)
-    if p not in _PFP:
-        g = hashlib.blake2b(digest_size=16)
-        _path_fp_raw(p, g)
-        _PFP[p] = g.digest()
-    h.update(_PFP[p])
-
-
-def _path_fp_raw(p, h):
-    if os.path.isdir(p):
-        for root, _, files in sorted(os.walk(p)):
-            for f in sorted(files):
-                q = os.path.join(root, f)
-                st = os.stat(q)
-                h.update(f'{os.path.relpath(q, p)}|{st.st_size}|{st.st_mtime_ns}'.encode())
-    else:
-        st = os.stat(p)
-        h.update(f'{os.path.abspath(p)}|{st.st_size}|{st.st_mtime_ns}'.encode())
+def _num(x):
+    """Numbers by value: 1, 1.0 and np.float32(1) give the same key; floats rounded to 9 places."""
+    if isinstance(x, float):
+        if not math.isfinite(x):
+            return repr(x)
+        r = round(x, 9)
+        return str(int(r)) if r == int(r) and abs(r) < 2 ** 63 else repr(r)
+    return str(int(x))
 
 
 def fingerprint(x, h=None):
     top = h is None
     h = h or hashlib.blake2b(digest_size=16)
+    if isinstance(x, np.generic) and not isinstance(x, (np.str_, np.bytes_)):
+        x = x.item()   # numpy scalars by value (np.int64(3) printed its type into the key before)
     if isinstance(x, np.ndarray):
         h.update(f'nd{x.dtype}{x.shape}'.encode())
         h.update(np.ascontiguousarray(x).tobytes())
@@ -219,23 +261,26 @@ def fingerprint(x, h=None):
     elif isinstance(x, (str, os.PathLike)):
         s = os.fspath(x)
         if len(s) < 400 and (os.sep in s or '/' in s) and os.path.exists(s):
-            h.update(b'p' + os.path.abspath(s).encode())  # absolute: keys don't depend on the working directory
-            _path_fp(s, h)
+            h.update(b'c' + fhash.content_hash(s).encode())  # content, not location: a moved repo keeps its keys
         else:
             h.update(b's' + s.encode())
     elif isinstance(x, dict):
-        h.update(b'd')
+        h.update(f'd{len(x)}'.encode())
         for k in sorted(x, key=repr):
             h.update(repr(k).encode())
             fingerprint(x[k], h)
+    elif isinstance(x, (set, frozenset)):
+        h.update(f'S{len(x)}'.encode())
+        for f in sorted(fingerprint(v) for v in x):   # hash-seed independent order
+            h.update(f.encode())
     elif isinstance(x, (list, tuple)):
         h.update(f'l{len(x)}'.encode())
         for v in x:
             fingerprint(v, h)
-    elif isinstance(x, float):
-        h.update(repr(round(x, 9)).encode())
-    elif x is None or isinstance(x, (int, bool, bytes)):
+    elif isinstance(x, bool) or x is None or isinstance(x, bytes):
         h.update(repr(x).encode())
+    elif isinstance(x, (int, float)):
+        h.update(b'n' + _num(x).encode())
     elif callable(x):
         h.update(code_hash(x).encode())
     else:
@@ -244,6 +289,8 @@ def fingerprint(x, h=None):
 
 
 _VERSIONS = {}
+_KIND = {}   # unwrapped fn -> (tier, extensions or suffix) of its disk entries: lets key_for adopt legacy entries
+_SIG = {}
 
 
 def _code_part(fn):
@@ -253,15 +300,81 @@ def _code_part(fn):
     return 'v:' + (v() if callable(v) else str(v))
 
 
+def _canon(fn, args, kwargs):
+    """Arguments bound to parameter names with the defaults filled in: f(1), f(a=1) and f(1, b=2) (b's default) give
+    one key. Falls back to the raw (args, kwargs) when the call can't be bound."""
+    kw = {k: v for k, v in kwargs.items() if not k.startswith('_')}
+    try:
+        sig = _SIG.get(fn)
+        if sig is None:
+            sig = _SIG[fn] = inspect.signature(fn)
+        P = inspect.Parameter
+        if any(p.kind == P.VAR_POSITIONAL for p in sig.parameters.values()):
+            raise TypeError
+        b = sig.bind_partial(*args, **kwargs)
+        b.apply_defaults()
+        d = {}
+        for name, v in b.arguments.items():
+            if sig.parameters[name].kind == P.VAR_KEYWORD:
+                d.update({k: x for k, x in v.items() if not k.startswith('_')})
+            elif name != 'out' and not name.startswith('_'):
+                d[name] = v
+        return ['bound', d]
+    except (TypeError, ValueError):
+        return [list(args), kw]
+
+
+def new_key(fn, args, kwargs):
+    """The content key alone (no legacy lookup)."""
+    return hashlib.blake2b(f'{SALT}|{fn.__module__}.{fn.__qualname__}|{_code_part(fn)}|'
+                           f'{fingerprint(_canon(fn, args, kwargs))}'.encode(), digest_size=16).hexdigest()
+
+
+def legacy_key(fn, args, kwargs):
+    """The key vf/memo.py made before 2026-12-07 (frozen algorithm)."""
+    from . import memo_legacy
+    return memo_legacy.key_for(fn, args, kwargs, _VERSIONS)
+
+
+def _entries(fn, k):
+    tier, exts = _KIND[fn]
+    d = os.path.join(tier_dir(tier), fn.__qualname__)
+    return [os.path.join(d, k + e) for e in exts]
+
+
+def _adopt_legacy(fn, k, args, kwargs):
+    """No entry under the new key: look for the old key's entry and adopt it (hard link + alias). Cheap: only runs on
+    a miss, and a miss of genuinely new work costs one stat-based legacy key + 1-2 exists checks."""
+    if fn not in _KIND or os.environ.get('VF_NO_CACHE') == '1':
+        return
+    try:
+        new = _entries(fn, k)
+        if any(os.path.exists(p) for p in new):
+            return
+        lk = legacy_key(fn, args, kwargs)
+        if lk == k:
+            return
+        for o, n in zip(_entries(fn, lk), new):
+            if os.path.exists(o):
+                fhash.adopt(o, n, what=f'cache {fn.__qualname__}')
+                STATS['adopted'] += 1
+                return
+    except Exception as e:   # the legacy layer must never break a build: worst case is a regeneration
+        print(f'  cache: legacy lookup for {fn.__qualname__} failed ({type(e).__name__}: {e})')
+
+
 def key_for(fn, args, kwargs):
     """Keyword arguments named `_xxx` are passed through but NOT part of the key (context objects, progress
     callbacks, QC collectors): everything that decides the output must be a normal argument.
     Functions decorated with `version=` key on that explicit version instead of their code (AI generators: their
     loaders/speed code change often but must not throw away minutes of generated media; bump the version when
-    the OUTPUT would change)."""
-    kw = {k: v for k, v in kwargs.items() if not k.startswith('_')}
-    return hashlib.blake2b(f'{fn.__module__}.{fn.__qualname__}|{_code_part(fn)}|'
-                           f'{fingerprint([list(args), kw])}'.encode(), digest_size=16).hexdigest()
+    the OUTPUT would change).
+    For a disk-tier function an entry cached under the OLD key is adopted under this key before it returns, so callers
+    that only test a path (gen/*.cached_path) find it too."""
+    k = new_key(fn, args, kwargs)
+    if fn in _KIND:
+        _adopt_legacy(fn, k, args, kwargs)
+    return k
 
 
 # ------------------------------------------------------------------ decorators
@@ -280,12 +393,26 @@ def _mem_put(k, v):
             _mem.popitem(last=False)
 
 
+def _rm(q):
+    import shutil
+    if os.path.isdir(q):
+        shutil.rmtree(q, ignore_errors=True)
+    elif os.path.exists(q):
+        try:
+            os.remove(q)
+        except OSError:
+            pass
+
+
 def memo(tier='mem', version=None):
     """Cache the RETURN VALUE. Disk tiers store numpy arrays as .npy (memory-mapped on read), else pickle.
     version: explicit key version (str or zero-arg callable) instead of the code fingerprint."""
     def deco(fn):
         if version is not None:
             _VERSIONS[fn] = version
+        if tier != 'mem':
+            _KIND[fn] = (tier, ('.npy', '.pkl'))
+
         @functools.wraps(fn)
         def wrap(*args, **kwargs):
             k = key_for(fn, args, kwargs)
@@ -293,27 +420,48 @@ def memo(tier='mem', version=None):
             if ok:
                 STATS['hit'] += 1
                 return v
-            if tier != 'mem' and os.environ.get('VF_NO_CACHE') != '1':
-                d = os.path.join(tier_dir(tier), fn.__qualname__)
-                for ext in ('.npy', '.pkl'):
-                    p = os.path.join(d, k + ext)
+            if tier == 'mem':
+                STATS['miss'] += 1
+                v = fn(*args, **kwargs)
+                _mem_put(k, v)
+                return v
+            no_cache = os.environ.get('VF_NO_CACHE') == '1'
+            d = os.path.join(tier_dir(tier), fn.__qualname__)
+            paths = [os.path.join(d, k + e) for e in ('.npy', '.pkl')]
+
+            def read():
+                for p in paths:
                     if os.path.exists(p):
                         touch(p)
-                        v = np.load(p, mmap_mode='r') if ext == '.npy' else pickle.load(open(p, 'rb'))
+                        # pickle: this tool's own cache files, written by memo() below (local, not downloaded)
+                        return True, (np.load(p, mmap_mode='r') if p.endswith('.npy') else pickle.load(open(p, 'rb')))
+                return False, None
+            if not no_cache:
+                ok, v = read()
+                if ok:
+                    _mem_put(k, v)
+                    STATS['hit'] += 1
+                    return v
+            with fhash.key_lock(os.path.join(d, k)):
+                if not no_cache:
+                    ok, v = read()   # another thread/process made it while this one waited
+                    if ok:
                         _mem_put(k, v)
                         STATS['hit'] += 1
                         return v
-            STATS['miss'] += 1
-            v = fn(*args, **kwargs)
-            if tier != 'mem':
-                d = os.path.join(tier_dir(tier), fn.__qualname__)
+                STATS['miss'] += 1
+                v = fn(*args, **kwargs)
                 os.makedirs(d, exist_ok=True)
                 ext = '.npy' if isinstance(v, np.ndarray) else '.pkl'
                 p = os.path.join(d, k + ext)
-                tmp = p + f'.{os.getpid()}.tmp'
-                with open(tmp, 'wb') as f:
-                    np.save(f, v) if ext == '.npy' else pickle.dump(v, f, protocol=pickle.HIGHEST_PROTOCOL)
-                os.replace(tmp, p)
+                tmp = fhash.tmp_name(p)
+                try:
+                    with open(tmp, 'wb') as f:
+                        np.save(f, v) if ext == '.npy' else pickle.dump(v, f, protocol=pickle.HIGHEST_PROTOCOL)
+                    os.replace(tmp, p)
+                except BaseException:
+                    _rm(tmp)
+                    raise
                 touch(p)
             _mem_put(k, v)
             return v
@@ -328,6 +476,8 @@ def memo_file(tier='global', suffix='', version=None):
     def deco(fn):
         if version is not None:
             _VERSIONS[fn] = version
+        _KIND[fn] = (tier, (suffix if suffix != '/' else '',))
+
         @functools.wraps(fn)
         def wrap(*args, **kwargs):
             k = key_for(fn, args, kwargs)
@@ -338,32 +488,33 @@ def memo_file(tier='global', suffix='', version=None):
             if os.path.exists(out) and not no_cache:
                 STATS['hit'] += 1
                 return touch(out)
-            STATS['miss'] += 1
-            tmp = out + f'.{os.getpid()}.tmp' + (suffix if suffix not in ('/', '') else '')
-            if suffix == '/':
-                os.makedirs(tmp, exist_ok=True)
-            import glob as _g, shutil
-
-            def _rm(q):
-                shutil.rmtree(q, ignore_errors=True) if os.path.isdir(q) else (os.path.exists(q) and os.remove(q))
-            try:
-                fn(*args, out=tmp, **kwargs)
-            except BaseException:  # a failed/aborted step must not leave its partial output in the cache
-                _rm(tmp)
-                for s in _g.glob(_g.escape(tmp) + '.*'):
-                    _rm(s)
-                raise
-            sidecars = _g.glob(_g.escape(tmp) + '.*')  # e.g. <segment>.qc.json travels with its segment
-            if os.path.exists(out) and not no_cache:  # another process finished first
-                _rm(tmp)
-                for s in sidecars:
-                    os.remove(s)
-            else:
-                if os.path.exists(out):  # --no-cache: the fresh result REPLACES the old one (it used to be thrown away)
-                    _rm(out)
-                os.replace(tmp, out)
-                for s in sidecars:
-                    os.replace(s, out + s[len(tmp):])
+            import glob as _g
+            with fhash.key_lock(out):
+                if os.path.exists(out) and not no_cache:   # another thread/process made it while this one waited
+                    STATS['hit'] += 1
+                    return touch(out)
+                STATS['miss'] += 1
+                tmp = fhash.tmp_name(out) + (suffix if suffix not in ('/', '') else '')
+                if suffix == '/':
+                    os.makedirs(tmp, exist_ok=True)
+                try:
+                    fn(*args, out=tmp, **kwargs)
+                except BaseException:  # a failed/aborted step must not leave its partial output in the cache
+                    _rm(tmp)
+                    for s in _g.glob(_g.escape(tmp) + '.*'):
+                        _rm(s)
+                    raise
+                sidecars = _g.glob(_g.escape(tmp) + '.*')  # e.g. <segment>.qc.json travels with its segment
+                if os.path.exists(out) and not no_cache:  # made by a writer that did not take the lock (timeout)
+                    _rm(tmp)
+                    for s in sidecars:
+                        _rm(s)
+                else:
+                    if os.path.exists(out):  # --no-cache: the fresh result REPLACES the old one
+                        _rm(out)
+                    os.replace(tmp, out)
+                    for s in sidecars:
+                        os.replace(s, out + s[len(tmp):])
             return touch(out)
         wrap.memo_tier = tier
         return wrap

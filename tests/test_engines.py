@@ -9,7 +9,8 @@ sys.path.insert(0, ROOT)
 
 from vf import engines, k6, lint, stages  # noqa: E402
 
-# Computed from the code BEFORE the registry refactor (same fake _fhash, same jobs): the refactor must not move a key.
+# Computed from the code BEFORE the registry refactor (same fake _fhash, same jobs). Since the content-hash keys
+# (2026-12-07) these are the LEGACY keys: _clip_key_legacy must still produce them so approved clips stay reachable.
 BASE = dict(image='/x/kf1.png', prompt='rain on glass, steady camera', seed=3, frames=121, width=384, height=672)
 KEY_TABLE = [
     (dict(BASE), 'a2c1f54b4cc2bc0026cd214f'),
@@ -46,6 +47,7 @@ def eng_fakes(monkeypatch, tmp_path):
     monkeypatch.setattr(k6, 'K6_PREC', 'bf16')
     monkeypatch.setattr(k6, 'ROOT', str(tmp_path))
     monkeypatch.setattr(k6, '_fhash', lambda p: f'H({os.path.basename(p)})')
+    monkeypatch.setattr(k6, '_fhash_legacy', lambda p: f'H({os.path.basename(p)})')
     monkeypatch.setattr(gpulock, 'gpu_lock', lambda *a, **k: contextlib.nullcontext())
     monkeypatch.setattr(bridge, 'stop_gen', lambda: None)
     monkeypatch.setattr(bridge, 'park_gen', lambda: None)
@@ -53,9 +55,21 @@ def eng_fakes(monkeypatch, tmp_path):
 
 
 def test_clip_keys_unchanged(eng_fakes):
-    d = os.path.join(str(eng_fakes), 'cache', 'k6')
     for job, key in KEY_TABLE:
-        assert k6._clip_key(dict(job, profile='k6'), d) == key, job
+        assert k6._clip_key_legacy(dict(job, profile='k6'), 'bf16') == key, job
+
+
+def test_legacy_clip_adopted_under_new_key(eng_fakes):
+    """A clip cached under an old key is reused (hard-linked under the new key), never regenerated."""
+    d = os.path.join(str(eng_fakes), 'k6')
+    os.makedirs(d)
+    for job, key in KEY_TABLE:
+        j = dict(job, profile='k6')
+        with open(os.path.join(d, key + '.mp4'), 'w') as f:
+            f.write(key)
+        k = k6._clip_key(j, d)
+        assert k != key
+        assert open(os.path.join(d, k + '.mp4')).read() == key, job
 
 
 def test_k6_fp8_key_still_preferred_when_cached(eng_fakes):
@@ -64,8 +78,12 @@ def test_k6_fp8_key_still_preferred_when_cached(eng_fakes):
     os.makedirs(d)
     fp8 = k6._key(k6.K6_VERSION, 'H(kf1.png)', BASE['prompt'], 3, 121, 384, 672, 6)
     assert fp8 != 'a2c1f54b4cc2bc0026cd214f'
-    open(os.path.join(d, fp8 + '.mp4'), 'w').close()
-    assert k6._clip_key(dict(BASE, profile='k6'), d) == fp8
+    with open(os.path.join(d, fp8 + '.mp4'), 'w') as f:
+        f.write('fp8 take')
+    with open(os.path.join(d, 'a2c1f54b4cc2bc0026cd214f.mp4'), 'w') as f:
+        f.write('bf16 take')
+    k = k6._clip_key(dict(BASE, profile='k6'), d)
+    assert open(os.path.join(d, k + '.mp4')).read() == 'fp8 take'
 
 
 def test_runner_payloads_unchanged(eng_fakes, monkeypatch):
@@ -87,6 +105,9 @@ def test_runner_payloads_unchanged(eng_fakes, monkeypatch):
     for _, js in cap:
         for j in js:
             j.pop('out')
+            if 'id' in j:  # the k6 job id is the clip key: now the new key of the same job
+                j['id'] = [old for job, old in KEY_TABLE
+                           if k6._clip_key_new(dict(job, profile='k6'), 'bf16') == j['id']][0]
     assert cap == PAYLOADS
     assert [f for _, f in res] == [24, 24, 24, 24, 16, 16]
     assert all(p is None for p, _ in res)  # nothing was written: failures, not crashes
@@ -208,4 +229,4 @@ def test_every_engine_in_use_is_registered():
     used.discard('NAME')
     assert used, 'scan found nothing: the patterns are stale'
     assert used <= set(engines.ENGINES), used - set(engines.ENGINES)
-    assert {'wan', 'ltx', 'wan22'} <= used
+    assert {'ltx', 'wan22'} <= used
