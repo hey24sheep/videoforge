@@ -110,10 +110,12 @@ def _job(name, argv, env=None, gpu=True):
     cmd = [PY, 'tools/jobwatch.py', 'run', '--name', re.sub(r'[^\w-]', '_', name), '--resumable']
     for k, v in (env or {}).items():
         cmd += ['--env', f'{k}={v}']
-    out = subprocess.run(cmd + ['--'] + argv, cwd=ROOT, capture_output=True, text=True).stdout
+    p = subprocess.run(cmd + ['--'] + argv, cwd=ROOT, capture_output=True, text=True)
+    out = p.stdout + p.stderr
     m = re.search(r'started (\S+)', out)
     if not m:
-        return dict(ok=False, output=out)
+        return dict(ok=False, error='the job did not start', output=out.strip()[-2000:],
+                    hint='run doctor(); the output above says what jobwatch refused')
     return dict(ok=True, job=m.group(1), log=f'jobs/{m.group(1)}.log',
                 next='poll job_status(job) until it is ok / FAILED; job_log(job) shows the tail')
 
@@ -176,7 +178,8 @@ def list_series() -> dict:
 @tool
 def read_file(path: str, max_chars: int = 20000) -> str:
     """Read a text file in the repo (episode.yaml, series.yaml, a script draft, a QC json, a log)."""
-    return open(_path(path), encoding='utf-8', errors='replace').read()[:max_chars]
+    s = open(_path(path), encoding='utf-8', errors='replace').read()
+    return s if len(s) <= max_chars else s[:max_chars] + f'\n[truncated at {max_chars} of {len(s)} chars; raise max_chars]'
 
 
 @tool

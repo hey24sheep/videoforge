@@ -49,7 +49,8 @@ def run(target, until='keyframes', preview=False, detach=False, log=print, forma
         log(f'--until {until} needs --formats (e.g. short or yt,short)')
         return 2
     if detach:
-        name = 'run_' + os.path.basename(os.path.dirname(target))
+        epdir = os.path.dirname(os.path.abspath(target))
+        name = '_'.join(['run', os.path.basename(os.path.dirname(epdir)), os.path.basename(epdir)])
         args = [_py(), os.path.join(ROOT, 'tools', 'jobwatch.py'), 'run', '--name', name, '--resumable', '--env', 'VF_GC=0',
                 '--env', 'PYTHONIOENCODING=utf-8', '--', _py(), '-m', 'vf', 'run', target, '--until', until] + \
                (['--formats', fmts] if fmts else []) + (['--preview'] if preview else []) + \

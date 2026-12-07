@@ -187,6 +187,8 @@ def main(argv):
 def _find(jw, key, hours=48, need_alive=False):
     """The job whose id contains `key` (newest when key is empty); SystemExit with the choices otherwise."""
     jobs = list(reversed(jw._recent(hours)))
+    if key and not any(key in j['id'] for j in jobs):   # a named job older than the window: look through all of jobs/
+        jobs, hours = list(reversed(jw._recent(24 * 365 * 10))), 24 * 365 * 10
     if need_alive:
         jobs = [j for j in jobs if jw.classify(j, 10 ** 9)['alive']]
     hit = [j for j in jobs if key in j['id']] if key else jobs[:1]
@@ -194,8 +196,8 @@ def _find(jw, key, hours=48, need_alive=False):
         return hit[0]
     if not hit:
         raise SystemExit(f"no {'running ' if need_alive else ''}job" + (f' matching {key!r}' if key else '') +
-                         f" in the last {hours:g} h "
-                         "(vf status lists them)")
+                         (f" in the last {hours:g} h " if hours < 24 * 365 else ' ') +
+                         "(vf status --hours N lists older ones)")
     raise SystemExit(f'{len(hit)} jobs match {key!r}: ' + ', '.join(j['id'] for j in hit[:6]) + ' - be more specific')
 
 

@@ -152,7 +152,8 @@ def _detach(argv):
     guard on, cache-backed so `vf restart` can resume it). Arguments are checked here first, so a typo fails now."""
     rest = [x for x in argv if x != '--detach']
     a = main(rest + ['--check-only'])   # parse only: exits 2 on a bad argument
-    name = rest[0] + '_' + os.path.basename(os.path.dirname(os.path.abspath(a.episode)))
+    epdir = os.path.dirname(os.path.abspath(a.episode))
+    name = '_'.join([rest[0], os.path.basename(os.path.dirname(epdir)), os.path.basename(epdir)])   # cmd_series_ep
     env = ['--env', 'VF_GC=0', '--env', 'PYTHONIOENCODING=utf-8'] + \
           (['--env', 'VF_ALLOW_ENCODE=1'] if '--allow-encode' in rest else []) + \
           (['--env', 'VF_WATERMARK=0'] if '--no-watermark' in rest else [])
@@ -327,10 +328,15 @@ def main(argv=None):
         if argv[0] in jobs:
             rc = getattr(import_module('.status', 'vf'), jobs[argv[0]])(argv[1:])
         else:
+            if argv[0] in ('archive', 'script-judge'):   # an episode folder means its episode.yaml, as everywhere else
+                argv = [os.path.join(x, 'episode.yaml') if os.path.isfile(os.path.join(x, 'episode.yaml')) else x
+                        for x in argv]
             rc = import_module('.' + passthru[argv[0]], 'vf').main(argv[1:])
         sys.exit(rc if isinstance(rc, int) else 0)
     if '--detach' in argv and argv[0] in ('build', 'keyframes', 'voices', 'cut'):
         sys.exit(_detach(argv))
+    if argv[0] == 'help':   # `vf help` / `vf help build`
+        argv = argv[1:2] + ['-h'] if len(argv) > 1 else ['-h']
     if argv[0] in ('-h', '--help'):
         ui.overview()
         return
@@ -490,6 +496,10 @@ def main(argv=None):
     if a.cmd == 'keyframes':
         from .stages import keyframes, contact_sheet
         spec = S.load(a.episode)
+        if not any(s.get('gen') for s in spec['shots']):
+            ui.info('this episode has no AI shots (gen:), so there are no keyframes to make')
+            ui.next_step(f'vf build {a.episode} --formats {",".join(a.formats)} --preview')
+            return
         got = keyframes(spec, a.formats)
         out = os.path.join(spec['root'], 'out', 'keyframes_sheet.jpg')
         os.makedirs(os.path.dirname(out), exist_ok=True)

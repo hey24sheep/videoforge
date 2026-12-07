@@ -254,7 +254,11 @@ def main(argv):
             _save(d)
             ui.ok(f'{name} removed: back to the default')
         return 0
-    r = [x for x in rows() if not a.group or x[4] == a.group]
+    groups = sorted({s[2] for s in SETTINGS})
+    if a.group and a.group not in groups:
+        ui.fail(f'no group {a.group!r}; groups: ' + ', '.join(groups))
+        return 2
+    r = sorted((x for x in rows() if not a.group or x[4] == a.group), key=lambda x: groups.index(x[4]) if x[4] in groups else len(groups))
     if a.json:
         print(json.dumps([dict(name=n, value=v, source=s, default=d, group=g, help=h) for n, v, s, d, g, h in r],
                          indent=1))

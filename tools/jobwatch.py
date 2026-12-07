@@ -310,9 +310,14 @@ def cmd_restart(a):
     jobs = _recent(a.hours)
     if any(classify(j, 10 ** 9)['alive'] for j in jobs):
         sys.exit('a job is still running: not restarting anything (one heavy GPU job at a time)')
+    def _due(j):
+        c = classify(j, 10 ** 9)
+        return j.get('resumable') and (c['status'] == 'KILLED' or (c['status'] == 'FAILED' and c['cause'] and c['cause']['transient']))
+    if not any(_due(j) for j in jobs if not a.id or j['id'] == a.id):
+        sys.exit('nothing to restart: no killed or transient-failed resumable job' + (f' {a.id}' if a.id else ''))
     gpu = _gpu_used_mib()
     if gpu is None or gpu > 600:
-        sys.exit(f'GPU not clear ({gpu} MiB used): not restarting')
+        sys.exit(f'GPU not clear ({gpu if gpu is not None else "no nvidia-smi"} MiB used): not restarting')
     for j in jobs:
         if a.id and j['id'] != a.id:
             continue

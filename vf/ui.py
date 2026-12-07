@@ -168,6 +168,12 @@ def run_main(fn):
     import traceback
     try:
         return fn()
+    except BrokenPipeError:   # `vf ... | head`: the reader left; stop quietly
+        try:
+            sys.stdout = open(os.devnull, 'w')
+        except OSError:
+            pass
+        sys.exit(0)
     except KeyboardInterrupt:
         print()
         warn('stopped (Ctrl+C); cached work is kept')
