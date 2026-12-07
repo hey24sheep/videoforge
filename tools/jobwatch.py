@@ -62,6 +62,12 @@ CAUSES = [
 def _alive(pid):
     if not pid:
         return False
+    if os.name != 'nt':
+        try:
+            os.kill(int(pid), 0)
+            return True
+        except OSError:
+            return False
     k = ctypes.windll.kernel32
     h = k.OpenProcess(0x1000, False, int(pid))  # PROCESS_QUERY_LIMITED_INFORMATION
     if not h:
@@ -102,6 +108,8 @@ def _spawn(argv, log=None):
     flags = CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
     out = open(log, 'ab') if log else subprocess.DEVNULL
     kw = dict(stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, close_fds=True, cwd=ROOT)
+    if os.name != 'nt':  # Linux/macOS (cloud, tests): own session survives the caller
+        return subprocess.Popen(argv, start_new_session=True, **kw)
     try:  # leave the caller's job object so its teardown cannot kill us
         return subprocess.Popen(argv, creationflags=flags | CREATE_BREAKAWAY_FROM_JOB, **kw)
     except OSError:  # the caller's job forbids breakaway: still detached from the console/process group
@@ -194,7 +202,12 @@ def cmd_runner(a):
 
 
 def _boot_time():
-    """Unix time of the last Windows boot."""
+    """Unix time of the last boot."""
+    if os.name != 'nt':
+        try:
+            return time.time() - float(open('/proc/uptime').read().split()[0])
+        except (OSError, ValueError):
+            return 0.0
     ctypes.windll.kernel32.GetTickCount64.restype = ctypes.c_ulonglong
     return time.time() - ctypes.windll.kernel32.GetTickCount64() / 1000.0
 

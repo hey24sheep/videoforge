@@ -107,7 +107,7 @@ def _job(name, argv, env=None, gpu=True):
         if busy:
             return dict(ok=False, busy=busy, error='another job is running: one GPU job at a time',
                         hint='poll job_status until it ends, or job_stop(<id>) if the user wants it stopped')
-    cmd = [PY, 'tools/jobwatch.py', 'run', '--name', re.sub(r'[^\w-]', '_', name)]
+    cmd = [PY, 'tools/jobwatch.py', 'run', '--name', re.sub(r'[^\w-]', '_', name), '--resumable']
     for k, v in (env or {}).items():
         cmd += ['--env', f'{k}={v}']
     out = subprocess.run(cmd + ['--'] + argv, cwd=ROOT, capture_output=True, text=True).stdout

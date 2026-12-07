@@ -124,6 +124,9 @@ def validate(name, value, force=False):
         if name in SAFETY and float(value) > float(default):
             return (f'{name} {value} is above the safe default {default} C (owner limit: never past 80 C); '
                     'add --force if you really mean it')
+        if name == 'VF_NO_CACHE' and value not in ('0', 'off', ''):
+            return ('VF_NO_CACHE saved to the file would remake every AI clip, keyframe and voice on every build '
+                    '(hours of GPU); set it in the shell for one run instead, or add --force')
         if name == 'VF_THERMAL' and value == '0':
             return 'VF_THERMAL 0 turns the thermal guard off (owner limit: never past 80 C); add --force if you mean it'
     return None

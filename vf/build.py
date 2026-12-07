@@ -341,7 +341,7 @@ def main(argv=None):
         sys.exit(2)
     if argv[0] == 'clean':   # old name: now the same as gc (a dry run unless --apply)
         ui.warn('vf clean is now vf gc (a dry run unless --apply)')
-        argv = ['gc'] + [x for x in argv[1:] if x == '--apply']
+        argv = ['gc'] + argv[1:]
     fmt = ui.help_formatter()
     ap = argparse.ArgumentParser(prog='vf', formatter_class=fmt, add_help=False,
                                  description='videoforge: cached local GPU pipeline for AI series episodes.')

@@ -222,6 +222,9 @@ def wait_cool(log=None, what='', start_at=None):
         return 0.0
     t0 = last = time.time()
     log(f"[thermal] {what or 'next step'} waits: {describe(t)} (start below {gate:.0f} C, resume at {L['resume']:.0f} C)")
+    if not t:
+        log('[thermal] no temperature sensor reads, so this waits until one does (fail closed). Check: vf thermal. '
+            'On a machine with no sensors at all, VF_THERMAL=0 for that run turns the guard off.')
     while True:
         time.sleep(L['poll'])
         t = read()

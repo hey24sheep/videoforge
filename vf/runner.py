@@ -50,7 +50,7 @@ def run(target, until='keyframes', preview=False, detach=False, log=print, forma
         return 2
     if detach:
         name = 'run_' + os.path.basename(os.path.dirname(target))
-        args = [_py(), os.path.join(ROOT, 'tools', 'jobwatch.py'), 'run', '--name', name, '--env', 'VF_GC=0',
+        args = [_py(), os.path.join(ROOT, 'tools', 'jobwatch.py'), 'run', '--name', name, '--resumable', '--env', 'VF_GC=0',
                 '--env', 'PYTHONIOENCODING=utf-8', '--', _py(), '-m', 'vf', 'run', target, '--until', until] + \
                (['--formats', fmts] if fmts else []) + (['--preview'] if preview else []) + \
                (['--allow-encode'] if os.environ.get('VF_ALLOW_ENCODE') == '1' else [])
@@ -281,5 +281,5 @@ def new(series, ep, no, title, log=print, force=False):
         return 1
     os.makedirs(d, exist_ok=True)
     open(p, 'w', encoding='utf-8').write(TEMPLATE.format(series=series, ep=ep, title=title, no=no))
-    log(f'wrote {p}\nnext: write the beats, then  vf run {os.path.relpath(p, ROOT)} --until keyframes')
+    log(f'wrote {p}\nnext: write the beats, then  vf run {os.path.relpath(p, ROOT)} --formats short')
     return 0
