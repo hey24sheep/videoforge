@@ -1,6 +1,6 @@
 """Persistent gen worker: keeps vf.gen.* modules (and their loaded models) alive across jobs and builds.
 
-    python -m vf.gen.server [--port 47219] [--idle 3600] [--park-idle 120]
+    python -m vf.gen.server [--port 47219] [--idle 600] [--park-idle 120]
 
 Protocol (localhost TCP, newline-delimited JSON):
     request : {"module": "video", "jobs": [ {...}, ... ]}

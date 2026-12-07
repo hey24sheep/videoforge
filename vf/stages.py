@@ -18,6 +18,7 @@ The style profile wraps every prompt (prefix/suffix) and sets the clip timing (g
 Everything is cached in the global tier: the same prompt+seed+model+code is never generated twice.
 """
 import math, os, re
+from . import engines
 from .spec import resolve, FORMATS
 
 PROFILE_FPS = {'fast': 24, 'fast_vae': 24, 'fastwan': 24, 'quality': 16, 'k6': 24}
@@ -240,6 +241,14 @@ def _clip_frames(s, fps):
     return max(5, n - (n - 1) % 4)  # Wan needs 4k+1 frames
 
 
+def _engine(s):
+    """The shot's video engine (vf/engines.py); an unknown `gen.engine` stops the build naming the shot."""
+    try:
+        return engines.get((s.get('gen') or {}).get('engine'))
+    except ValueError as e:
+        raise ValueError(f"shot {s['id']}: {e}") from None
+
+
 def _video_jobs(spec, shots, formats):
     jobs = []
     for s in shots:
@@ -249,20 +258,10 @@ def _video_jobs(spec, shots, formats):
         prof = g.get('profile') or (spec.get('models') or {}).get('video_profile') or \
             ('quality' if g.get('_last') else 'fast')
         fps = PROFILE_FPS.get(prof, 24)
-        if prof == 'k6':  # vf/k6.py: 384x672, or 480x864 for face close-ups (gen: {hires: true})
-            from .k6 import SIZE
-            w, h = SIZE[bool(g.get('hires'))]
-            if g.get('k6_size'):  # explicit portrait [W, H] (multiples of 32), e.g. [576, 1024] for a short clip
-                w, h = (int(x) for x in g['k6_size'])
-            if g.get('engine') == 'wan':  # Wan 2.2 TI2V 5B through the k6 path (same QC, trim, lip-sync, finish)
-                from .k6 import WAN_SIZE
-                w, h = WAN_SIZE
-            if g.get('engine') == 'wan22':  # Wan2.2-I2V-A14B int8 through WanGP (vf/k6.py), same QC/trim/finish
-                from .k6 import WAN22_SIZE
-                w, h = (int(x) for x in g['k6_size']) if g.get('k6_size') else WAN22_SIZE
-            if g.get('engine') == 'ltx':  # LTX-2.5 distilled (vf/gen/ltx_batch.py), same QC/trim/finish
-                from .k6 import LTX_SIZE
-                w, h = (int(x) for x in g['k6_size']) if g.get('k6_size') else LTX_SIZE
+        eng = _engine(s)
+        if prof == 'k6':  # vf/k6.py + vf/engines.py: K6 384x672 (480x864 with hires), or the engine's own size;
+            # `k6_size: [W, H]` (portrait, multiples of 32) overrides it where the engine allows
+            w, h = eng.portrait_size(g)
             W, H = (w, h) if formats == ['short'] else (h, w)
         else:
             W, H = _aspect(formats, g.get('size'))
@@ -279,8 +278,8 @@ def _video_jobs(spec, shots, formats):
                    seed=int(g.get('seed', 1)), frames=_clip_frames(s, fps), width=W, height=H, profile=prof)
         if g.get('steps'):
             job['steps'] = int(g['steps'])
-        if prof == 'k6' and g.get('engine') in ('wan', 'ltx', 'wan22'):
-            job['engine'] = g['engine']
+        if prof == 'k6' and eng.name != engines.DEFAULT:  # the default K6 job carries no `engine` (cache key)
+            job['engine'] = eng.name
         if g.get('_last'):  # only pass what's set: the cache keys on the arguments actually given
             job['last_image'] = os.path.abspath(g['_last'])
         elif g.get('last_image') == 'same':  # a still insert: the clip must come back to its first frame (wan22 engine)
@@ -360,26 +359,61 @@ def _persist_questions(g):
 
 
 def _run_judge(bridge, spec, shots_clips, log):
-    """[(fail, reasons)] per (shot, clip); never blocks a build if the judge can't run."""
+    """[dict(fail, reasons, failed_qs, unjudged)] per (shot, clip). Never blocks a build if the judge can't run, but a
+    judge error is not a pass: the take is marked `unjudged` (reason given) and the caller flags it."""
     jobs = _judge_jobs(spec, shots_clips)
     todo = [j for j in jobs if j]
-    out = [(False, [])] * len(jobs)
+    ok = dict(fail=False, reasons=[], failed_qs=[], unjudged=None)
     if not todo or not (spec.get('gen') or {}).get('judge', True):
-        return out
+        return [dict(ok) for _ in jobs]
     try:
         from .gpulock import gpu_lock
         with gpu_lock('vf judge'):
-            res = iter(bridge.run_gen('judge', todo, check=False))
-        out = []
-        for j in jobs:
-            if not j:
-                out.append((False, []))
-                continue
-            r = next(res)
-            bad = [f"{a['q']} -> {a['answer']} (wanted {a['expect']})" for a in r.get('answers', []) if not a.get('pass')]
-            out.append((bool(r.get('fail')), bad))
+            res = list(bridge.run_gen('judge', todo, check=False))
     except Exception as e:
-        log(f'  judge skipped: {type(e).__name__}: {e}')
+        log(f'  judge could not run ({type(e).__name__}: {e}): {len(todo)} take(s) unjudged')
+        why = f'{type(e).__name__}: {e}'
+        return [dict(ok, unjudged=why) if j else dict(ok) for j in jobs]
+    res = iter(res)
+    out = []
+    for j in jobs:
+        if not j:
+            out.append(dict(ok))
+            continue
+        r = next(res, None) or dict(ok=False, error='no result')
+        if r.get('ok') is False or 'fail' not in r:  # judge error for this clip: no answers, so no verdict
+            out.append(dict(ok, unjudged=str(r.get('error') or 'no verdict')))
+            continue
+        bad = [a for a in r.get('answers', []) if not a.get('pass')]
+        out.append(dict(ok, fail=bool(r.get('fail')), failed_qs=[a['q'] for a in bad],
+                        reasons=[f"{a['q']} -> {a['answer']} (wanted {a['expect']})" for a in bad]))
+    return out
+
+
+UNJUDGED_PENALTY = 1.0  # score added to a take the judge could not check: a judged clean take is preferred
+
+
+def _make_clips(bridge, batch, log):
+    """Raw clips for one attempt: K6-path jobs (profile k6, any engine) -> vf/k6.clips (its own processes), the
+    rest (fast / quality / ... profiles) -> the gen worker. One result per job, in order: dict(out, fps, error);
+    out is None when that clip could not be made (the caller keeps an earlier take or stops naming the shot)."""
+    out = [None] * len(batch)
+    k6i = [n for n, j in enumerate(batch) if j.get('profile') == 'k6']
+    wi = [n for n, j in enumerate(batch) if j.get('profile') != 'k6']
+    if wi:  # first: k6.clips stops the worker afterwards, so its VRAM/RAM is free for the K6 path
+        from .gpulock import gpu_lock
+        with gpu_lock('vf clips'):
+            res = bridge.run_gen('video', [batch[n] for n in wi], check=False)
+        for n, r in zip(wi, res):
+            ok = bool(r.get('ok', True) and r.get('out') and os.path.exists(r['out']))
+            out[n] = dict(out=r['out'] if ok else None, fps=r.get('fps', 24),
+                          error=None if ok else str(r.get('error') or 'no clip written'))
+    if k6i:
+        from . import k6
+        errs = {}
+        got = k6.clips([batch[n] for n in k6i], log, errors=errs)
+        for m, (n, (p, f)) in enumerate(zip(k6i, got)):
+            out[n] = dict(out=p, fps=f, error=None if p else errs.get(m, 'no clip'))
     return out
 
 
@@ -432,32 +466,43 @@ def generate(spec, formats, log=print, retries=None):
     # cast gate (vf/cast.py): a clip whose face drifts below the identity threshold re-rolls even when QC re-rolls
     # are off for the shot (`retries: 0` protects approved takes from QC false positives, not from a wrong face)
     cast_rr = lambda s: int((s.get('gen') or {}).get('cast_rerolls', 1)) if cast_on else 0
+    shot_rr = lambda s: int((s.get('gen') or {}).get('retries', retries))  # gen retries: 0 = take approved by the user
+    seen_qs = [set() for _ in shots]   # judge questions each shot already failed on an earlier take
+    flags = [[] for _ in shots]        # per shot: kept-take warnings for out/clip_qc.json
+    missing = {}                       # shot index -> why its last clip could not be made
     try:
         # a shot's own gen.retries counts too (it was capped by the episode-wide value, 2026-11-08)
-        for attempt in range(max([retries] + [cast_rr(s) for s in shots]
-                                 + [int((s.get('gen') or {}).get('retries', retries)) for s in shots]) + 1):
+        for attempt in range(max([retries] + [cast_rr(s) for s in shots] + [shot_rr(s) for s in shots]) + 1):
             batch = []
             for i in pending:
                 j = dict(jobs[i])
                 j['seed'] = jobs[i]['seed'] + attempt * 1000  # a far-away seed: neighbours share failure modes
                 batch.append(j)
-            if all(j.get('profile') == 'k6' for j in batch):  # Kandinsky 6 (vf/k6.py), separate process
-                from . import k6
-                if attempt:  # the QC judge (shared worker) still holds its VLM on the GPU: park it before K6 loads
-                    getattr(bridge, 'park_gen', bridge.stop_gen)()  # (P41: 488 MB spill at the re-roll batch load)
-                res = [dict(out=p, fps=f) for p, f in k6.clips(batch, log)]
-            else:
-                from .gpulock import gpu_lock
-                with gpu_lock('vf clips'):
-                    res = bridge.run_gen('video', batch)
+            res = _make_clips(bridge, batch, log)
             nxt = []
-            checked = [(i, r) + _qc_clip(r['out'], qc_hints(spec, shots[i])) for i, r in zip(pending, res)]
-            verdicts = _run_judge(bridge, spec, [(shots[i], clip) for i, _, clip, _ in checked], log)
-            for (i, r, clip, rep), (jfail, jwhy) in zip(checked, verdicts):
+            made = []
+            for i, r in zip(pending, res):
+                if r.get('out'):
+                    made.append((i, r))
+                    continue
                 s = shots[i]
-                if jfail:  # semantic error (prop teleports, someone pops in): worse than any pixel defect
+                missing[i] = r.get('error') or 'no clip'
+                if attempt < max(shot_rr(s), cast_rr(s)):
+                    nxt.append(i)
+                    log(f"    {s['id']}: clip failed ({missing[i]}) -> re-roll")
+                elif best[i] is not None:
+                    log(f"    {s['id']}: FLAG clip failed ({missing[i]}); kept the best earlier take "
+                        f"(score {best[i]['qc'].get('score')})")
+            checked = [(i, r) + _qc_clip(r['out'], qc_hints(spec, shots[i])) for i, r in made]
+            verdicts = _run_judge(bridge, spec, [(shots[i], clip) for i, _, clip, _ in checked], log)
+            for (i, r, clip, rep), v in zip(checked, verdicts):
+                s = shots[i]
+                if v['fail']:  # semantic error (prop teleports, someone pops in): worse than any pixel defect
                     rep = dict(rep, fail=True, score=rep.get('score', 0) + 5.0,
-                               reasons=list(rep.get('reasons', [])) + ['judge: ' + '; '.join(jwhy)])
+                               reasons=list(rep.get('reasons', [])) + ['judge: ' + '; '.join(v['reasons'])])
+                elif v['unjudged']:  # the judge errored: not a pass. A judged clean take beats it; no re-roll for it
+                    rep = dict(rep, unjudged=v['unjudged'], score=rep.get('score', 0) + UNJUDGED_PENALTY,
+                               reasons=list(rep.get('reasons', [])) + [f"judge: unjudged ({v['unjudged']})"])
                 cmed, cthr = castmod.clip_gate(spec, s, clip) if cast_on else (None, None)
                 # the gate sees the RAW clip, the report (and the viewer) the finished one: finishing moved identity
                 # by -0.04..+0.01 (Q7: raw .600 passed, finished .558 flagged). Demand a margin on the raw clip.
@@ -472,6 +517,10 @@ def generate(spec, formats, log=print, retries=None):
                             seed=batch[pending.index(i)]['seed'])
                 if best[i] is None or rep.get('score', 0) < best[i]['qc'].get('score', 0):
                     best[i] = take
+                # the same judge question failing on two takes (different seeds) points at the keyframe, not the
+                # seed: more re-rolls of the clip only spend time (keyframes are never changed here: approved stills)
+                again = [q for q in v['failed_qs'] if q in seen_qs[i]]
+                seen_qs[i].update(v['failed_qs'])
                 swing = ((s.get('gen') or {}).get('lock') or {}).get('mode') == 'swing'
                 if cfail and attempt < cast_rr(s):
                     nxt.append(i)
@@ -481,23 +530,41 @@ def generate(spec, formats, log=print, retries=None):
                         f"best take (identity {best[i]['qc'].get('cast')})")
                 elif rep.get('fail') and swing:  # swing shots use one plate frame, not the AI motion: no re-roll
                     log(f"    {s['id']}: QC fail ignored (lock mode swing uses only the plate frame)")
-                elif rep.get('fail') and attempt < int((s.get('gen') or {}).get('retries', retries)):  # gen retries: 0 = take approved by the user
+                elif rep.get('fail') and again:
+                    msg = (f"keyframe suspect: the judge failed the same question on {attempt + 1} takes "
+                           f"({'; '.join(again)}); re-roll the keyframe (`keyframe_seed:` / `vf pick`) or restage")
+                    flags[i].append(msg)
+                    log(f"    {s['id']}: FLAG {msg}; stopped clip re-rolls, kept the best take "
+                        f"(score {best[i]['qc'].get('score')})")
+                elif rep.get('fail') and attempt < shot_rr(s):
                     nxt.append(i)
                     log(f"    {s['id']}: QC fail ({'; '.join(rep.get('reasons', []))}) -> re-roll")
                 elif rep.get('fail'):
-                    log(f"    {s['id']}: QC still failing after {int((s.get('gen') or {}).get('retries', retries))} re-rolls; kept the best take "
+                    log(f"    {s['id']}: QC still failing after {shot_rr(s)} re-rolls; kept the best take "
                         f"(score {best[i]['qc'].get('score')}) - consider restaging the shot")
+                if v['unjudged']:
+                    log(f"    {s['id']}: FLAG take unjudged ({v['unjudged']})")
             pending = nxt
             if not pending:
                 break
     finally:
         # the model worker holds 5-7 GB of VRAM: hand it back before the GPU renders (park keeps it in RAM)
         getattr(bridge, 'park_gen', bridge.stop_gen)()
+    lost = [i for i in range(len(shots)) if best[i] is None]
+    if lost:
+        raise RuntimeError('no clip could be made for ' + '; '.join(
+            f"shot {shots[i]['id']} ({missing.get(i, 'no clip')})" for i in lost)
+            + ': see the generator lines above (VRAM cap, model files, encoder refused without --allow-encode)')
+    for i, b in enumerate(best):
+        if b['qc'].get('unjudged'):
+            flags[i].append(f"unjudged: {b['qc']['unjudged']}")
     for i, s in enumerate(shots):
         g, b = s['gen'], best[i]
         clip, fps = b['out'], b['fps']
         g['_take'] = dict(seed=b['seed'], clip=clip, raw=b['raw'], score=b['qc'].get('score'),
-                          fail=b['qc'].get('fail'), reasons=b['qc'].get('reasons'), notes=b['qc'].get('notes'))
+                          fail=b['qc'].get('fail'), reasons=b['qc'].get('reasons'), notes=b['qc'].get('notes'),
+                          **({'unjudged': True} if b['qc'].get('unjudged') else {}),
+                          **({'flags': flags[i]} if flags[i] else {}))
         from . import clipqc
         need = int(math.ceil(s['dur'] * float(g.get('speed', 1.0)) * fps)) + 1
         a = clipqc.best_window(b['qc'], need)[0] if b['qc'].get('frames', 0) > need else 0
@@ -517,7 +584,7 @@ def generate(spec, formats, log=print, retries=None):
             ls = None
             if g.get('lipsync'):  # {line: <text prefix>, engine, mask}: the voice take placed at its shot offset
                 l = g['lipsync']
-                d = next(x for x in spec['dialogue'] if x['text'].startswith(l['line']))
+                d = _lipsync_line(spec, s)
                 ls = dict(engine=l.get('engine', 'musetalk'), mask=l.get('mask', ''), wav=d['_wav'],
                           # clip time of the line = window start + shot time x speed (the clip plays at `speed`).
                           # Was `at - start - a/fps`: wrong sign, no speed; harmless only while a == 0 and speed ~1
@@ -580,6 +647,15 @@ def generate(spec, formats, log=print, retries=None):
     _depth_pass(bridge, depth_jobs, log)
     _cast_report(spec, log)
     return len(shots) + len(stills) + len(talked)
+
+
+def _lipsync_line(spec, s):
+    """The dialogue line a shot's `gen.lipsync.line` prefix names (first match), or a clear error naming the shot."""
+    pre = (s['gen'].get('lipsync') or {}).get('line')
+    d = None if pre is None else next((x for x in spec.get('dialogue') or [] if x['text'].startswith(str(pre))), None)
+    if d is None:
+        raise ValueError(f"shot {s['id']}: gen.lipsync.line {pre!r} is not the start of any dialogue line")
+    return d
 
 
 def _cast_report(spec, log):

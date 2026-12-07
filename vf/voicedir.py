@@ -179,8 +179,10 @@ def direct(spec, lines, resolve, log=print):
             _run([PY['voice'], os.path.join(ROOT, 'tools', 'act_voice.py'), '--jobs', jf, '--skip-existing'], log)
         if cbox:
             from .gen.bridge import run_gen, stop_gen
-            res = run_gen('tts', [{x: tj[x] for x in ('text', 'voice', 'exaggeration', 'cfg_weight', 'temperature', 'seed')
-                                   if tj.get(x) is not None} for tj in cbox])
+            from .gpulock import gpu_lock
+            with gpu_lock('vf voicedir tts'):  # Chatterbox on the GPU, like every other voicedir step (_run)
+                res = run_gen('tts', [{x: tj[x] for x in ('text', 'voice', 'exaggeration', 'cfg_weight', 'temperature',
+                                                          'seed') if tj.get(x) is not None} for tj in cbox])
             for tj, r in zip(cbox, res):
                 if r.get('ok', True) and r.get('out'):
                     shutil.copyfile(r['out'], tj['out'])

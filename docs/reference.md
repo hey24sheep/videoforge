@@ -129,3 +129,24 @@ All open models, run locally; nothing calls a paid API.
 | Music | ACE-Step 1.5 turbo | `tools/make_music.py`, ranked with CLAP (`tools/clap_rank.py`) |
 | Checks | Qwen3-VL-4B judge, YuNet + SFace, SyncNet, Depth-Anything-V2-Small | yes/no frame questions, identity, sync, parallax depth |
 | Finishing | RIFE (ncnn), Real-ESRGAN anime (ncnn), NVIDIA RTX VSR + frame generation | interpolation and upscaling |
+
+### Video engines (`gen: {profile: k6, engine: NAME}`)
+`vf/engines.py` lists every engine that can make the raw clip of a K6-path shot: `k6` (the default, no `engine:` key),
+`wan`, `ltx`, `wan22`. An unknown name is a `vf lint` error and stops the build (it used to fall back to K6). Clip QC,
+start trim, lip-sync and finishing are shared by all engines. Before an engine child starts, `vf/k6.clips` stops the
+shared gen worker once (Z-Image, Klein or the judge would otherwise still hold VRAM or RAM). A clip that fails leaves no
+file: the build keeps the shot's best earlier take, and stops with the shot names only when a shot has no take at all.
+
+### Adding an engine
+1. Write a batch runner module (`python -m <module> jobs.json`) for the engine's venv. Input: a list of
+   `{image, prompt, seed, frames, width, height, out, [last_image], **extra}`; `frames` is already converted to the
+   engine's native rate. Print one JSON line per clip: `{"i", "ok": true, "out", "seconds"}` or
+   `{"i", "ok": false, "error"}`; exit 0 even when single clips fail. Wait for a cool machine with
+   `vf.thermal.wait_cool` before each clip; do not take `gpu_lock` (the parent holds it). `vf/gen/ltx_batch.py` is
+   the example.
+2. Add one `Engine(...)` entry to `ENGINES` in `vf/engines.py`: name, title, version string, `runner='batch'`, venv,
+   module, native fps, default portrait size, whether `k6_size` overrides it, whether it pins `last_image`, and the
+   fixed `extra` arguments.
+3. Add its cache key: a version constant in `vf/k6.py` and a branch in `k6._clip_key`. Never change an existing
+   branch or constant: every cached, approved clip is named by them.
+4. Add a row for it to `tests/test_engines.py`'s key table and run `python -m pytest -q tests`.

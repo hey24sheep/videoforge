@@ -49,7 +49,7 @@ Generic pipeline for the user's YouTube / Instagram series. Read README.md first
   - a persistent worker (vf/gen/server.py) keeps models loaded; prompt embeddings are cached on disk and encoded
     in batches (the text encoder is freed right after). Builds `park_gen()` instead of killing it: weights move to
     RAM (~2 s) and come back in ~1 s, so a one-shot re-roll is ~18 s + the clip. Models load from fp8 "baked"
-    weights (hero_film/models/hf/vf_baked, 5-7 s). The worker parks itself after 120 s idle, exits after 1 h.
+    weights (hero_film/models/hf/vf_baked, 5-7 s). The worker parks itself after 120 s idle, exits after 10 min idle (VF_GEN_IDLE, 600 s).
     `gen_status()` shows owners/RAM/VRAM. cuDNN attention on (-7 %/step).
   - FP8 compute (`VF_FP8_COMPUTE=1`): -17 % per clip step, -32 % per keyframe, but measurably softer on
     structures (SSIM 0.825 vs 0.851): OFF by default (quality first). Own cache keys when on.
