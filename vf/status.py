@@ -42,9 +42,12 @@ def _pid_alive(pid):
         return _jobwatch()._alive(pid)
     try:
         os.kill(int(pid), 0)
-        return True
     except (OSError, ValueError):
         return False
+    try:   # a zombie (ended, not yet reaped) still answers kill 0
+        return 'Z' not in open(f'/proc/{int(pid)}/stat').read().rsplit(')', 1)[1].split()[0]
+    except (OSError, IndexError):
+        return True
 
 
 def _shell_builds():
@@ -58,6 +61,13 @@ def _shell_builds():
             continue
         if b.get('job'):   # a jobwatch job: listed under its own id
             continue
+        if not _pid_alive(b.get('pid')):   # ended without cleaning up (killed): drop its record and log
+            for ext in ('json', 'log'):
+                try:
+                    os.remove(os.path.join(d, f"{b.get('pid')}.{ext}"))
+                except OSError:
+                    pass
+            continue
         if b.get('pid') != os.getpid() and _pid_alive(b.get('pid')):
             ep = b.get('episode')
             name = ('build_' + '_'.join(os.path.normpath(ep).split(os.sep)[-3:-1])) if ep else 'build'
@@ -67,7 +77,7 @@ def _shell_builds():
                             argv=['--preview'] if b.get('preview') else [], episode=ep,
                             elapsed=time.time() - b.get('since', time.time()), log_age_min=None,
                             last='in a terminal: Ctrl+C there or vf stop ' + str(b['pid']) + '; --detach next time '
-                                 'survives closing the terminal', cause=None, log=None, pid=b['pid']))
+                                 'survives closing the terminal', cause=None, log=b.get('log'), pid=b['pid']))
     return out
 
 
@@ -221,10 +231,6 @@ def _shell(key):
 
 def _find(jw, key, hours=48, need_alive=False):
     """The job whose id contains `key` (newest when key is empty); SystemExit with the choices otherwise."""
-    if key and _shell(key):
-        from .ui import UsageError
-        raise UsageError(f'{key} is a build running in a terminal (no job log): watch that terminal; '
-                         f'vf stop {_shell(key)["pid"]} stops it')
     jobs = list(reversed(jw._recent(hours)))
     if key and not any(key in j['id'] for j in jobs):   # a named job older than the window: look through all of jobs/
         jobs, hours = list(reversed(jw._recent(24 * 365 * 10))), 24 * 365 * 10
@@ -249,6 +255,9 @@ def logs_main(argv):
     ap.add_argument('-f', '--follow', action='store_true', help='keep printing new lines until Ctrl+C')
     ap.add_argument('-n', '--lines', type=int, default=40, help='lines from the end (default 40)')
     a = ap.parse_args(argv)
+    sh = _shell(a.job) if a.job else None
+    if sh:
+        return _shell_log(sh, a.lines, a.follow)
     jw = _jobwatch()
     j = _find(jw, a.job)
     from . import ui
@@ -273,12 +282,51 @@ def logs_main(argv):
             return 0
 
 
+def _shell_log(b, n=40, follow=False, quiet=False):
+    """`vf logs pid N` / `vf wait pid N` for a build running in a terminal (its cache/builds/<pid>.log)."""
+    from . import ui
+    from .progress import parse, fmt_eta
+    if not b.get('log') or not os.path.isfile(b['log']):
+        raise ui.UsageError(f"{b['id']} keeps no log (started by an older vf): watch its terminal")
+    if not quiet:
+        ui.info(f"{b['id']}  {b['name']}  {b['log']}")
+    with open(b['log'], 'rb') as f:
+        if not quiet:
+            for ln in [x for x in f.read().decode('utf-8', 'replace').replace('\r', '\n').splitlines() if x.strip()][-n:]:
+                print(ln)
+        if not follow:
+            return 0
+        last = None
+        try:
+            while _pid_alive(b['pid']):
+                chunk = f.read().decode('utf-8', 'replace')
+                if chunk and not quiet:
+                    sys.stdout.write(chunk)
+                    sys.stdout.flush()
+                if chunk and quiet:
+                    p = parse(chunk)
+                    line = p and f"{p['stage']} {p['i']}/{p['n']}" + (f" eta {fmt_eta(p['eta'])}" if p['eta'] is not None else '')
+                    if line and line != last:
+                        print(f'{time.strftime("%H:%M")} {line}', flush=True)
+                        last = line
+                time.sleep(1)
+        except KeyboardInterrupt:
+            return 130
+    ui.info(f"{b['id']} ended (a terminal build: its own terminal shows how)")
+    return 0
+
+
 def wait_main(argv):
     import argparse
     ap = argparse.ArgumentParser(prog='vf wait', description='wait until a job ends, showing its progress; the exit code '
                                  'is the job\'s (0 ok, 1 failed or stopped)')
     ap.add_argument('job', nargs='?', default='', help='job id or a unique part of it (default: newest job)')
     a = ap.parse_args(argv)
+    sh = _shell(a.job) if a.job else None
+    if sh:
+        from . import ui
+        ui.info(f"waiting for {sh['id']} (Ctrl+C stops waiting, not the build)")
+        return _shell_log(sh, follow=True, quiet=True)
     jw = _jobwatch()
     j = _find(jw, a.job)
     from . import ui
@@ -321,8 +369,15 @@ def stop_main(argv):
             subprocess.run(['taskkill', '/PID', str(sh['pid']), '/T'], capture_output=True)
         else:
             import signal
-            os.kill(int(sh['pid']), signal.SIGINT)
-        ui.ok(f"asked the terminal build (pid {sh['pid']}) to stop; cached work is kept")
+            pid = int(sh['pid'])
+            os.kill(pid, signal.SIGINT)   # like Ctrl+C: the build cleans up
+            for _ in range(20):
+                time.sleep(0.5)
+                if not _pid_alive(pid):
+                    break
+            else:   # SIGINT is ignored by a build started with `&`: end it the hard way
+                os.kill(pid, signal.SIGTERM)
+        ui.ok(f"stopped the terminal build (pid {sh['pid']}); cached work is kept")
         return 0
     j = _find(_jobwatch(), a.job, need_alive=True)
     return subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'jobwatch.py'), 'stop', '--id', j['id']]).returncode

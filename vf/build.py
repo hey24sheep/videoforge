@@ -105,20 +105,46 @@ def _record_manifest(spec, results, wav, preview=False):
 BUILDS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'cache', 'builds')
 
 
+class _Tee:
+    """A stream that also writes to a log file (the terminal keeps its colours; the log gets the same text)."""
+    def __init__(self, s, f):
+        self._s, self._f = s, f
+
+    def write(self, x):
+        try:
+            self._f.write(x)
+        except (OSError, ValueError):
+            pass
+        return self._s.write(x)
+
+    def flush(self):
+        self._s.flush()
+
+    def __getattr__(self, k):
+        return getattr(self._s, k)
+
+
 def _register_build(path=None, formats=None, preview=False):
     """cache/builds/<pid>.json while a build runs: vf/gc.py refuses to collect while any OTHER build is live (its new
     files are in no manifest yet); vf status / the GUI name a terminal build from its episode and formats."""
     os.makedirs(BUILDS, exist_ok=True)
+    log = None
+    if not os.environ.get('VF_JOB'):   # a terminal build: copy vf's own lines to a log `vf logs pid N` can follow
+        log = os.path.join(BUILDS, f'{os.getpid()}.log')
+        f = open(log, 'w', encoding='utf-8', buffering=1)
+        for name in ('stdout', 'stderr'):
+            setattr(sys, name, _Tee(getattr(sys, name), f))
     json.dump(dict(pid=os.getpid(), since=time.time(), episode=os.path.abspath(path) if path else None,
-                   formats=formats, preview=preview, job=bool(os.environ.get('VF_JOB'))),
+                   formats=formats, preview=preview, job=bool(os.environ.get('VF_JOB')), log=log),
               open(os.path.join(BUILDS, f'{os.getpid()}.json'), 'w'))
 
 
 def _unregister_build():
-    try:
-        os.remove(os.path.join(BUILDS, f'{os.getpid()}.json'))
-    except OSError:
-        pass
+    for ext in ('json', 'log'):
+        try:
+            os.remove(os.path.join(BUILDS, f'{os.getpid()}.{ext}'))
+        except OSError:
+            pass
 
 
 def check_formats(formats):

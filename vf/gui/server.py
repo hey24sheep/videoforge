@@ -130,7 +130,7 @@ def episodes():
             out.append(dict(path=_rel(d), series=os.path.basename(os.path.dirname(d)), ep=os.path.basename(d),
                             title=_title_of(y) if os.path.isfile(y) else '', has_yaml=os.path.isfile(y),
                             gen=_rel(g) if g else None, changed=max(os.path.getmtime(f) for f in files),
-                            furthest=_furthest(d)))
+                            furthest=_furthest(d), monitor=_monitor(_videos(d))))
     return out
 
 
@@ -283,6 +283,7 @@ def episode(rel):
                 info['state'] = 'failed'
         steps.append(info)
     return dict(path=_rel(d), series=os.path.basename(os.path.dirname(d)), ep=os.path.basename(d),
+                monitor=_monitor(v), reel=_reel(y, d),
                 title=_title_of(y), has_yaml=os.path.isfile(y), yaml=_rel(y) if os.path.isfile(y) else None,
                 gen=_rel(g) if g else None, steps=steps, busy=[j['id'] for j in _busy(jd)],
                 files=[dict(path=_rel(p), name=os.path.basename(p), mb=round(os.path.getsize(p) / 2 ** 20, 2))
@@ -303,6 +304,65 @@ def _not_needed(y):
     if not any(s.get('gen') for s in sp['shots']):
         na['keyframes'] = 'no AI shots (gen:) in this episode'
     return na
+
+
+def _monitor(v):
+    """The newest watchable render: release, else final, else preview (newest file of that kind)."""
+    for kind in ('release', 'final', 'preview'):
+        if v[kind]:
+            x = max(v[kind].values(), key=lambda x: x['mtime'])
+            return dict(x, kind=kind, fmt=next(f for f, y in v[kind].items() if y is x))
+    return None
+
+
+def _reel(y, d):
+    """Shots (id, start, dur, ai, talk) and dialogue (who, at, text) for the timeline strip: the last render's
+    out/timeline.json when it is newer than the episode, else the spec's own times."""
+    shots, lines, total = [], [], 0.0
+    try:
+        from .. import spec as S
+        sp = S.load(y)
+        shots = [dict(id=s['id'], start=s.get('start', 0), dur=s.get('dur', 0), ai=bool(s.get('gen')),
+                      talk=bool((s.get('gen') or {}).get('talk'))) for s in sp['shots']]
+        lines = [dict(who=x.get('who', ''), at=x.get('at'), text=x.get('text', ''), dur=x.get('dur'))
+                 for x in sp['dialogue']]
+    except Exception:
+        pass
+    tl = os.path.join(d, 'out', 'timeline.json')
+    if os.path.isfile(tl) and os.path.isfile(y) and os.path.getmtime(tl) >= os.path.getmtime(y):
+        try:
+            got = {r['id']: r for r in json.load(open(tl, encoding='utf-8'))}
+            for s in shots:
+                if s['id'] in got:
+                    s['start'], s['dur'] = got[s['id']]['start'], got[s['id']]['dur']
+        except (ValueError, KeyError, TypeError):
+            pass
+    if shots:
+        total = max(s['start'] + s['dur'] for s in shots)
+    return dict(shots=shots, lines=lines, runtime=round(total, 2))
+
+
+_THUMB_LOCK = threading.Lock()
+
+
+def thumb(video_rel, t, h=180):
+    """A JPEG frame of a render at t seconds, cached in <ep>/out/.thumbs (keyed on the file's mtime)."""
+    p = _inside(video_rel, ('series', 'examples'))
+    if not p or not p.endswith('.mp4') or not os.path.isfile(p):
+        raise ValueError('no such render')
+    h = max(60, min(int(h), 720))
+    t = max(0.0, float(t))
+    out = os.path.join(os.path.dirname(p), '.thumbs')
+    os.makedirs(out, exist_ok=True)
+    f = os.path.join(out, f"{os.path.basename(p)[:-4]}_{int(os.path.getmtime(p))}_{t:.2f}_{h}.jpg")
+    if not os.path.isfile(f):
+        from ..render import ffmpeg
+        with _THUMB_LOCK:   # one ffmpeg at a time: a page of posters must not start dozens
+            subprocess.run([ffmpeg(), '-v', 'error', '-y', '-ss', f'{t:.2f}', '-i', p, '-frames:v', '1',
+                            '-vf', f'scale=-2:{h}', '-q:v', '4', f], capture_output=True, timeout=60)
+    if not os.path.isfile(f):
+        raise ValueError('could not read a frame there')
+    return f
 
 
 def _dialogue(y):
@@ -437,6 +497,8 @@ class H(BaseHTTPRequestHandler):
                 return self.wfile.write(b)
             if u.path == '/media':
                 return self._media(q.get('p', ''))
+            if u.path == '/thumb':
+                return self._media(_rel(thumb(q.get('v', ''), q.get('t', 0), q.get('h', 180))))
             if u.path == '/api/episodes':
                 return self._json(dict(ok=True, episodes=episodes()))
             if u.path == '/api/episode':

@@ -4,116 +4,140 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>videoforge</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27%3E%3Crect width=%2724%27 height=%2724%27 rx=%276%27 fill=%27oklch(0.6 0.2 265)%27/%3E%3Cpath d=%27M9 6.5v11l8.5-5.5z%27 fill=%27white%27/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27%3E%3Crect width=%2724%27 height=%2724%27 rx=%277%27 fill=%27%23c9f25a%27/%3E%3Cpath d=%27M9 6.5v11l8.5-5.5z%27 fill=%27%231d2a0c%27/%3E%3C/svg%3E">
 <style>
-/* Colours: OKLCH only. Hue 265 = accent (violet-blue). Light and dark share hues; only lightness/chroma move. */
+/* VOICE  a pro tool for one creator: calm, dense, exact, with one bright mark
+   IDEA   an editing suite: a monitor, a timeline of shots, a render queue of checkpoints
+   PICTURE the episode monitor beside the next step, and a filmstrip timeline of real frames with its dialogue track
+   COLOUR graphite ground, near-white ink, slate-tape lime as the one accent; status green, amber, red, blue
+   TYPE   the system's display face (Segoe UI Variable / SF Pro) 700 + the same text face; mono only for timecode
+   LAYOUT laptop: top bar, monitor 7fr + next step 5fr, timeline full width, rail 264px + step panel; phone stacks */
 :root {
   color-scheme: dark;
-  --h: 265;
-  --bg:        oklch(0.165 0.012 var(--h));
-  --bg-2:      oklch(0.195 0.014 var(--h));
-  --surface:   oklch(0.215 0.015 var(--h));
-  --surface-2: oklch(0.255 0.018 var(--h));
-  --line:      oklch(0.32 0.018 var(--h));
-  --line-soft: oklch(0.27 0.015 var(--h));
-  --line-strong: oklch(0.56 0.02 var(--h));
-  --text:      oklch(0.95 0.008 var(--h));
-  --text-2:    oklch(0.78 0.014 var(--h));
-  --text-3:    oklch(0.68 0.016 var(--h));
-  --accent:    oklch(0.72 0.16 var(--h));
-  --accent-strong: oklch(0.64 0.19 var(--h));
-  --accent-soft:   oklch(0.72 0.16 var(--h) / 0.16);
-  --on-accent: oklch(0.16 0.03 var(--h));
-  --ok:   oklch(0.78 0.15 155);  --ok-soft:   oklch(0.78 0.15 155 / 0.15);
-  --warn: oklch(0.82 0.14 80);   --warn-soft: oklch(0.82 0.14 80 / 0.15);
-  --bad:  oklch(0.72 0.18 25);   --bad-soft:  oklch(0.72 0.18 25 / 0.15);
-  --run:  oklch(0.78 0.13 220);  --run-soft:  oklch(0.78 0.13 220 / 0.15);
-  --focus: oklch(0.80 0.15 var(--h));
-  --shadow: 0 1px 0 oklch(1 0 0 / 0.04) inset, 0 8px 24px oklch(0 0 0 / 0.28);
-  --r: 12px; --r-s: 8px;
-  --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI Variable", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --mono: ui-monospace, "Cascadia Code", "SF Mono", Consolas, "Liberation Mono", monospace;
+  --h: 270;
+  --bg:        oklch(0.15 0.006 var(--h));
+  --bg-2:      oklch(0.18 0.007 var(--h));
+  --surface:   oklch(0.205 0.008 var(--h));
+  --surface-2: oklch(0.245 0.009 var(--h));
+  --surface-3: oklch(0.29 0.01 var(--h));
+  --line:      oklch(0.33 0.01 var(--h));
+  --line-soft: oklch(0.265 0.009 var(--h));
+  --line-strong: oklch(0.55 0.012 var(--h));
+  --text:      oklch(0.96 0.004 var(--h));
+  --text-2:    oklch(0.80 0.008 var(--h));
+  --text-3:    oklch(0.68 0.01 var(--h));
+  --accent:    oklch(0.89 0.19 122);
+  --accent-ink: oklch(0.89 0.19 122);
+  --accent-strong: oklch(0.94 0.17 120);
+  --accent-soft: oklch(0.89 0.19 122 / 0.13);
+  --on-accent: oklch(0.2 0.04 125);
+  --ok:   oklch(0.80 0.15 155);  --ok-soft:   oklch(0.80 0.15 155 / 0.14);
+  --warn: oklch(0.83 0.14 70);   --warn-soft: oklch(0.83 0.14 70 / 0.15);
+  --bad:  oklch(0.72 0.19 25);   --bad-soft:  oklch(0.72 0.19 25 / 0.15);
+  --run:  oklch(0.78 0.13 235);  --run-soft:  oklch(0.78 0.13 235 / 0.15);
+  --screen: oklch(0.08 0.004 var(--h));
+  --focus: oklch(0.89 0.19 122);
+  --shadow: 0 1px 0 oklch(1 0 0 / 0.035) inset, 0 12px 32px -12px oklch(0 0 0 / 0.5);
+  --r: 14px; --r-s: 9px;
+  --font: "Segoe UI Variable Text", "Segoe UI Variable", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --display: "Segoe UI Variable Display", "Segoe UI Variable", -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Segoe UI", Roboto, Arial, sans-serif;
+  --mono: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, "Liberation Mono", monospace;
 }
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg:        oklch(0.975 0.004 var(--h));
-  --bg-2:      oklch(0.955 0.006 var(--h));
+  --bg:        oklch(0.985 0.002 var(--h));
+  --bg-2:      oklch(0.965 0.003 var(--h));
   --surface:   oklch(1 0 0);
-  --surface-2: oklch(0.965 0.006 var(--h));
-  --line:      oklch(0.86 0.01 var(--h));
-  --line-soft: oklch(0.91 0.008 var(--h));
-  --line-strong: oklch(0.60 0.02 var(--h));
-  --text:      oklch(0.22 0.02 var(--h));
-  --text-2:    oklch(0.40 0.02 var(--h));
-  --text-3:    oklch(0.48 0.02 var(--h));
-  --accent:    oklch(0.52 0.20 var(--h));
-  --accent-strong: oklch(0.46 0.21 var(--h));
-  --accent-soft:   oklch(0.52 0.20 var(--h) / 0.10);
-  --on-accent: oklch(0.99 0 0);
+  --surface-2: oklch(0.965 0.003 var(--h));
+  --surface-3: oklch(0.93 0.004 var(--h));
+  --line:      oklch(0.87 0.006 var(--h));
+  --line-soft: oklch(0.92 0.004 var(--h));
+  --line-strong: oklch(0.60 0.01 var(--h));
+  --text:      oklch(0.2 0.01 var(--h));
+  --text-2:    oklch(0.40 0.01 var(--h));
+  --text-3:    oklch(0.48 0.012 var(--h));
+  --accent:    oklch(0.89 0.19 122);
+  --accent-ink: oklch(0.50 0.14 130);
+  --accent-strong: oklch(0.84 0.2 124);
+  --accent-soft: oklch(0.89 0.19 122 / 0.22);
   --ok:   oklch(0.50 0.13 155);  --ok-soft:   oklch(0.60 0.15 155 / 0.13);
-  --warn: oklch(0.52 0.12 70);   --warn-soft: oklch(0.80 0.14 80 / 0.22);
+  --warn: oklch(0.53 0.13 60);   --warn-soft: oklch(0.80 0.14 70 / 0.22);
   --bad:  oklch(0.52 0.19 25);   --bad-soft:  oklch(0.62 0.19 25 / 0.12);
-  --run:  oklch(0.50 0.13 230);  --run-soft:  oklch(0.60 0.13 230 / 0.12);
-  --focus: oklch(0.52 0.20 var(--h));
-  --shadow: 0 1px 2px oklch(0.3 0.02 var(--h) / 0.06), 0 8px 24px oklch(0.3 0.02 var(--h) / 0.06);
+  --run:  oklch(0.50 0.14 240);  --run-soft:  oklch(0.60 0.13 240 / 0.12);
+  --screen: oklch(0.16 0.006 var(--h));
+  --focus: oklch(0.50 0.14 130);
+  --shadow: 0 1px 2px oklch(0.3 0.01 var(--h) / 0.06), 0 14px 32px -14px oklch(0.3 0.01 var(--h) / 0.18);
 }
-* { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; }
-body { background: var(--bg); color: var(--text); font: 14px/1.5 var(--font); -webkit-font-smoothing: antialiased; }
-a { color: var(--accent); }
-h1, h2, h3 { margin: 0; font-weight: 650; letter-spacing: -0.01em; }
-h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; }
-code, .mono { font-family: var(--mono); font-size: 12.5px; }
+* { box-sizing: border-box; min-width: 0; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--text); font: 15px/1.5 var(--font); -webkit-font-smoothing: antialiased; overflow-x: clip; }
+a { color: var(--accent-ink); text-underline-offset: 3px; }
+h1, h2, h3 { margin: 0; font-family: var(--display); letter-spacing: -0.015em; }
+h1 { font-size: clamp(28px, 3.2vw, 40px); font-weight: 700; line-height: 1.08; }
+h2 { font-size: 17px; font-weight: 650; }
+h3 { font-size: 14px; font-weight: 650; }
+code, .mono { font-family: var(--mono); font-size: 13px; }
+.tc { font-family: var(--mono); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 6px; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-
-/* layout */
-.app { display: grid; grid-template-columns: 232px 1fr; min-height: 100vh; }
-nav.side { background: var(--bg-2); border-right: 1px solid var(--line-soft); padding: 16px 12px; display: flex; flex-direction: column; gap: 4px; position: sticky; top: 0; height: 100vh; }
-.brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 16px; font-weight: 700; font-size: 15px; }
-.brand .logo { width: 28px; height: 28px; border-radius: 8px; background: linear-gradient(135deg, oklch(0.70 0.18 var(--h)), oklch(0.66 0.17 320)); display: grid; place-items: center; color: oklch(0.99 0 0); }
-.side a.nav { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: var(--r-s); color: var(--text-2); text-decoration: none; font-weight: 550; }
-.side a.nav:hover { background: var(--surface); color: var(--text); }
-.side a.nav[aria-current="page"] { background: var(--accent-soft); color: var(--text); }
-.side a.nav svg { width: 18px; height: 18px; flex: none; }
-.side .spacer { flex: 1; }
-.side .mini { padding: 10px; border: 1px solid var(--line-soft); border-radius: var(--r-s); background: var(--surface); font-size: 12.5px; color: var(--text-2); }
-.side .mini b { color: var(--text); }
-main { padding: 24px 32px 48px; min-width: 0; max-width: 1400px; }
-.page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 20px; flex-wrap: wrap; }
 .sub { color: var(--text-2); }
 .muted { color: var(--text-3); }
 
+/* top bar */
+.top { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 20px; padding: 10px max(3vw, 16px); background: oklch(from var(--bg) l c h / 0.86); backdrop-filter: blur(14px); border-bottom: 1px solid var(--line-soft); }
+.brand { display: flex; align-items: center; gap: 10px; font: 700 17px/1 var(--display); letter-spacing: -0.02em; color: var(--text); text-decoration: none; }
+.brand .logo { width: 30px; height: 30px; border-radius: 9px; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; }
+.tabs { display: flex; gap: 2px; padding: 3px; background: var(--bg-2); border: 1px solid var(--line-soft); border-radius: 11px; }
+.tabs a.nav { display: flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 8px; color: var(--text-2); text-decoration: none; font-weight: 600; font-size: 14px; }
+.tabs a.nav:hover { color: var(--text); }
+.tabs a.nav[aria-current="page"] { background: var(--surface-3); color: var(--text); }
+.top .grow { flex: 1; }
+.live { display: flex; align-items: center; gap: 10px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line-soft); background: var(--surface); font-size: 13px; color: var(--text-2); text-decoration: none; max-width: 360px; }
+.live .lp { width: 90px; height: 5px; border-radius: 9px; background: var(--surface-3); overflow: hidden; flex: none; }
+.live .lp i { display: block; height: 100%; background: var(--run); border-radius: inherit; }
+.live b { color: var(--text); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dot-live { width: 8px; height: 8px; border-radius: 50%; background: var(--run); flex: none; animation: pulse 1.4s ease-in-out infinite; }
+.dot-idle { width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); flex: none; opacity: .6; }
+main { padding: 28px max(3vw, 16px) 64px; max-width: 1440px; margin: 0 auto; }
+.page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 24px; flex-wrap: wrap; }
+.crumb { font-size: 13.5px; color: var(--text-3); margin-bottom: 6px; }
+.crumb a { color: var(--text-2); text-decoration: none; } .crumb a:hover { color: var(--text); }
+.meta { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 10px; color: var(--text-2); font-size: 14px; }
+.meta b { color: var(--text); font-weight: 650; }
+
 /* surfaces */
 .card { background: var(--surface); border: 1px solid var(--line-soft); border-radius: var(--r); box-shadow: var(--shadow); }
-.card > .hd { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--line-soft); }
-.card > .bd { padding: 16px; }
+.card > .hd { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--line-soft); flex-wrap: wrap; }
+.card > .bd { padding: 20px; }
 .grid { display: grid; gap: 16px; }
 .cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
 /* buttons, inputs */
-.btn { appearance: none; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); font: inherit; font-weight: 600; padding: 7px 14px; border-radius: var(--r-s); cursor: pointer; display: inline-flex; align-items: center; gap: 8px; min-height: 34px; }
-.btn:hover { border-color: var(--text-3); }
+.btn { appearance: none; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); font: inherit; font-size: 14px; font-weight: 600; padding: 8px 15px; border-radius: 10px; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; min-height: 38px; transition: background .15s, border-color .15s, transform .05s; text-decoration: none; }
+.btn:hover { border-color: var(--line-strong); background: var(--surface-3); }
+.btn:active { transform: translateY(1px); }
 .btn.primary { background: var(--accent); border-color: transparent; color: var(--on-accent); }
 .btn.primary:hover { background: var(--accent-strong); }
+.btn.big { min-height: 46px; padding: 10px 20px; font-size: 15px; border-radius: 12px; }
 .btn.danger { color: var(--bad); }
 .btn.ghost { background: transparent; border-color: transparent; color: var(--text-2); }
 .btn.ghost:hover { color: var(--text); background: var(--surface-2); }
-.btn[disabled] { opacity: .5; cursor: not-allowed; }
-.btn svg { width: 16px; height: 16px; }
-input[type=text], input[type=number], select { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line-strong); border-radius: var(--r-s); padding: 7px 10px; min-height: 34px; }
-input:focus-visible, select:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-label.field { display: grid; gap: 4px; font-size: 12.5px; color: var(--text-2); font-weight: 550; }
-.chk { display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid var(--line); border-radius: var(--r-s); cursor: pointer; user-select: none; background: var(--bg); }
-.chk:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
-.chk input { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
-.chk small { color: var(--text-3); }
-.stack > .btn { justify-self: start; }
+.btn[disabled] { opacity: .45; cursor: not-allowed; }
+.btn svg { width: 16px; height: 16px; flex: none; }
+input[type=text], input[type=number], select { font: inherit; font-size: 16px; color: var(--text); background: var(--bg); border: 1px solid var(--line-strong); border-radius: var(--r-s); padding: 8px 11px; min-height: 40px; }
+label.field { display: grid; gap: 6px; font-size: 13.5px; color: var(--text-2); font-weight: 600; }
+.chk { display: inline-flex; align-items: center; gap: 9px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 11px; cursor: pointer; user-select: none; background: var(--bg-2); }
+.chk:hover { border-color: var(--line-strong); }
+.chk:has(input:checked) { border-color: var(--accent-ink); background: var(--accent-soft); }
+.chk input { accent-color: var(--accent-ink); width: 17px; height: 17px; margin: 0; }
+.chk span { font-weight: 600; font-size: 14px; }
+.chk small { color: var(--text-3); font-size: 13px; }
 .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-.stack { display: grid; gap: 12px; }
+.stack { display: grid; gap: 14px; }
+.stack > .btn { justify-self: start; }
 
-/* badges and dots */
-.badge { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 650; padding: 2px 9px; border-radius: 999px; background: var(--surface-2); color: var(--text-2); white-space: nowrap; }
+/* badges */
+.badge { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 650; padding: 2px 10px; border-radius: 999px; background: var(--surface-2); color: var(--text-2); white-space: nowrap; }
 .badge[hidden] { display: none; }
 .badge::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .b-ok { background: var(--ok-soft); color: var(--ok); }
@@ -125,101 +149,180 @@ label.field { display: grid; gap: 4px; font-size: 12.5px; color: var(--text-2); 
 @keyframes pulse { 50% { opacity: .35; } }
 
 /* progress */
-.prog { display: grid; gap: 6px; }
-.prog .bar { height: 8px; border-radius: 999px; background: var(--surface-2); overflow: hidden; border: 1px solid var(--line-soft); }
-.prog .fill { height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--accent), oklch(0.74 0.15 220)); transition: width .5s ease; position: relative; }
+.prog { display: grid; gap: 7px; }
+.prog .bar { height: 8px; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
+.prog .fill { height: 100%; border-radius: inherit; background: var(--run); transition: width .5s ease; position: relative; }
 .prog .fill.indet { width: 35% !important; animation: indet 1.6s ease-in-out infinite; }
-.prog .fill::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, oklch(1 0 0 / .25), transparent); animation: shine 1.8s linear infinite; }
+.prog .fill::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, oklch(1 0 0 / .28), transparent); animation: shine 1.8s linear infinite; }
 @keyframes indet { 0% { margin-left: -35%; } 100% { margin-left: 100%; } }
 @keyframes shine { 0% { transform: translateX(-100%); } 100% { transform: translateX(100%); } }
-.prog .meta { display: flex; flex-wrap: wrap; justify-content: space-between; font-size: 12.5px; color: var(--text-2); gap: 12px; }
-.side .prog .meta { display: grid; gap: 2px; }
+.prog .meta { display: flex; flex-wrap: wrap; justify-content: space-between; font-size: 13px; color: var(--text-2); gap: 12px; margin: 0; }
 .prog.big .bar { height: 12px; }
 
-/* stepper */
-.stepper { display: flex; gap: 0; overflow-x: auto; padding: 4px 2px 8px; margin: 0 -2px 16px; scrollbar-width: thin; }
-.step { flex: 1 1 0; min-width: 116px; display: grid; justify-items: center; gap: 8px; padding: 10px 6px; border-radius: var(--r); background: none; border: 1px solid transparent; color: var(--text-2); font: inherit; cursor: pointer; position: relative; }
-.step:hover { background: var(--surface); }
-.step[aria-current="step"] { background: var(--surface); border-color: var(--line); color: var(--text); box-shadow: var(--shadow); }
-.step .dot { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); border: 2px solid var(--line); color: var(--text-3); font-weight: 700; font-size: 12.5px; z-index: 1; }
-.step .dot svg { width: 16px; height: 16px; }
-.step::before { content: ""; position: absolute; top: 25px; left: calc(-50% + 18px); right: calc(50% + 18px); height: 2px; background: var(--line); }
-.step:first-child::before { display: none; }
+/* library */
+.lib-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 20px; flex-wrap: wrap; margin-bottom: 8px; }
+.counts { display: flex; gap: 28px; flex-wrap: wrap; margin-top: 14px; }
+.counts div { display: grid; }
+.counts b { font: 700 28px/1.1 var(--display); letter-spacing: -0.02em; }
+.counts span { color: var(--text-3); font-size: 13.5px; }
+.series-h { margin: 32px 0 12px; font-size: 15px; font-weight: 650; color: var(--text-2); display: flex; align-items: baseline; gap: 10px; }
+.series-h small { color: var(--text-3); font-weight: 500; font-size: 13px; }
+.ep-list { display: grid; gap: 18px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); }
+.ep { display: grid; text-decoration: none; color: inherit; overflow: hidden; transition: transform .2s, border-color .2s; }
+.ep:hover { transform: translateY(-2px); border-color: var(--line); }
+.poster { position: relative; aspect-ratio: 16 / 9; background: var(--screen); overflow: hidden; }
+.poster .blur { position: absolute; inset: -20px; background-size: cover; background-position: center; filter: blur(22px) saturate(1.2); opacity: .55; }
+.poster img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.poster .chip { position: absolute; left: 10px; top: 10px; }
+.poster .play { position: absolute; right: 12px; bottom: 12px; width: 40px; height: 40px; border-radius: 50%; background: oklch(0.12 0 0 / .6); backdrop-filter: blur(6px); color: oklch(0.98 0 0); display: grid; place-items: center; opacity: 0; transition: opacity .2s; }
+.ep:hover .poster .play { opacity: 1; }
+.poster .play svg { width: 18px; height: 18px; margin-left: 2px; }
+.blank { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 20px; color: oklch(0.78 0.01 var(--h)); font: 650 19px/1.2 var(--display); letter-spacing: -0.01em;
+  background: repeating-linear-gradient(90deg, transparent 0 22px, oklch(1 0 0 / .045) 22px 24px), radial-gradient(120% 90% at 30% 20%, oklch(0.27 0.02 var(--h)), oklch(0.12 0.006 var(--h))); }
+.blank::before, .blank::after { content: ""; position: absolute; left: 0; right: 0; height: 12px; background: repeating-linear-gradient(90deg, transparent 0 10px, oklch(0 0 0 / .55) 10px 20px); }
+.blank::before { top: 6px; } .blank::after { bottom: 6px; }
+.ep .body { padding: 14px 16px 16px; display: grid; gap: 6px; }
+.ep .t { font: 650 17px/1.25 var(--display); letter-spacing: -0.01em; }
+.segs { display: grid; grid-template-columns: repeat(6, 1fr); gap: 3px; margin-top: 6px; }
+.segs i { height: 4px; border-radius: 2px; background: var(--surface-3); }
+.segs i.on { background: var(--accent-ink); }
+
+/* episode: monitor + next */
+.hero { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 18px; margin-bottom: 18px; }
+.monitor { background: var(--screen); border-radius: var(--r); overflow: hidden; position: relative; display: grid; place-items: center; min-height: 300px; border: 1px solid var(--line-soft); }
+.monitor video { width: 100%; height: 100%; max-height: 460px; display: block; background: var(--screen); }
+.monitor .tag { position: absolute; left: 12px; top: 12px; z-index: 1; display: flex; gap: 6px; }
+.monitor .tag span { background: oklch(0.1 0 0 / .65); color: oklch(0.95 0 0); backdrop-filter: blur(6px); font-size: 12.5px; font-weight: 600; padding: 3px 9px; border-radius: 7px; }
+.monitor .none { color: oklch(0.75 0.01 var(--h)); text-align: center; display: grid; gap: 8px; padding: 30px; justify-items: center; }
+.monitor .none svg { width: 40px; height: 40px; opacity: .6; }
+.monitor .none .sub { color: oklch(0.72 0.01 270); }
+.nextcard { display: grid; align-content: start; gap: 18px; padding: 22px; }
+.nextcard .k { font-size: 13.5px; color: var(--text-3); font-weight: 600; }
+.nextcard .nbig { font: 700 26px/1.15 var(--display); letter-spacing: -0.02em; }
+.facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.facts div { padding: 12px 14px; border-radius: 11px; background: var(--bg-2); border: 1px solid var(--line-soft); display: grid; gap: 2px; }
+.facts b { font: 650 18px/1.2 var(--display); }
+.facts span { font-size: 13px; color: var(--text-3); }
+
+/* timeline */
+.tl { padding: 16px 20px 18px; margin-bottom: 18px; }
+.tl .hdr { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
+.tracks { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 8px 12px; align-items: center; }
+.tracks .lab { font-size: 13px; color: var(--text-3); font-weight: 600; }
+.lane { position: relative; height: 72px; border-radius: 9px; background: var(--bg-2); overflow: hidden; }
+.lane.ruler { height: 18px; background: none; overflow: visible; }
+.lane.dlg { height: 34px; }
+.tick { position: absolute; top: 0; font-size: 12px; color: var(--text-3); transform: translateX(-50%); white-space: nowrap; }
+.tick:first-child { transform: none; }
+.shot { position: absolute; top: 0; bottom: 0; border: 0; padding: 0; margin: 0; cursor: pointer; background: var(--surface-3); overflow: hidden; border-right: 2px solid var(--bg-2); font: inherit; color: oklch(0.98 0 0); text-align: left; }
+.shot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.shot .nm { position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 7px 4px; font-size: 12px; font-weight: 600; background: linear-gradient(transparent, oklch(0 0 0 / .75)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shot .ai { position: absolute; top: 5px; left: 5px; font-size: 11px; font-weight: 700; padding: 0 5px; border-radius: 4px; background: var(--accent); color: var(--on-accent); }
+.shot:hover, .shot:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; z-index: 1; }
+.shot.noimg { background: repeating-linear-gradient(135deg, var(--surface-2) 0 8px, var(--surface-3) 8px 16px); color: var(--text-2); }
+.shot.noimg .nm { background: none; }
+.line { position: absolute; top: 5px; bottom: 5px; border-radius: 6px; background: var(--accent-soft); border: 1px solid oklch(from var(--accent-ink) l c h / .55); color: var(--text); font-size: 12px; padding: 0 6px; display: flex; align-items: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.playhead { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--accent); left: 0; pointer-events: none; box-shadow: 0 0 0 1px oklch(0 0 0 / .3); z-index: 2; }
+.tl-wrap { position: relative; }
+
+/* workspace: rail + panel */
+.work { display: grid; grid-template-columns: 264px minmax(0, 1fr); gap: 18px; align-items: start; }
+.rail { padding: 10px; position: sticky; top: 76px; }
+.rail .ttl { padding: 8px 10px 10px; font-size: 13.5px; color: var(--text-3); font-weight: 600; }
+.step { width: 100%; display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 2px 12px; align-items: center; padding: 9px 10px; border-radius: 11px; background: none; border: 1px solid transparent; color: var(--text-2); font: inherit; cursor: pointer; text-align: left; position: relative; }
+.step:hover { background: var(--surface-2); }
+.step[aria-current="step"] { background: var(--surface-2); border-color: var(--line); color: var(--text); }
+.step .dot { grid-row: span 2; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--bg-2); border: 2px solid var(--line); color: var(--text-3); font-weight: 700; font-size: 12.5px; position: relative; z-index: 1; }
+.step .dot svg { width: 15px; height: 15px; }
+.step:not(:last-child)::after { content: ""; position: absolute; left: 24px; top: 44px; height: 14px; width: 2px; border-radius: 2px; background: var(--line); }
+.step .lbl { font-weight: 650; font-size: 14.5px; line-height: 1.2; color: var(--text); }
+.step .st { font-size: 12.5px; color: var(--text-3); }
 .step.s-done .dot { background: var(--ok-soft); border-color: var(--ok); color: var(--ok); }
-.step.s-done::before, .step.s-stale::before { background: var(--ok); opacity: .5; }
+.step.s-done::after { background: var(--ok) !important; opacity: .5; }
 .step.s-stale .dot { background: var(--warn-soft); border-color: var(--warn); color: var(--warn); }
 .step.s-failed .dot, .step.s-blocked .dot { background: var(--bad-soft); border-color: var(--bad); color: var(--bad); }
-.step.s-na { opacity: .55; }
+.step.s-na { opacity: .5; }
 .step.s-na .dot { border-style: dashed; }
 .step.s-running .dot { background: var(--run-soft); border-color: var(--run); color: var(--run); }
-.step.s-running .dot::after { content: ""; position: absolute; width: 38px; height: 38px; border-radius: 50%; border: 2px solid transparent; border-top-color: var(--run); animation: spin 1s linear infinite; }
+.step.s-running .dot::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; border: 2px solid transparent; border-top-color: var(--run); animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
-.step .lbl { font-weight: 600; font-size: 13px; text-align: center; line-height: 1.2; }
-.step .st { font-size: 11.5px; color: var(--text-3); }
-
-/* next-step callout */
-.next { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 16px; border-radius: var(--r); background: var(--accent-soft); border: 1px solid oklch(from var(--accent) l c h / 0.35); margin-bottom: 16px; flex-wrap: wrap; }
-.next b { font-weight: 650; }
 
 /* tables */
-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-th { text-align: left; font-weight: 600; color: var(--text-3); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; padding: 8px 10px; border-bottom: 1px solid var(--line); }
-td { padding: 9px 10px; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
+.scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th { text-align: left; font-weight: 600; color: var(--text-3); font-size: 13px; padding: 9px 12px; border-bottom: 1px solid var(--line); }
+td { padding: 11px 12px; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
 tr:last-child td { border-bottom: 0; }
-tbody tr:hover td { background: oklch(from var(--surface-2) l c h / .5); }
 td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* media */
-.media { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.media { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); }
 .vid { display: grid; gap: 8px; }
-.vid video { width: 100%; max-height: 520px; background: oklch(0.1 0 0); border-radius: var(--r-s); border: 1px solid var(--line-soft); }
-.vid .cap { display: flex; justify-content: space-between; font-size: 12.5px; color: var(--text-2); gap: 8px; }
-.sheet { width: 100%; border-radius: var(--r-s); border: 1px solid var(--line-soft); cursor: zoom-in; display: block; }
+.vid video { width: 100%; max-height: 520px; background: var(--screen); border-radius: 11px; border: 1px solid var(--line-soft); }
+.vid .cap { display: flex; justify-content: space-between; font-size: 13px; color: var(--text-2); gap: 8px; flex-wrap: wrap; }
+.sheet { width: 100%; border-radius: 11px; border: 1px solid var(--line-soft); cursor: zoom-in; display: block; }
 .sheet.zoom { cursor: zoom-out; max-width: none; width: 200%; }
-.sheet-wrap { overflow: auto; max-height: 640px; border-radius: var(--r-s); }
+.sheet-wrap { overflow: auto; max-height: 640px; border-radius: 11px; }
+audio { height: 36px; max-width: 260px; }
 
-/* lists */
-.ep-list { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
-.ep { display: grid; gap: 8px; padding: 14px 16px; text-decoration: none; color: inherit; }
-.ep:hover { border-color: var(--line); }
-.ep .t { font-weight: 650; font-size: 15px; }
-.series-h { margin: 24px 0 10px; color: var(--text-2); font-size: 13px; font-weight: 650; text-transform: uppercase; letter-spacing: .05em; }
-.find { display: grid; gap: 8px; }
-.find li { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; align-items: start; padding: 10px 12px; border-radius: var(--r-s); background: var(--bg); border: 1px solid var(--line-soft); }
-.find { list-style: none; margin: 0; padding: 0; }
-.fix { grid-column: 2; color: var(--text-2); font-size: 12.5px; }
-.log { background: oklch(0.13 0.01 var(--h)); color: oklch(0.88 0.01 var(--h)); font: 12px/1.55 var(--mono); padding: 12px 14px; border-radius: var(--r-s); max-height: 460px; overflow: auto; white-space: pre-wrap; word-break: break-word; border: 1px solid var(--line-soft); }
-:root[data-theme="light"] .log { background: oklch(0.21 0.015 var(--h)); }
-.log .e { color: oklch(0.75 0.17 25); } .log .w { color: oklch(0.84 0.13 80); } .log .s { color: oklch(0.80 0.12 var(--h)); font-weight: 600; }
+/* voices */
+.takes { display: grid; gap: 10px; }
+.take { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 16px; padding: 14px 16px; border-radius: 12px; background: var(--bg-2); border: 1px solid var(--line-soft); align-items: center; }
+.take .who { font-size: 13px; color: var(--text-3); font-weight: 650; }
+.take .say { font: 500 16px/1.4 var(--display); }
+.take .chips { display: flex; flex-wrap: wrap; gap: 6px; grid-column: 1 / -1; }
+.chipv { font-size: 12.5px; padding: 2px 9px; border-radius: 7px; background: var(--surface-2); color: var(--text-2); }
+.chipv b { color: var(--text); font-weight: 650; }
+
+/* findings, logs */
+.find { display: grid; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.find li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; align-items: start; padding: 12px 14px; border-radius: 11px; background: var(--bg-2); border: 1px solid var(--line-soft); }
+.fix { grid-column: 2; color: var(--text-2); font-size: 13.5px; overflow-wrap: anywhere; }
+.log { background: oklch(0.12 0.005 var(--h)); color: oklch(0.88 0.006 var(--h)); font: 12.5px/1.55 var(--mono); padding: 14px 16px; border-radius: 11px; max-height: 460px; overflow: auto; white-space: pre-wrap; word-break: break-word; border: 1px solid var(--line-soft); }
+.log .e { color: oklch(0.76 0.17 25); } .log .w { color: oklch(0.85 0.13 75); } .log .s { color: oklch(0.89 0.19 122); font-weight: 600; }
 details > summary { cursor: pointer; color: var(--text-2); font-weight: 600; padding: 4px 0; }
 details > summary:hover { color: var(--text); }
-.empty { text-align: center; padding: 40px 16px; color: var(--text-2); display: grid; gap: 10px; justify-items: center; }
-.empty svg { width: 36px; height: 36px; color: var(--text-3); }
-.toast { position: fixed; right: 20px; bottom: 20px; max-width: 460px; padding: 12px 16px; border-radius: var(--r); background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow); display: grid; gap: 4px; z-index: 20; }
+.empty { text-align: center; padding: 44px 16px; color: var(--text-2); display: grid; gap: 10px; justify-items: center; }
+.empty svg { width: 38px; height: 38px; color: var(--text-3); }
+.toast { position: fixed; right: 20px; bottom: 20px; max-width: min(460px, calc(100% - 40px)); padding: 14px 44px 14px 18px; border-radius: var(--r); background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow); display: grid; gap: 4px; z-index: 20; }
 .toast[hidden] { display: none; }
-.toast.bad { border-color: var(--bad); }
-.toast.ok { border-color: var(--ok); }
-.toast .x { position: absolute; right: 8px; top: 6px; }
-dialog { border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); color: var(--text); box-shadow: var(--shadow); padding: 0; max-width: 520px; width: calc(100% - 32px); }
-dialog::backdrop { background: oklch(0.1 0.01 var(--h) / 0.6); }
-dialog .bd { padding: 20px; display: grid; gap: 12px; }
-dialog .ft { padding: 12px 20px; border-top: 1px solid var(--line-soft); display: flex; justify-content: flex-end; gap: 8px; }
-.kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; font-size: 13px; }
+.toast.bad { border-color: var(--bad); } .toast.ok { border-color: var(--ok); }
+.toast .x { position: absolute; right: 6px; top: 6px; }
+dialog { border: 1px solid var(--line); border-radius: 18px; background: var(--surface); color: var(--text); box-shadow: var(--shadow); padding: 0; max-width: 560px; width: calc(100% - 32px); }
+dialog::backdrop { background: oklch(0.1 0.005 var(--h) / 0.65); backdrop-filter: blur(3px); }
+dialog .bd { padding: 24px; display: grid; gap: 14px; }
+dialog .ft { padding: 14px 24px; border-top: 1px solid var(--line-soft); display: flex; justify-content: flex-end; gap: 8px; }
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; font-size: 14px; }
 .kv dt { color: var(--text-3); } .kv dd { margin: 0; }
-.verdict { display: flex; gap: 12px; flex-wrap: wrap; }
-.verdict .v { flex: 1 1 160px; padding: 14px 16px; border-radius: var(--r); border: 1px solid var(--line-soft); background: var(--surface); display: grid; gap: 2px; }
-.verdict .v b { font-size: 18px; }
+.verdict { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); }
+.verdict .v { padding: 16px 18px; border-radius: var(--r); border: 1px solid var(--line-soft); background: var(--surface); display: grid; gap: 2px; }
+.verdict .v b { font: 700 22px/1.2 var(--display); }
 .verdict .v.yes b { color: var(--ok); } .verdict .v.no b { color: var(--bad); }
 .temp { font-variant-numeric: tabular-nums; }
 .skip { position: absolute; left: -999px; top: 8px; background: var(--accent); color: var(--on-accent); padding: 8px 12px; border-radius: 8px; z-index: 30; }
 .skip:focus { left: 8px; }
 
-@media (max-width: 980px) {
-  .app { grid-template-columns: 1fr; }
-  nav.side { position: static; height: auto; flex-direction: row; flex-wrap: wrap; align-items: center; border-right: 0; border-bottom: 1px solid var(--line-soft); }
-  .brand { padding: 4px 8px; } .side .spacer, .side .mini { display: none; }
-  main { padding: 16px; }
+@media (max-width: 1040px) {
+  .hero { grid-template-columns: 1fr; }
+  .work { grid-template-columns: 1fr; }
+  .rail { position: static; display: flex; overflow-x: auto; gap: 4px; padding: 6px; }
+  .rail .ttl { display: none; }
+  .step { min-width: 168px; }
+  .step::after { display: none; }
+}
+@media (max-width: 640px) {
+  .top { gap: 10px; flex-wrap: wrap; }
+  .top .grow { display: none; }
+  .live { order: 3; max-width: none; flex: 1 1 100%; }
+  .brand span.nm { display: none; }
+  .tabs a.nav { padding: 6px 10px; }
   .cols-2 { grid-template-columns: 1fr; }
+  .tick:nth-child(even) { display: none; }
+  .line { font-size: 0; }
+  .shot .nm { display: none; }
+  .tracks { grid-template-columns: 1fr; }
+  .tracks .lab { margin-bottom: -4px; }
+  table { font-size: 13px; } th, td { padding: 8px 6px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
@@ -228,18 +331,18 @@ dialog .ft { padding: 12px 20px; border-top: 1px solid var(--line-soft); display
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<div class="app">
-  <nav class="side" aria-label="Main">
-    <div class="brand"><span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M8 5.5v13l10-6.5z"/></svg></span>videoforge</div>
-    <a class="nav" href="#/episodes" data-nav="episodes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18M8 5v4M16 5v4"/></svg>Episodes</a>
-    <a class="nav" href="#/jobs" data-nav="jobs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h7"/><circle cx="18" cy="16" r="3"/></svg>Jobs <span id="nav-jobs" class="badge b-run" hidden></span></a>
-    <a class="nav" href="#/setup" data-nav="setup"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>Setup</a>
-    <div class="spacer"></div>
-    <div class="mini" id="mini" aria-live="polite">No job running.</div>
-    <button class="btn ghost" id="theme" type="button" aria-label="Switch to light theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg><span>Theme</span></button>
+<header class="top">
+  <a class="brand" href="#/episodes" aria-label="videoforge library"><span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M7.5 5v14l11-7z"/></svg></span><span class="nm">videoforge</span></a>
+  <nav class="tabs" aria-label="Main">
+    <a class="nav" href="#/episodes" data-nav="episodes">Library</a>
+    <a class="nav" href="#/jobs" data-nav="jobs">Jobs <span id="nav-jobs" class="badge b-run" hidden></span></a>
+    <a class="nav" href="#/setup" data-nav="setup">Setup</a>
   </nav>
-  <main id="main" tabindex="-1"></main>
-</div>
+  <div class="grow"></div>
+  <a class="live" id="mini" href="#/jobs" aria-live="polite"><span class="dot-idle"></span>No job running</a>
+  <button class="btn ghost" id="theme" type="button" aria-label="Switch to light theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
+</header>
+<main id="main" tabindex="-1"></main>
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 <dialog id="dlg"><form method="dialog"><div class="bd" id="dlg-bd"></div><div class="ft" id="dlg-ft"></div></form></dialog>
 
@@ -248,6 +351,10 @@ dialog .ft { padding: 12px 20px; border-top: 1px solid var(--line-soft); display
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const media = p => '/media?p=' + encodeURIComponent(p);
+const thumb = (v, t, h = 180) => `/thumb?v=${encodeURIComponent(v)}&t=${(+t).toFixed(2)}&h=${h}`;
+const tc = s => { s = Math.max(0, +s || 0); const m = Math.floor(s / 60), r = s - m * 60; return `${String(m).padStart(2, '0')}:${r.toFixed(1).padStart(4, '0')}`; };
+const FMTNAME = {yt: 'YouTube 16:9', short: 'Shorts 9:16', yt4k: 'YouTube 4K'};
+const KINDNAME = {preview: 'Preview', final: 'Final', release: 'Release cut'};
 const ago = s => { s = Math.max(0, Math.round(s)); return s >= 3600 ? `${Math.floor(s/3600)} h ${Math.floor(s%3600/60)} min` : s >= 60 ? `${Math.floor(s/60)} min ${s%60} s` : `${s} s`; };
 const when = t => t ? new Date(t * 1000).toLocaleString([], {month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'}) : '';
 const ICON = {
@@ -327,9 +434,10 @@ async function pollJobs() {
   const live = (JOBS.jobs || []).filter(j => j.status === 'running' || j.status === 'STALLED');
   const nb = $('#nav-jobs');
   nb.hidden = !live.length; nb.textContent = live.length ? `${live.length} running` : '';
+  const lp = live[0]?.progress;
   $('#mini').innerHTML = live.length
-    ? `<div class="stack" style="gap:6px"><b>${esc(live[0].name || live[0].id)}</b>${progressHTML(live[0])}<a href="#/jobs">Open in Jobs</a></div>`
-    : 'No job running.';
+    ? `<span class="dot-live"></span><b>${esc(live[0].name || live[0].id)}</b>${lp && lp.n ? `<span class="lp" aria-hidden="true"><i style="width:${Math.round(100 * lp.i / lp.n)}%"></i></span><span class="tc">${lp.i}/${lp.n}</span>` : '<span>working</span>'}`
+    : '<span class="dot-idle"></span>No job running';
   if (route.view === 'jobs') renderJobs();
   if (route.view === 'ep' && EP && (live.length || live.length !== pollJobs.lastLive)) loadEpisode(false);
   pollJobs.lastLive = live.length;
@@ -352,21 +460,35 @@ addEventListener('hashchange', () => { go(); $('#main').focus({preventScroll: tr
 
 /* ---------- Episodes ---------- */
 const STEPNAME = {voices: 'Voices', keyframes: 'Keyframes', preview: 'Preview render', final: 'Final render', check: 'Check', release: 'Release cut'};
+const ORDER = ['voices', 'keyframes', 'preview', 'final', 'check', 'release'];
+function posterHTML(e, label) {
+  const m = e.monitor;
+  if (!m) return `<div class="poster"><div class="blank">${esc(label)}</div></div>`;
+  const u = thumb(m.path, 2, 360);
+  return `<div class="poster"><div class="blur" style="background-image:url('${u}')"></div><img src="${u}" alt="" loading="lazy">
+    <span class="chip badge b-idle" style="background:oklch(0.1 0 0 / .6);color:oklch(0.95 0 0)">${esc(KINDNAME[m.kind])} · ${esc(FMTNAME[m.fmt] || m.fmt)}</span>
+    <span class="play" aria-hidden="true">${ICON.play}</span></div>`;
+}
 async function renderEpisodes() {
   const m = $('#main');
-  m.innerHTML = `<div class="page-head"><div><h1>Episodes</h1><div class="sub">Pick an episode to see where it is and what to do next.</div></div>
-    <button class="btn primary" id="new-ep" type="button">${ICON.plus}New episode</button></div><div id="eps" class="muted">Loading episodes…</div>`;
+  m.innerHTML = `<div class="lib-head"><div><h1>Library</h1><div class="sub" style="margin-top:6px">Every series and episode in this folder, with the newest render of each.</div><div class="counts" id="counts"></div></div>
+    <button class="btn primary big" id="new-ep" type="button">${ICON.plus}New episode</button></div><div id="eps" class="muted">Loading episodes…</div>`;
   $('#new-ep').onclick = newEpisode;
   const d = await api('/api/episodes');
   if (!d.ok) return $('#eps').innerHTML = `<div class="card bd">${esc(d.error)}</div>`;
   if (!d.episodes.length) return $('#eps').innerHTML = `<div class="card empty">${ICON.film}<b>No episodes yet</b><span>Episodes live in series/&lt;series&gt;/&lt;episode&gt;. Start one with New episode.</span></div>`;
   const by = {};
   d.episodes.forEach(e => (by[e.series] = by[e.series] || []).push(e));
-  $('#eps').innerHTML = Object.entries(by).map(([s, eps]) => `<h2 class="series-h">${esc(s)}</h2><div class="ep-list">${eps.map(e => `
-    <a class="card ep" href="#/ep/${encodeURIComponent(e.path)}">
-      <div class="row" style="justify-content:space-between"><span class="t">${esc(e.title || e.ep)}</span>${e.furthest ? `<span class="badge b-ok">Reached ${esc(STEPNAME[e.furthest].toLowerCase())}</span>` : '<span class="badge b-idle">Not started</span>'}</div>
-      <div class="sub">${esc(e.ep)}${e.gen ? ' · written by a generator script' : ''}${!e.has_yaml ? ' · no episode.yaml yet' : ''}</div>
-      <div class="muted" style="font-size:12.5px">Edited ${esc(when(e.changed))}</div></a>`).join('')}</div>`).join('');
+  const rendered = d.episodes.filter(e => e.monitor).length, released = d.episodes.filter(e => e.furthest === 'release').length;
+  $('#counts').innerHTML = [[d.episodes.length, 'episodes'], [Object.keys(by).length, 'series'], [rendered, 'rendered'], [released, 'released']]
+    .map(([n, l]) => `<div><b>${n}</b><span>${l}</span></div>`).join('');
+  $('#eps').innerHTML = Object.entries(by).map(([s, eps]) => `<h2 class="series-h">${esc(s)} <small>${eps.length} episode${eps.length > 1 ? 's' : ''}</small></h2><div class="ep-list">${eps.map(e => {
+    const reached = e.furthest ? ORDER.indexOf(e.furthest) + 1 : 0;
+    return `<a class="card ep" href="#/ep/${encodeURIComponent(e.path)}">${posterHTML(e, e.title || e.ep)}
+      <div class="body"><span class="t">${esc(e.title || e.ep)}</span>
+      <span class="sub" style="font-size:13.5px">${esc(e.ep)}${e.gen ? ' · from a generator script' : ''}${!e.has_yaml ? ' · no episode.yaml yet' : ''}</span>
+      <div class="segs" title="${e.furthest ? 'Reached ' + esc(STEPNAME[e.furthest].toLowerCase()) : 'Not started'}">${ORDER.map((_, i) => `<i class="${i < reached ? 'on' : ''}"></i>`).join('')}</div>
+      <span class="muted" style="font-size:13px">${e.furthest ? `Reached ${esc(STEPNAME[e.furthest].toLowerCase())}` : 'Not started'} · edited ${esc(when(e.changed))}</span></div></a>`; }).join('')}</div>`).join('');
 }
 
 function newEpisode() {
@@ -412,7 +534,7 @@ const NEXT_TEXT = {
 async function loadEpisode(first) {
   if (first) { EP = null; lintRes = null; sel = null; $('#main').innerHTML = '<div class="muted">Loading episode…</div>'; }
   const d = await api('/api/episode?path=' + encodeURIComponent(route.arg));
-  if (!d.ok) { $('#main').innerHTML = `<div class="card bd"><b>${esc(d.error)}</b><p><a href="#/episodes">Back to episodes</a></p></div>`; return; }
+  if (!d.ok) { $('#main').innerHTML = `<div class="card bd"><b>${esc(d.error)}</b><p><a href="#/episodes">Back to the library</a></p></div>`; return; }
   const keep = EP && EP.path === d.path;
   EP = d;
   if (first && d.has_yaml && !lintRes) runLint(true);
@@ -423,39 +545,92 @@ async function loadEpisode(first) {
 function stepState(s) { return s.id === 'lint' ? (lintRes ? (lintRes.rc === 0 ? 'done' : 'failed') : (lintRes === null && EP.has_yaml ? 'running' : 'todo')) : s.state; }
 function nextStep() { return EP.steps.find(s => !['done', 'running', 'na'].includes(stepState(s))); }
 
+function heroNext(nx, running) {
+  if (running) return `<div class="k">Working now</div><div class="nbig">${esc(running.label)}</div>${progressHTML(running.job, true)}
+    <div class="row"><button class="btn" type="button" data-sel="${running.id}">Open step</button><button class="btn danger" type="button" data-stop="${esc(running.job.id)}">${ICON.stop}Stop</button></div>`;
+  if (!nx) return `<div class="k">All checkpoints done</div><div class="nbig">Ready to post</div><p class="sub" style="margin:0">Watch the release file on your phone before you post it.</p>`;
+  const st = stepState(nx);
+  const title = st === 'blocked' ? `${nx.label} is blocked` : st === 'failed' ? `${nx.label} failed` : nx.label;
+  const text = st === 'blocked' ? 'Fix the failing gates in the episode, render again, then check again.' : st === 'failed' ? 'Open it to see what went wrong and restart.' : NEXT_TEXT[nx.id];
+  return `<div class="k">Next step</div><div class="nbig">${esc(title)}</div><p class="sub" style="margin:0">${esc(text)}</p>
+    <div><button class="btn primary big" type="button" data-sel="${nx.id}">Go to ${esc(nx.label)}</button></div>`;
+}
+function monitorHTML() {
+  const m = EP.monitor;
+  if (!m) return `<div class="monitor"><div class="none">${ICON.film}<b>Nothing rendered yet</b><span class="sub">The newest render plays here once the preview is made.</span></div></div>`;
+  return `<div class="monitor"><div class="tag"><span>${esc(KINDNAME[m.kind])}</span><span>${esc(FMTNAME[m.fmt] || m.fmt)}</span></div>
+    <video id="mon" controls preload="metadata" playsinline src="${media(m.path)}#t=0.1" aria-label="Newest render: ${esc(m.name)}"></video></div>`;
+}
+function timelineHTML() {
+  const R = EP.reel || {}, T = R.runtime || 0;
+  if (!R.shots?.length || !T) return '';
+  const pct = x => (100 * x / T).toFixed(3) + '%';
+  const step = T > 240 ? 30 : T > 90 ? 15 : T > 40 ? 10 : 5;
+  const ticks = []; for (let t = 0; t < T - step * 0.4; t += step) ticks.push(t);
+  const m = EP.monitor, ai = R.shots.filter(x => x.ai).length;
+  const shots = R.shots.map(x => {
+    const mid = x.start + Math.min(x.dur / 2, Math.max(0, x.dur - 0.1));
+    return `<button class="shot ${m ? '' : 'noimg'}" type="button" data-seek="${x.start}" style="left:${pct(x.start)};width:${pct(x.dur)}" title="${esc(x.id)} · ${tc(x.start)} · ${x.dur.toFixed(1)} s${x.ai ? ' · AI shot' : ''}" aria-label="Shot ${esc(x.id)} at ${tc(x.start)}">
+      ${m ? `<img src="${thumb(m.path, mid, 120)}" alt="" loading="lazy">` : ''}${x.ai ? `<span class="ai">${x.talk ? 'TALK' : 'AI'}</span>` : ''}<span class="nm">${esc(x.id)}</span></button>`;
+  }).join('');
+  const one = new Set((R.lines || []).map(l => l.who)).size <= 1;
+  const lines = (R.lines || []).filter(l => l.at !== null && l.at !== undefined).map(l => {
+    const d = l.dur || Math.max(1.2, 0.4 + (l.text || '').split(/\s+/).length * 0.42);
+    return `<span class="line" data-seek="${l.at}" style="left:${pct(l.at)};width:${pct(Math.min(d, T - l.at))}" title="${esc(l.who)}: ${esc(l.text)}">${esc(!one && l.who ? l.who + ': ' : '')}${esc(l.text)}</span>`;
+  }).join('');
+  return `<section class="card tl" aria-label="Timeline"><div class="hdr"><h2>Timeline</h2><span class="muted">${R.shots.length} shots${ai ? ` · ${ai} AI` : ''} · ${(R.lines || []).length} lines · <span class="tc">${tc(T)}</span>${m ? ' · select a shot to jump there' : ''}</span></div>
+    <div class="tracks"><span></span><div class="lane ruler">${ticks.map(t => `<span class="tick tc" style="left:${pct(t)}">${tc(t).replace(/\.0$/, '')}</span>`).join('')}</div>
+    <span class="lab">Picture</span><div class="tl-wrap"><div class="lane">${shots}</div><div class="playhead" id="ph" hidden></div></div>
+    ${lines ? `<span class="lab">Dialogue</span><div class="lane dlg">${lines}</div>` : ''}</div></section>`;
+}
 function renderEpisode() {
   const m = $('#main');
   const kept = [...m.querySelectorAll('input[type=checkbox]:checked')].map(i => i.name + '=' + i.value);
   const logsOpen = [...openLogs.keys()];
+  const vid = $('#mon');
   const nx = nextStep();
   const running = EP.steps.find(s => stepState(s) === 'running' && s.job);
+  const R = EP.reel || {}, chk = EP.steps.find(s => s.id === 'check');
+  const facts = [[R.runtime ? tc(R.runtime) : '–', 'runtime'], [R.shots?.length ?? '–', 'shots'],
+    [(R.lines || []).length, 'dialogue lines'], [chk?.preview ? (chk.preview.pass_ ? 'Pass' : 'Blocked') : 'Not run', 'last check']];
   m.innerHTML = `
-  <div class="page-head"><div><div class="sub"><a href="#/episodes">Episodes</a> / ${esc(EP.series)}</div><h1>${esc(EP.title || EP.ep)}</h1>
-    <div class="sub mono">${esc(EP.yaml || EP.gen || EP.path)}</div></div>
+  <div class="page-head"><div><div class="crumb"><a href="#/episodes">Library</a> / ${esc(EP.series)}</div><h1>${esc(EP.title || EP.ep)}</h1>
+    <div class="meta"><span class="mono">${esc(EP.yaml || EP.gen || EP.path)}</span></div></div>
     <button class="btn" type="button" id="run-all">${ICON.play}Run several steps…</button></div>
-  ${running ? `<div class="next"><div style="flex:1;min-width:260px"><b>${esc(running.label)} is running.</b>${progressHTML(running.job, true)}</div>
-      <div class="row"><a class="btn" href="#/jobs">Open log</a><button class="btn danger" type="button" data-stop="${esc(running.job.id)}">${ICON.stop}Stop</button></div></div>`
-    : nx ? `<div class="next"><div><b>${stepState(nx) === 'blocked' ? `${esc(nx.label)} is blocked.` : stepState(nx) === 'failed' ? `${esc(nx.label)} failed.` : `Next: ${esc(nx.label)}.`}</b> <span class="sub">${esc(stepState(nx) === 'blocked' ? 'Fix the failing gates in the episode, render again, then check again.' : stepState(nx) === 'failed' ? 'Open it to see what went wrong.' : NEXT_TEXT[nx.id])}</span></div>
-      <button class="btn primary" type="button" data-sel="${nx.id}">Go to ${esc(nx.label)}</button></div>`
-    : `<div class="next"><div><b>Every checkpoint is done.</b> <span class="sub">Watch the release file on the phone before you post it.</span></div></div>`}
-  <div class="stepper" role="tablist" aria-label="Checkpoints">${EP.steps.map((s, i) => {
-    const st = stepState(s);
-    const ic = st === 'done' ? ICON.check : (st === 'failed' || st === 'blocked') ? ICON.x : st === 'stale' ? ICON.warn : String(i + 1);
-    return `<button class="step s-${st}" role="tab" type="button" id="tab-${s.id}" aria-controls="panel" aria-selected="${s.id === sel}" ${s.id === sel ? 'aria-current="step"' : ''} tabindex="${s.id === sel ? 0 : -1}" data-sel="${s.id}">
-      <span class="dot">${ic}</span><span class="lbl">${esc(s.label)}</span><span class="st">${STATE_LABEL[st]}</span></button>`;
-  }).join('')}</div>
-  <section class="card" id="panel" role="tabpanel" aria-labelledby="tab-${sel}">${panel(EP.steps.find(s => s.id === sel))}</section>`;
-  m.querySelectorAll('[data-sel]').forEach(b => b.onclick = () => { sel = b.dataset.sel; renderEpisode(); $('#tab-' + sel)?.focus(); });
+  <div class="hero">${monitorHTML()}
+    <section class="card nextcard" aria-live="polite">${heroNext(nx, running)}
+      <div class="facts">${facts.map(([v, l]) => `<div><b class="${l === 'runtime' ? 'tc' : ''}">${esc(v)}</b><span>${l}</span></div>`).join('')}</div></section></div>
+  ${timelineHTML()}
+  <div class="work">
+    <nav class="card rail" role="tablist" aria-label="Checkpoints" aria-orientation="vertical"><div class="ttl">Pipeline</div>${EP.steps.map((s, i) => {
+      const st = stepState(s);
+      const ic = st === 'done' ? ICON.check : (st === 'failed' || st === 'blocked') ? ICON.x : st === 'stale' ? ICON.warn : String(i + 1);
+      return `<button class="step s-${st}" role="tab" type="button" id="tab-${s.id}" aria-controls="panel" aria-selected="${s.id === sel}" ${s.id === sel ? 'aria-current="step"' : ''} tabindex="${s.id === sel ? 0 : -1}" data-sel="${s.id}">
+        <span class="dot">${ic}</span><span class="lbl">${esc(s.label)}</span><span class="st">${STATE_LABEL[st]}</span></button>`;
+    }).join('')}</nav>
+    <section class="card" id="panel" role="tabpanel" aria-labelledby="tab-${sel}">${panel(EP.steps.find(s => s.id === sel))}</section>
+  </div>`;
+  m.querySelectorAll('[data-sel]').forEach(b => b.onclick = () => { sel = b.dataset.sel; renderEpisode(); $('#tab-' + sel)?.focus({preventScroll: true}); $('#panel')?.scrollIntoView({block: 'nearest', behavior: 'smooth'}); });
   m.querySelectorAll('[data-stop]').forEach(b => b.onclick = () => stopJob(b.dataset.stop));
   const tabs = [...m.querySelectorAll('.step')];
   tabs.forEach((t, i) => t.onkeydown = e => {
-    const k = {ArrowRight: 1, ArrowLeft: -1}[e.key];
+    const k = {ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1}[e.key];
     if (k) { e.preventDefault(); sel = tabs[(i + k + tabs.length) % tabs.length].dataset.sel; renderEpisode(); $('#tab-' + sel).focus(); }
   });
   $('#run-all').onclick = runSeveral;
   m.querySelectorAll('input[type=checkbox]').forEach(i => { if (kept.includes(i.name + '=' + i.value)) i.checked = true; });
+  const nv = $('#mon');
+  if (vid && nv && nv.getAttribute('src') === vid.getAttribute('src')) nv.replaceWith(vid);   // keep playback across refreshes
+  wireMonitor();
   wirePanel();
   logsOpen.forEach(id => { const el = $('#log-' + CSS.escape(id)); clearInterval(openLogs.get(id)); openLogs.delete(id); if (el) showLog(id, el); });
+}
+function wireMonitor() {
+  const v = $('#mon'), T = EP.reel?.runtime || 0;
+  if (!v) return;
+  const upd = () => { const ph = $('#ph'); if (ph && T) { ph.hidden = false; ph.style.left = Math.min(100, 100 * v.currentTime / T) + '%'; } };
+  v.ontimeupdate = upd; if (v.currentTime) upd();
+  $('#main').querySelectorAll('[data-seek]').forEach(b => b.onclick = () => { v.currentTime = +b.dataset.seek + 0.05; v.play().catch(() => {}); v.scrollIntoView({block: 'nearest', behavior: 'smooth'}); });
 }
 
 const FMT = [['yt', 'YouTube', '16:9 1080p'], ['short', 'Shorts / Reels', '9:16 1080x1920'], ['yt4k', 'YouTube 4K', '16:9 2160p']];
@@ -506,13 +681,12 @@ function panel(s) {
       action = `<p class="sub" style="margin:0">Each line is acted and checked by open models; a line no take passes is flagged. Timings print in the log.</p>${runBtn('Make voices')}`;
       const rows = s.preview?.rows;
       if (Array.isArray(rows) && rows.length) {
-        // out/voices.json rows (vf/voicedir.py): at, who, text, wav, flagged, emotion, naturalness, anchor (voice match), wer
-        const cols = [['who', 'Who'], ['text', 'Line'], ['emotion', 'Emotion heard'], ['naturalness', 'Natural'], ['anchor', 'Voice match']]
-          .filter(([k]) => rows.some(r => r[k] !== undefined && r[k] !== null));
-        const cell = v => typeof v === 'number' ? `<td class="num">${+v.toFixed(2)}</td>` : `<td>${esc(v ?? '')}</td>`;
-        prev = `<div style="overflow:auto"><table><thead><tr>${cols.map(([, l]) => `<th>${l}</th>`).join('')}<th>Status</th><th>Take</th></tr></thead><tbody>${rows.map(r => `<tr>${cols.map(([k]) => cell(r[k])).join('')}
-          <td>${r.flagged ? '<span class="badge b-bad">Flagged: no take passed</span>' : '<span class="badge b-ok">Passed</span>'}</td>
-          <td>${typeof r.wav === 'string' && /\.(wav|mp3|m4a)$/i.test(r.wav) ? `<audio controls preload="none" src="${media(relPath(r.wav))}" aria-label="Play: ${esc(r.text || '')}"></audio>` : '<span class="muted">–</span>'}</td></tr>`).join('')}</tbody></table></div>`;
+        // out/voices.json rows (vf/voicedir.py): at, who, text, wav, flagged, emotion, naturalness, anchor (voice match), wer, takes, passing
+        const chip = (l, v) => v === undefined || v === null || v === '' ? '' : `<span class="chipv">${l} <b>${esc(typeof v === 'number' ? +v.toFixed(2) : v)}</b></span>`;
+        prev = `<div class="takes">${rows.map(r => `<div class="take"><div><div class="who">${esc(r.who || '')}${r.at !== undefined && r.at !== null ? ` · <span class="tc">${tc(r.at)}</span>` : ''}</div><div class="say">${esc(r.text || '')}</div></div>
+          <div class="row">${typeof r.wav === 'string' && /\.(wav|mp3|m4a)$/i.test(r.wav) ? `<audio controls preload="none" src="${media(relPath(r.wav))}" aria-label="Play: ${esc(r.text || '')}"></audio>` : ''}
+          ${r.flagged ? '<span class="badge b-bad">No take passed</span>' : '<span class="badge b-ok">Passed</span>'}</div>
+          <div class="chips">${chip('emotion', r.emotion)}${chip('natural', r.naturalness)}${chip('voice match', r.anchor)}${r.takes ? chip('takes passing', `${r.passing ?? '?'} of ${r.takes}`) : ''}${r.direction ? `<span class="chipv">direction <b>${esc(r.direction)}</b></span>` : ''}</div></div>`).join('')}</div>`;
       } else if (s.lines?.length) {
         prev = `<p class="sub">No acted takes on disk yet. The script's lines:</p><table><thead><tr><th>Who</th><th>At</th><th>Line</th></tr></thead><tbody>${s.lines.map(l => `<tr><td>${esc(l.who)}</td><td class="num">${l.at ?? ''} s</td><td>${esc(l.text)}</td></tr>`).join('')}</tbody></table>`;
       } else prev = `<p class="muted">This episode has no dialogue lines.</p>`;
