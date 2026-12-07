@@ -27,7 +27,19 @@ ATTN_BACKEND = ''  # diffusers attention backend for the DiT ('' = PyTorch defau
 FP8_COMPUTE = os.environ.get('VF_FP8_COMPUTE', '0') == '1'  # fp8 tensor-core matmuls (-32 % per still, different but equal-quality pixels): own cache keys
 # A/B (docs/model_optimization_plan.md): W8A8 int8 is 30 % faster than fp8-store (12.6 vs 18.1 s per 560x976 still) and
 # much CLOSER to the model's own bf16 output (SSIM 0.92-0.97 vs 0.82-0.87). The precision is part of the still's key.
-PREC = os.environ.get('VF_ZIMAGE_PREC', 'int8')  # int8 (default) | fp8store | bf16 (reference, offloaded, slow)
+PRECS = ('int8', 'fp8store', 'bf16')
+
+
+def _prec(v):
+    """VF_ZIMAGE_PREC -> one of PRECS. Set but empty = fp8store (the same key as writing it); a typo is an error, not a
+    silent fp8store run under a key of its own."""
+    v = 'fp8store' if v == '' else v
+    if v not in PRECS:
+        raise ValueError(f"VF_ZIMAGE_PREC={v!r} is not one of {', '.join(PRECS)} (or empty = fp8store)")
+    return v
+
+
+PREC = _prec(os.environ.get('VF_ZIMAGE_PREC', 'int8'))  # int8 (default) | fp8store | bf16 (reference, offloaded, slow)
 PARK_GB = 6.0      # RAM a parked DiT + VAE takes
 ENCODE_BATCH = 8
 _M = {}

@@ -608,3 +608,13 @@ def test_bool_engine_env(monkeypatch):
     off = E.settings()['flag']
     monkeypatch.setenv('VF_XFLAG', '1')
     assert off is False and E.settings()['flag'] is True
+
+
+def test_zimage_precision_is_validated():
+    from vf.gen import image
+    assert image._prec('int8') == 'int8' and image._prec('bf16') == 'bf16'
+    assert image._prec('') == image._prec('fp8store') == 'fp8store'   # empty = fp8store, the same key
+    with pytest.raises(ValueError, match='VF_ZIMAGE_PREC'):
+        image._prec('int9')
+    with pytest.raises(ValueError):
+        image._prec('FP8')
