@@ -407,7 +407,11 @@ def _font(name, px):
         p = os.path.join(d, name)
         if os.path.exists(p):
             return ImageFont.truetype(p, px)
-    return ImageFont.truetype(name, px)
+    try:
+        return ImageFont.truetype(name, px)
+    except OSError:
+        raise FileNotFoundError(f'font {name!r} not found (looked in {", ".join(FONT_DIRS)}): '
+                                'install it or set the layer font: to a .ttf path') from None
 
 
 _TXT = _LRU(256)

@@ -1,6 +1,11 @@
 """vf status: running and recent jobs (tools/jobwatch.py records), their `vf run` stage, last log line, and the GPU.
+Builds started straight from a shell (not detached) are listed too, from cache/builds/<pid>.json.
 
-    vf status [--hours 24] [--all] [--watch [SECONDS]] [--json]
+    vf status [--hours 48] [--all] [--watch [SECONDS]] [--json]
+    vf logs [JOB] [-f] [-n 40]     a job's log (default: the newest job); -f follows it
+    vf stop JOB                    stop a running job (cached work is kept)
+    vf restart [JOB]               rerun a job that was killed (session end, reboot) or failed on a transient cause
+JOB is a job id or any unique part of it (e.g. the episode name).
 """
 import importlib.util, json, os, re, sys, time
 
@@ -31,7 +36,33 @@ def _ago(sec):
     return f'{sec // 3600}h{sec % 3600 // 60:02d}m' if sec >= 3600 else f'{sec // 60}m{sec % 60:02d}s'
 
 
-def collect(hours=24, show_all=False):
+def _pid_alive(pid):
+    if os.name == 'nt':
+        return _jobwatch()._alive(pid)
+    try:
+        os.kill(int(pid), 0)
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def _shell_builds():
+    """vf builds running in a terminal (not under jobwatch): cache/builds/<pid>.json while they run."""
+    d = os.path.join(ROOT, 'cache', 'builds')
+    out = []
+    for f in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+        try:
+            b = json.load(open(os.path.join(d, f)))
+        except (OSError, ValueError):
+            continue
+        if b.get('pid') != os.getpid() and _pid_alive(b.get('pid')):
+            out.append(dict(id=f'pid {b["pid"]}', name='build (terminal)', status='running', stage=None,
+                            elapsed=time.time() - b.get('since', time.time()), log_age_min=None,
+                            last='started in a terminal: it stops if that terminal closes', cause=None, log=None))
+    return out
+
+
+def collect(hours=48, show_all=False):
     jw = _jobwatch()
     rows = []
     for j in reversed(jw._recent(hours)):
@@ -52,10 +83,11 @@ def collect(hours=24, show_all=False):
         lim = limits()
     except Exception:
         temps, lim = {}, None
-    return dict(jobs=rows, gpu=_gpu(), temps=temps, temp_limit=lim)
+    return dict(jobs=_shell_builds() + rows, gpu=_gpu(), temps=temps, temp_limit=lim)
 
 
-COLOUR = {'running': 'green', 'ok': 'dim green', 'STALLED': 'bold yellow', 'FAILED': 'bold red', 'KILLED': 'red'}
+COLOUR = {'running': 'green', 'ok': 'dim green', 'STALLED': 'bold yellow', 'FAILED': 'bold red', 'KILLED': 'red',
+          'STOPPED': 'dim yellow'}
 
 
 def render(d):
@@ -111,11 +143,11 @@ def render(d):
 def main(argv):
     import argparse
     ap = argparse.ArgumentParser(prog='vf status', description='running and recent jobs, stage progress, GPU')
-    ap.add_argument('--hours', type=float, default=24)
+    ap.add_argument('--hours', type=float, default=48, help='window of recent jobs (default 48)')
     ap.add_argument('--all', action='store_true', help='every job in the window (default: running/failed + 8 newest)')
     ap.add_argument('--watch', nargs='?', type=float, const=5, default=None, metavar='SECONDS',
                     help='refresh until Ctrl+C (default every 5 s)')
-    ap.add_argument('--json', action='store_true')
+    ap.add_argument('--json', action='store_true', help='machine-readable output')
     a = ap.parse_args(argv)
     if a.json:
         print(json.dumps(collect(a.hours, a.all), indent=1, default=str))
@@ -134,5 +166,79 @@ def main(argv):
                     time.sleep(a.watch)
         except KeyboardInterrupt:
             return 0
+    if a.watch:   # piped: a timestamped block per refresh
+        try:
+            while True:
+                print(time.strftime('--- %H:%M:%S'))
+                render(collect(a.hours, a.all))
+                sys.stdout.flush()
+                time.sleep(a.watch)
+        except KeyboardInterrupt:
+            return 0
     render(collect(a.hours, a.all))
     return 0
+
+
+def _find(jw, key, hours=48, need_alive=False):
+    """The job whose id contains `key` (newest when key is empty); SystemExit with the choices otherwise."""
+    jobs = list(reversed(jw._recent(hours)))
+    if need_alive:
+        jobs = [j for j in jobs if jw.classify(j, 10 ** 9)['alive']]
+    hit = [j for j in jobs if key in j['id']] if key else jobs[:1]
+    if len(hit) == 1:
+        return hit[0]
+    if not hit:
+        raise SystemExit(f"no {'running ' if need_alive else ''}job" + (f' matching {key!r}' if key else '') +
+                         f" in the last {hours:g} h "
+                         "(vf status lists them)")
+    raise SystemExit(f'{len(hit)} jobs match {key!r}: ' + ', '.join(j['id'] for j in hit[:6]) + ' - be more specific')
+
+
+def logs_main(argv):
+    import argparse
+    ap = argparse.ArgumentParser(prog='vf logs', description="a job's log: the newest job unless you name one")
+    ap.add_argument('job', nargs='?', default='', help='job id or a unique part of it (default: newest job)')
+    ap.add_argument('-f', '--follow', action='store_true', help='keep printing new lines until Ctrl+C')
+    ap.add_argument('-n', '--lines', type=int, default=40, help='lines from the end (default 40)')
+    a = ap.parse_args(argv)
+    jw = _jobwatch()
+    j = _find(jw, a.job)
+    from . import ui
+    ui.info(f"{j['id']}  ({jw.classify(j, 12)['status']})  {j['log']}")
+    with open(j['log'], 'rb') as f:
+        lines = f.read().decode('utf-8', 'replace').replace('\r', '\n').splitlines()
+        for ln in [x for x in lines if x.strip()][-a.lines:]:
+            print(ln)
+        if not a.follow:
+            return 0
+        try:
+            while True:
+                chunk = f.read()
+                if chunk:
+                    sys.stdout.write(chunk.decode('utf-8', 'replace').replace('\r', '\n'))
+                    sys.stdout.flush()
+                elif not jw.classify(j, 10 ** 9)['alive']:
+                    ui.info(f"job ended: {jw.classify(jw._load(os.path.join(jw.JOBS, j['id'] + '.json')), 12)['status']}")
+                    return 0
+                time.sleep(1)
+        except KeyboardInterrupt:
+            return 0
+
+
+def stop_main(argv):
+    import argparse, subprocess
+    ap = argparse.ArgumentParser(prog='vf stop', description='stop a running job; cached work is kept')
+    ap.add_argument('job', help='job id or a unique part of it (vf status lists them)')
+    a = ap.parse_args(argv)
+    j = _find(_jobwatch(), a.job, need_alive=True)
+    return subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'jobwatch.py'), 'stop', '--id', j['id']]).returncode
+
+
+def restart_main(argv):
+    import argparse, subprocess
+    ap = argparse.ArgumentParser(prog='vf restart', description='rerun a job that was killed (session end, reboot) or '
+                                 'failed on a transient cause; only when nothing else runs and the GPU is clear')
+    ap.add_argument('job', nargs='?', default='', help='job id or a unique part of it (default: any that needs it)')
+    a = ap.parse_args(argv)
+    args = ['--id', _find(_jobwatch(), a.job)['id']] if a.job else []
+    return subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'jobwatch.py'), 'restart'] + args).returncode

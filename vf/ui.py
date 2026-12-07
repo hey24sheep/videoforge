@@ -75,6 +75,45 @@ def info(msg):
     _line('cyan', 'info', msg)
 
 
+HINTS = [   # (exception type name, text in the message, hint)
+    ('ModuleNotFoundError', '', 'a Python package is missing: run `vf doctor` (README Setup step 2 installs the render deps)'),
+    ('FileNotFoundError', 'series.yaml', 'an episode lives at series/<series>/<ep>/episode.yaml, next to series.yaml'),
+    ('FileNotFoundError', "font '", ''),   # the message already says what to do
+    ('FileNotFoundError', '', 'check the path (vf takes an episode.yaml or its folder)'),
+    ('YAMLError', '', 'the YAML is malformed at the line above: fix the indentation or quoting'),
+    ('ScannerError', '', 'the YAML is malformed at the line above: fix the indentation or quoting'),
+    ('ParserError', '', 'the YAML is malformed at the line above: fix the indentation or quoting'),
+    ('KeyError', 'unknown style', 'vf styles lists them'),
+    ('EncodeRefused', '', 'rerun with --allow-encode once the new prompts are intended'),
+]
+
+
+def run_main(fn):
+    """Run a CLI entry point. A user-facing failure prints one FAIL line plus a hint (exit 2) on a terminal; piped
+    output (job logs) still gets the full traceback first, because tools/jobwatch.py classifies failures from it.
+    VF_DEBUG=1: always the traceback."""
+    import traceback
+    try:
+        return fn()
+    except KeyboardInterrupt:
+        print()
+        warn('stopped (Ctrl+C); cached work is kept')
+        sys.exit(130)
+    except Exception as e:   # SystemExit passes through untouched
+        if os.environ.get('VF_DEBUG') == '1' or not live():
+            traceback.print_exc()
+        kind = type(e).__name__
+        msg = str(e.args[0]) if isinstance(e, KeyError) and e.args else str(e)
+        fail(f'{kind}: {msg}' if kind not in ('SystemExit',) else msg)
+        bases = {c.__name__ for c in type(e).__mro__}
+        hint = next((h for k, t, h in HINTS if k in bases and t in msg), None)
+        if hint:
+            _line('dim', 'hint', hint)
+        if live() and os.environ.get('VF_DEBUG') != '1':
+            _line('dim', '    ', 'VF_DEBUG=1 shows the full traceback')
+        sys.exit(2)
+
+
 def version():
     import re   # the repo's pyproject.toml first: installed metadata goes stale on a source checkout
     try:

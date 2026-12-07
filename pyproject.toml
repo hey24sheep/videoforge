@@ -15,7 +15,7 @@ dependencies = ["numpy", "scipy", "pillow", "pyyaml", "opencv-python-headless", 
 mcp = ["mcp>=2.3"]
 
 [project.scripts]
-vf = "vf.build:main"
+vf = "vf.__main__:cli"
 vf-mcp = "vf.mcp_server:main"
 
 [tool.setuptools]

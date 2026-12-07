@@ -121,7 +121,8 @@ def cmd_run(a):
     p = _spawn([sys.executable, os.path.abspath(__file__), '_runner', jid])
     job['runner_pid'] = p.pid
     _save(job)
-    print(f'started {jid} (runner pid {p.pid})\n  log: {log}\n  check: python tools/jobwatch.py check')
+    print(f'started {jid} (runner pid {p.pid})\n  log: {log}\n  follow: vf logs {jid} -f   status: vf status'
+          f'   stop: vf stop {jid}')
 
 
 def _vf_module(name):
@@ -215,6 +216,8 @@ def classify(job, stall_min):
                 break
     if alive:
         st = 'STALLED' if age is not None and age > stall_min else 'running'
+    elif job.get('status') == 'stopped':
+        st = 'STOPPED'   # `vf stop` / `jobwatch stop`: on purpose, never restarted
     elif job.get('rc') == 0:
         st = 'ok'
     elif job.get('rc') is None:
@@ -314,6 +317,39 @@ def cmd_restart(a):
         print(f"restarted {j['id']} (runner pid {p.pid}); log {j['log']}")
         return
     print('nothing to restart')
+
+
+def _kill_tree(pid):
+    if not pid:
+        return
+    if os.name == 'nt':   # /T: the whole tree (ffmpeg, gen children); /F works on thermal-suspended processes too
+        subprocess.run(['taskkill', '/PID', str(pid), '/T', '/F'], capture_output=True)
+    else:
+        import signal
+        try:
+            os.killpg(os.getpgid(int(pid)), signal.SIGTERM)
+        except (OSError, ProcessLookupError):
+            pass
+
+
+def cmd_stop(a):
+    """Stop a job on purpose: runner first (so it cannot record a failure), then the job's process tree. Cached work
+    is kept; the job is marked stopped and `restart` leaves it alone."""
+    jobs = [j for j in _recent(a.hours) if a.id in j['id']]
+    if len(jobs) != 1:
+        sys.exit(f"{'no job' if not jobs else 'several jobs'} matching {a.id!r} in the last {a.hours:g} h"
+                 + (': ' + ', '.join(j['id'] for j in jobs) if jobs else ''))
+    j = jobs[0]
+    if not classify(j, 10 ** 9)['alive']:
+        print(f"{j['id']} is not running ({classify(j, 10 ** 9)['status']}): nothing to stop")
+        return
+    _kill_tree(j.get('runner_pid'))
+    _kill_tree(j.get('pid'))
+    j.update(status='stopped', rc=130, ended=time.time(), resumable=False)
+    _save(j)
+    with open(j['log'], 'ab') as out:
+        out.write(f"\n=== jobwatch stop {time.strftime('%Y-%m-%d %H:%M:%S')}: stopped by the user\n".encode())
+    print(f"stopped {j['id']} (cached work is kept; a warm gen worker parks itself after 2 min idle)")
 
 
 EVENTS = [  # (regex on NEW log lines, kind) - the first match ends `watch` so the session wakes up and acts
@@ -423,7 +459,7 @@ def main():
     except Exception:
         pass
     ap = argparse.ArgumentParser(prog='jobwatch')
-    sub = ap.add_subparsers(dest='cmd', required=True)
+    sub = ap.add_subparsers(dest='cmd', required=True, metavar='{run,check,restart,watch,stop}')
     r = sub.add_parser('run')
     r.add_argument('--name', required=True)
     r.add_argument('--log', default=None)
@@ -443,8 +479,11 @@ def main():
     w.add_argument('--stall-min', type=float, default=5)
     w.add_argument('--heartbeat', type=float, default=30, help='minutes; 0 = off')
     w.add_argument('--from-start', action='store_true')
+    sp = sub.add_parser('stop', help='stop a running job (id or a unique part of it)')
+    sp.add_argument('--id', required=True)
+    sp.add_argument('--hours', type=float, default=48)
     a = ap.parse_args()
-    dict(run=cmd_run, _runner=cmd_runner, check=cmd_check, restart=cmd_restart, watch=cmd_watch)[a.cmd](a)
+    dict(run=cmd_run, _runner=cmd_runner, check=cmd_check, restart=cmd_restart, watch=cmd_watch, stop=cmd_stop)[a.cmd](a)
 
 
 if __name__ == '__main__':

@@ -145,6 +145,30 @@ def _formats_arg(s):
         raise argparse.ArgumentTypeError(str(e))
 
 
+def _episode_arg(p):
+    """argparse type= for an episode: an episode.yaml or its folder; a clear usage error when it is not there."""
+    q = os.path.join(p, 'episode.yaml') if os.path.isdir(p) else p
+    if not os.path.isfile(q):
+        raise argparse.ArgumentTypeError(f'no episode file at {p} (expected series/<series>/<ep>/episode.yaml '
+                                         'or that folder)')
+    return q
+
+
+def _detach(argv):
+    """`vf build|keyframes|voices|cut ... --detach`: the same command as a jobwatch job (survives the terminal, thermal
+    guard on, cache-backed so `vf restart` can resume it). Arguments are checked here first, so a typo fails now."""
+    rest = [x for x in argv if x != '--detach']
+    a = main(rest + ['--check-only'])   # parse only: exits 2 on a bad argument
+    name = rest[0] + '_' + os.path.basename(os.path.dirname(os.path.abspath(a.episode)))
+    env = ['--env', 'VF_GC=0', '--env', 'PYTHONIOENCODING=utf-8'] + \
+          (['--env', 'VF_ALLOW_ENCODE=1'] if '--allow-encode' in rest else []) + \
+          (['--env', 'VF_WATERMARK=0'] if '--no-watermark' in rest else [])
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return subprocess.run([sys.executable, os.path.join(root, 'tools', 'jobwatch.py'), 'run', '--name', name,
+                           '--resumable'] + env + ['--', sys.executable, '-m', 'vf'] +
+                          [os.path.abspath(x) if os.path.exists(x) else x for x in rest], cwd=root).returncode
+
+
 def build(path, formats, preview=False, force=False):
     formats = check_formats(formats)
     from .proc import job_guard
@@ -271,6 +295,12 @@ def _build(path, formats, preview=False, force=False):
     return results
 
 
+def _detachable(p):
+    p.add_argument('--detach', action='store_true', help='run as a background job: survives the terminal; '
+                   'follow with vf logs -f, stop with vf stop')
+    p.add_argument('--check-only', action='store_true', help=argparse.SUPPRESS)
+
+
 def main(argv=None):
     from . import ui
     argv = sys.argv[1:] if argv is None else list(argv)
@@ -279,10 +309,16 @@ def main(argv=None):
         return
     passthru = {'status': 'status', 'config': 'config', 'thermal': 'thermal', 'archive': 'archive', 'judge': 'judge', 'framecheck': 'framecheck',
                 'script-judge': 'scriptjudge'}
-    if argv[0] in passthru:   # these parse their own arguments, so `vf judge -h` shows judge's help
+    jobs = {'logs': 'logs_main', 'stop': 'stop_main', 'restart': 'restart_main'}
+    if argv[0] in passthru or argv[0] in jobs:   # these parse their own arguments, so `vf judge -h` shows judge's help
         from importlib import import_module
-        rc = import_module('.' + passthru[argv[0]], 'vf').main(argv[1:])
+        if argv[0] in jobs:
+            rc = getattr(import_module('.status', 'vf'), jobs[argv[0]])(argv[1:])
+        else:
+            rc = import_module('.' + passthru[argv[0]], 'vf').main(argv[1:])
         sys.exit(rc if isinstance(rc, int) else 0)
+    if '--detach' in argv and argv[0] in ('build', 'keyframes', 'voices', 'cut'):
+        sys.exit(_detach(argv))
     fmt = ui.help_formatter()
     ap = argparse.ArgumentParser(prog='vf', formatter_class=fmt,
                                  description='videoforge: cached local GPU pipeline for AI series episodes. '
@@ -298,7 +334,7 @@ def main(argv=None):
     cf = sub.add_parser('config', help='every VF_* setting: value, source, default; get / set / unset (vf/config.py)')
     cf.add_argument('rest', nargs=argparse.REMAINDER)
     b = sub.add_parser('build', help='render an episode.yaml to one or more formats')
-    b.add_argument('episode')
+    b.add_argument('episode', type=_episode_arg, help='episode.yaml (or its folder)')
     b.add_argument('--formats', type=_formats_arg, required=True, help='comma list: ' + ','.join(S.FORMATS))
     b.add_argument('--preview', action='store_true')
     b.add_argument('--force', action='store_true')
@@ -307,6 +343,7 @@ def main(argv=None):
     enc_help = ('allow text encoders to load for new or changed prompts (off by default: a build whose prompt '
                 'embeddings are not all cached stops before anything heavy loads; vf/gen/guard.py)')
     b.add_argument('--allow-encode', action='store_true', help=enc_help)
+    _detachable(b)
     sub.add_parser('formats', help='output formats')
     sub.add_parser('styles', help='visual styles')
     c = sub.add_parser('clean', help='same as gc --apply (kept for old scripts)')
@@ -314,16 +351,18 @@ def main(argv=None):
     g = sub.add_parser('gc', help='list (or --apply: move to the Recycle Bin) cache files no latest build uses')
     g.add_argument('--apply', action='store_true')
     k = sub.add_parser('keyframes', help='generate only the first frames of AI shots + a review contact sheet')
-    k.add_argument('episode')
+    k.add_argument('episode', type=_episode_arg, help='episode.yaml (or its folder)')
     k.add_argument('--formats', type=_formats_arg, required=True, help='comma list: ' + ','.join(S.FORMATS) +
                    ' (clip aspect follows it: short = 9:16)')
     k.add_argument('--allow-encode', action='store_true', help=enc_help)
+    _detachable(k)
     v = sub.add_parser('voices', help='generate (and ASR-check) only the dialogue lines; print their timings')
-    v.add_argument('episode')
+    v.add_argument('episode', type=_episode_arg, help='episode.yaml (or its folder)')
+    _detachable(v)
     li = sub.add_parser('lint', help='check an episode for authoring mistakes that cause artifacts (no GPU)')
-    li.add_argument('episode')
+    li.add_argument('episode', type=_episode_arg, help='episode.yaml (or its folder)')
     ck = sub.add_parser('check', help='post-render gates: brightness dips, frozen frames, SyncNet lip-sync offset')
-    ck.add_argument('episode')
+    ck.add_argument('episode', type=_episode_arg, help='episode.yaml (or its folder)')
     ck.add_argument('--video', default=None, help='default: newest non-phone mp4 under <episode>/out')
     ck.add_argument('--no-sync', action='store_true', help='skip the SyncNet model run (no GPU)')
     ru = sub.add_parser('run', help='whole path: gen -> lint -> voices -> keyframes -> cut (vf/runner.py)')
@@ -344,10 +383,11 @@ def main(argv=None):
     nw.add_argument('--title', required=True)
     nw.add_argument('--force', action='store_true', help='scaffold even next to a hand-written episode.yaml')
     cu = sub.add_parser('cut', help='release cut: series intro (episode name filled in) + episode + outro, check, join, phone copy')
-    cu.add_argument('episode')
+    cu.add_argument('episode', type=_episode_arg, help='episode.yaml (or its folder)')
     cu.add_argument('--formats', type=_formats_arg, required=True,
                     help='comma list: ' + ','.join(S.FORMATS) + ' (one release file + phone copy each)')
     cu.add_argument('--allow-encode', action='store_true', help=enc_help)
+    _detachable(cu)
     cu.add_argument('--skip-build', action='store_true', help='join the newest renders on disk')
     cu.add_argument('--no-check', action='store_true')
     cu.add_argument('--phone-mb', type=float, default=28.0)
@@ -364,6 +404,8 @@ def main(argv=None):
     fc = sub.add_parser('framecheck', help='learned frame checker: defect frames, predicted shot scores, fix plan (vf/framecheck.py)')
     fc.add_argument('rest', nargs=argparse.REMAINDER)
     a = ap.parse_args(argv)
+    if getattr(a, 'check_only', False):
+        return a
     if getattr(a, 'no_watermark', False):
         os.environ['VF_WATERMARK'] = '0'   # read by vf/render.py; inherited by every child build
     if a.cmd == 'status':
