@@ -1,5 +1,5 @@
 """`vf cut <episode.yaml>`: the full release cut of an episode = series intro + episode + series outro, checked,
-joined, plus a phone copy under the size limit. Replaces the hand-written jobs/ep02_full_all.sh (2026-11-09).
+joined, plus a phone copy under the size limit.
 
 series.yaml:
   intro: intro/episode.yaml      shared intro spec; a text layer containing {episode} gets the episode's label

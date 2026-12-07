@@ -1,5 +1,5 @@
-# TEMP negative keyword list (owner, 2026-11-04). Switch: the `active:` line below (yes = use, no = do not use at all).
-# The owner may ask to deactivate it if it backfires on generation quality -> set `active: no`.
+# TEMP negative keyword list (2026-11-04). Switch: the `active:` line below (yes = use, no = do not use at all).
+# If it backfires on generation quality, set `active: no`.
 # Loaded by vf.styles.temp_negative(). NOTE: every model in the pipeline today runs distilled at guidance 1.0
 # (Kandinsky 6 Lite, Z-Image Turbo, Wan Turbo, FLUX.2 Klein), which ignores negative prompts; the list only takes
 # effect for a model run with real CFG (> 1).

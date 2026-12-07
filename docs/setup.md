@@ -146,7 +146,7 @@ set back to a safe value) removes `VF_TEMP_FORCE` again once no loosened value i
 
 ## Thermal guard
 `vf thermal` shows the CPU, GPU and RAM temperatures. Every job started with `tools/jobwatch.py run` runs under six
-layers, tuned so a laptop in a 45 °C room stays under 80 °C. A GPU command run straight in a terminal (`vf build`,
+layers, tuned so a laptop in a hot room stays under 80 °C. A GPU command run straight in a terminal (`vf build`,
 `cut`, `run`, `voices`, `keyframes`, `check`, `judge clip|image|script|dialogue` without `--detach`) gets the same
 guard over its child processes, where the heavy work runs; at the kill limit it stops them and exits 1
 (`=== THERMAL KILL`). Work inside the command's own process (the compositor) is covered between GPU steps only.

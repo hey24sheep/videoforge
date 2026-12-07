@@ -5,10 +5,10 @@
 - **Gate:** face score new − base < −0.3 = FAIL (`face_quality_drop_base`); model failure = FAIL (`face_quality_unmeasured`). Shots without a face: no check.
 - Evidence (`qa/calibration.md` 2026-11-06): rejected q8 −0.39, p43 −0.47, whereAB −0.67, whereAB3 −0.70, whereA −0.84; approved ≥ −0.18. Whole-frame score not used (false drop on an intended fade to black).
 - `vf/gen/smear.py` (Qwen3.5-9B yes/no on face/body crops) exists but is NOT wired: unstable across frame samples.
-- `vf/gen/delivery.py` (tts venv, CPU): Distill-MOS naturalness + ECAPA same-voice per dialogue line. Advisory (no owner labels yet).
+- `vf/gen/delivery.py` (tts venv, CPU): Distill-MOS naturalness + ECAPA same-voice per dialogue line. Advisory (no human labels yet).
 
 
-## qa-10 change: a director model votes (owner: "let it vote")
+## qa-10 change: a director model votes
 - **What:** `vf/gen/director.py` runs Qwen3.5-9B (Apache-2.0; 4-bit NF4 quantised on the CPU, layers and vision on the GPU, embedding and lm_head in system RAM; peak 4.2 GB under the 7.2 GB cap). It rates every focus shot's new take and base take **one take at a time** and writes director notes on the new take. Takes are cached in `cache/qa/director`.
 - **Questions** (Yes/No probabilities, neutral, no history): looks pasted/composited/melted/AI-generated; framed and lit like a professional neo-noir film; faces/bodies/clothes/objects keep their look; shows what the shot should show; looks more like horror than neo-noir; a director would accept it as it is.
 - **Verdict per shot:** mean change (new − base) of the 6 scores < −0.02 = worse, > +0.02 = better, else same.
@@ -19,15 +19,15 @@
 
 
 ## qa-9 change: face flicker judged by an optical-flow model
-- **Problem:** the old lip/face jitter number (2nd temporal difference) grows with motion speed and face detail. The owner-approved pier3 failed it: its regenerated pier_wide is a sharp profile moving about 2x more than the soft base (lip jitter x2.23, face x1.91).
-- **Owner, 2026-11-05:** a hand-made "flicker index" fix was rejected ("wrong fix, use some other models").
+- **Problem:** the old lip/face jitter number (2nd temporal difference) grows with motion speed and face detail. An approved build failed it: its regenerated wide shot is a sharp profile moving about 2x more than the soft base (lip jitter x2.23, face x1.91).
+- **Rejected, 2026-11-05:** a hand-made "flicker index" fix; a learned model replaces it.
 - **Now:** `vf/gen/flowqc.py` runs torchvision RAFT-large (BSD-3, 0.7 GB VRAM, ~10 s per shot) on 1.6x face crops: flow t->t-1, warp t-1 onto t, the L difference left over is what motion can't explain. Per frame the 99th percentile over the face and over the mouth zone; per shot the 99th percentile over frames (`flow_face`, `flow_mouth`).
 - **Gate:** `flow_mouth` and `flow_face` vs base and anchor <= x1.3 (FAIL), the same 1.3 as before, not re-tuned. A failed RAFT run FAILs the shot (`flow_unmeasured`). The old lip/face jitter numbers are INFO; the whole-frame jitter rise and the absolute lip-sync gate (lip jitter <= 22) are unchanged.
 - **Evidence:** in `qa/calibration.md` (2026-11-05, qa-9).
 
 ## qa-8 changes (audit 2026-11-05, `qa/audit/2026-11-05/AUDIT.md`)
-**Why:** On held-out cases (prediction logged before the owner's verdict), the qa-7 system got 3 of 5 right; "always BLOCK" would have got 4 of 5. Two causes:
-- The A/B prompt carried the owner's brief, which told critics which cut was new and to "judge execution, not existence".
+**Why:** On held-out cases (prediction logged before the reviewer's verdict), the qa-7 system got 3 of 5 right; "always BLOCK" would have got 4 of 5. Two causes:
+- The A/B prompt carried the reviewer's brief, which told critics which cut was new and to "judge execution, not existence".
 - The score never decided anything.
 
 The sections further down still describe v4. **Where they differ, this section wins.**
@@ -55,7 +55,7 @@ The sections further down still describe v4. **Where they differ, this section w
   - a shot judged "no" for realism.
 - **CHECK (your call)** when a request is only "partly" delivered. In a blind brief read of 8 past cases, critics said "partly" about approved builds (q6c, q11) as often as about rejected ones (whereA, whereAB), so the system says it cannot tell and quotes their reasons.
 - **SHIP** only when nothing above applies and there is no open dispute.
-- A shot judged realism "mostly" is listed as an owner check.
+- A shot judged realism "mostly" is listed as a reviewer check.
 - A packet with a brief but no brief answers gives INCOMPLETE, never SHIP.
 - The 1.0 / 8.0 weights are a judgement, not fitted, and are checked only in-sample.
 
@@ -66,17 +66,17 @@ The sections further down still describe v4. **Where they differ, this section w
 
 **5. Harness changes.**
 - `identity_min` = the minimum of a rolling median of 3 consecutive samples, so one noisy SFace sample no longer fails a build. The raw minimum is kept as `identity_min_raw`.
-- The report lists every KNOWN gate with its shot and value. Identity below the owner's 0.60 rule is called out, never just counted.
+- The report lists every KNOWN gate with its shot and value. Identity below the 0.60 rule is called out, never just counted.
 - The cache key now covers cast refs, `cast.py`/`identity.py` and the lip-synced set.
 
 **6. Integrity.**
 - Held-out scoring refuses a `qa.json` from another QA_VERSION.
 - Each video gets one held-out prediction; only a NEEDS THIRD READ or INCOMPLETE line may be followed by another.
 - Every prediction logs the version, the scoring-code hash and both prompt hashes.
-- `verify-log` prints the head hash, which goes into `qa/verdicts.log` with each owner verdict.
+- `verify-log` prints the head hash, which goes into `qa/verdicts.log` with each reviewer verdict.
 
 **7. Replay.**
-- Compares the system prediction with the owner's verdict (`verdict:` in `qa/cases.yaml`), not with `expect_system`.
+- Compares the system prediction with the reviewer's verdict (`verdict:` in `qa/cases.yaml`), not with `expect_system`.
 - Cases stored without their A/B key show NO KEY.
 
 **Not changed yet:** the VLM judge's fail-open path (Q10), clipqc's sustained flicker (Q11), and multi-character identity (Q12).
@@ -101,14 +101,14 @@ This document describes v4 (harness frozen as qa-4). Each step is marked **[code
 
 - Machines gate.
 - Blind critics look.
-- The owner is ground truth.
+- The human reviewer is ground truth.
 
 I (Claude) build the fixes. I never lower a gate or a critic finding, and I never hand-merge critic answers.
 
 ## The round, step by step
 
 ### 0. Confirm the item [manual]
-- Restate the owner's request in their words.
+- Restate the reviewer's request in their words.
 - If the item was approved earlier, ask whether the change is still wanted.
 
 ### 1. Harness [code]
@@ -125,10 +125,10 @@ Command: `python -m vf.qa <episode> <video> --base <last approved> --anchor <fir
 
 | Gate | Threshold | Calibration evidence |
 |---|---|---|
-| identity median | ≥ 0.60 | owner rule |
+| identity median | ≥ 0.60 | house rule |
 | identity min | ≥ 0.50 | — |
 | identity not measurable on a cast shot | FAIL | fails closed |
-| lip-synced shots: lip jitter L | ≤ 22 | owner-caught p43 31.2 vs approved q6c 16.3 |
+| lip-synced shots: lip jitter L | ≤ 22 | reviewer-caught p43 31.2 vs approved q6c 16.3 |
 | lip-synced shots: lip jitter a* | ≤ 10 | 14.0 vs 7.1 |
 | same-character cut: face ΔE | ≤ 15 (WARN above 10) | — |
 | jump cut | FAIL | — |
@@ -148,10 +148,10 @@ Command: `python -m vf.qa <episode> <video> --base <last approved> --anchor <fir
 | focus shot unchanged | FAIL ("the intended fix is not in this build") | — |
 
 **Other severities:**
-- **NEAR (shown to the owner, not blocking):** any passing gate within 10 % of its threshold.
+- **NEAR (shown to the reviewer, not blocking):** any passing gate within 10 % of its threshold.
 - **KNOWN (listed, not blocking):** an absolute failure the base already had, on the same shot and full metric name, and not worse than in the base. Relative gates are never KNOWN.
 - **WARN:** native face sharpness drop of more than 25 % vs base; per-shot audio level change vs base; cut luma jump.
-  - Sharpness stays a WARN because, on owner-judged builds, the sharpness, over-sharpening and smear metrics did *not* rank the rejected Q8 below the approved builds. Blur, smear and "pasted" therefore belong to the critics.
+  - Sharpness stays a WARN because, on reviewer-judged builds, the sharpness, over-sharpening and smear metrics did *not* rank the rejected Q8 below the approved builds. Blur, smear and "pasted" therefore belong to the critics.
 
 **Outputs:** `qa.json` (the verdict, every metric, every gate, code hash, prompt hash, wall time) and the critic packet.
 
@@ -163,7 +163,7 @@ Command: `python -m vf.qa <episode> <video> --base <last approved> --anchor <fir
 - **Also:** native-resolution face crops and start/middle/end frames.
 - **Cut images** are named by position (`cut_into_<focus>`, `cut_out_of_<focus>`) and stamped "before cut" and "after cut", never with neighbour ids, which leaked reorders.
 - **Prompt:** generated from the single `CRITIC_PROMPT` constant, whose hash is stored in `qa.json` and in the key. It contains the style note and the aspect-only intent.
-- **Never in the packet:** history, scores, my account of the fix, owner quotes, or diff maps.
+- **Never in the packet:** history, scores, my account of the fix, reviewer quotes, or diff maps.
 - **Critic output:** JSON written to `answer_<model>.json`, with each defect's cut, file, position, timecode, class, severity, `worse_here` and `requested`.
 
 ### 3. Critics [manual launch, code everything else]
@@ -173,21 +173,21 @@ Command: `python -m vf.qa <episode> <video> --base <last approved> --anchor <fir
   - **Disputes:** with 2 critics, if one says 2 and the other less than 2, the class is undecided.
     - The verdict is tested with the disputed class at the lower value. If even that blocks, the result is BLOCK; otherwise "NEEDS THIRD READ".
     - Pre-registered rule: exactly ONE fresh Opus read per dispute, launched immediately and always, and its result is used whatever it says (median of 3). No further reads.
-    - A disputed class that is already routed to the owner (TASTE or UNCERTAIN) needs no third read.
-    - Worked example: Q11, cut [2, 0], then a third read gave 1, so the median is 1 → SHIP, matching the owner.
+    - A disputed class that is already routed to the reviewer (TASTE or UNCERTAIN) needs no third read.
+    - Worked example: Q11, cut [2, 0], then a third read gave 1, so the median is 1 → SHIP, matching the reviewer.
 - I never edit, transcribe or adjudicate the answers.
 
 ### 4. Score and routing [code: `score_critics`]
 - **Relative score:** 10 − 2.5 × (blocking classes) − 0.5 × (other classes at severity 1), using only the new cut's `worse_here = yes` defects.
 - **Absolute classes (qa-6): `tone`** (the shot reads as another genre, or something happens with no in-world cause) is judged on the new cut alone: `worse_here` is ignored and it blocks at severity **1**.
-  - Why: relative scoring cannot block a defect the approved base also has. On q12b both critics rated the base's tone 2 and the new cut's tone 1, so nothing counted and the system predicted SHIP; the owner rejected it.
+  - Why: relative scoring cannot block a defect the approved base also has. On q12b both critics rated the base's tone 2 and the new cut's tone 1, so nothing counted and the system predicted SHIP; the reviewer rejected it.
   - A dispute on tone means critics on opposite sides of severity 1, and gets the same single third read.
   - Evidence is in-sample: q12b (rejected → now BLOCK) and endB (approved, tone 1/0/0 → median 0 → SHIP).
-- **Routed to the owner, not blocking:**
+- **Routed to the reviewer, not blocking:**
   - **TASTE:** severity 2, requested, class `grade`. Grade only, because a q8 test showed that taste routing on identity or cut lets regressions through.
   - **UNCERTAIN:** a severity-2 flicker on a lip-synced shot whose calibrated jitter gate passed. Strips can't see sub-visible jitter, and the critics flagged the approved q6c's accepted snap.
 - **Prediction:**
-  - **SHIP:** harness PASS, no counted severity-2 class, relative score ≥ 7, no open dispute. TASTE, UNCERTAIN and NEAR items are listed as owner checks.
+  - **SHIP:** harness PASS, no counted severity-2 class, relative score ≥ 7, no open dispute. TASTE, UNCERTAIN and NEAR items are listed as reviewer checks.
   - **NEEDS THIRD READ:** the same, but with an open dispute.
   - **BLOCK:** anything else.
 
@@ -201,7 +201,7 @@ Command: `python -m vf.qa <episode> <video> --base <last approved> --anchor <fir
   6. attachments;
   7. the prediction;
   8. waiting for the OK.
-- `score` also appends the prediction to `qa/predictions.log` before the owner sees the build. That log is append-only and hash-chained: each line carries the SHA-256 of the previous line, plus the video's hash. `python -m vf.qa verify-log` checks the chain.
+- `score` also appends the prediction to `qa/predictions.log` before the reviewer sees the build. That log is append-only and hash-chained: each line carries the SHA-256 of the previous line, plus the video's hash. `python -m vf.qa verify-log` checks the chain.
 
 ### 6. Not covered (stated in every report)
 - Lip-sync timing: the proxy is INFO only (correlation about 0.1). A slow-motion preview is made by hand; no code makes it.
@@ -210,23 +210,23 @@ Command: `python -m vf.qa <episode> <video> --base <last approved> --anchor <fir
 - Non-focus shots beyond the untouched check (worst 10×10 block on 90×160 thumbnails, every frame; it measures 0.0 because renders are deterministic, but it is not a full-resolution bit comparison). The full-episode run (`--focus` omitted) happens before every final render.
 
 ### 7. Calibration loop [code + manual]
-- **Pinned cases:** `qa/cases.yaml` pins every owner-judged build in `qa/cases/`. These are not touched by `vf gc`.
+- **Pinned cases:** `qa/cases.yaml` pins every reviewer-judged build in `qa/cases/`. These are not touched by `vf gc`.
 - **Replay:** `python -m vf.qa replay` re-runs every case and checks:
   1. the harness verdict, **and** that the expected gates are among the failures (right verdict, right reason);
   2. stored critic answers, re-scored in code against `expect_system`.
 
   Unjudged cases are reported separately and never counted as agreement.
-- **After every owner verdict [manual]:**
+- **After every reviewer verdict [manual]:**
   - Add the case with its verdict.
   - Compare the verdict with the logged prediction. Held-out accuracy = logged predictions that match later verdicts, reported as k/n.
-- **When they disagree:** an owner reject that the system shipped means adding or tuning a gate or prompt rule for that defect class, then re-running replay.
+- **When they disagree:** a reviewer reject that the system shipped means adding or tuning a gate or prompt rule for that defect class, then re-running replay.
 - **Critic consistency:** a repeat read of one packet every 5 rounds. If the relative score moves by more than 1, revise the prompt.
 
 ## Known limits (honest)
-- The thresholds and the prompt were tuned **in-sample** on 4 owner verdicts. Held-out evidence starts with the q12b booth fix, whose prediction is logged.
+- The thresholds and the prompt were tuned **in-sample** on 4 reviewer verdicts. Held-out evidence starts with the q12b fix, whose prediction is logged.
 - Both critics are Claude models. The only local non-Claude reader is a 4B VLM, which was not used for scoring.
 - Absolute class severities vary between repeat reads (3 of 9 classes moved by 1 in one test). Only the relative score was stable (9.5 both times), so only the relative score gates, except `tone`, which gates absolutely at severity 1 (one read of 1 against one of 0 goes to a third read).
-- An owner approval of a build covers the shots the owner was asked about, not every shot in it: q11 was approved for other shots while its booth_dies ending was never judged.
+- An approval of a build covers the shots the reviewer was asked about, not every shot in it: q11 was approved for other shots while its ending shot was never judged.
 
 ## v4 audit fixes (qa-4)
 - Both builds now produce the same cut file set: `cut_into_<focus>` and `cut_out_of_<focus>` for every focus shot.

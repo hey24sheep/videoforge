@@ -7,7 +7,7 @@
 # Safe to run again: a venv or repo that already exists is skipped (its packages are re-checked by pip).
 # Model weights are not fetched here: they download on first use (or up front with vf.gen.fetch_models, see the end).
 param(
-    [string]$AiRoot = $(if ($env:VF_AI_ROOT) { $env:VF_AI_ROOT } elseif (Test-Path 'D:\claude_work\hero_film') { 'D:\claude_work\hero_film' } else { 'C:\videoforge-ai' }),
+    [string]$AiRoot = $(if ($env:VF_AI_ROOT) { $env:VF_AI_ROOT } else { 'C:\videoforge-ai' }),
     [switch]$Optional,
     [switch]$DryRun
 )

@@ -398,13 +398,10 @@ Work in the cloud, push, pull on the GPU machine, run the build there.
 ## 🤖 Working with Claude Code
 
 The repo is set up for Claude Code sessions:
-- `CLAUDE.md`: the rules every session follows (workflow gates, model limits, reply style).
-- `STATE.md` (local, gitignored; create it on first use): the session's working state; read it first, update it
-  after each decision.
-- `.claude/skills/`: skills for this project (script doctoring, story planning and review, writing craft, a short
-  reply style). The story and writing skills are third-party, Apache-2.0; see the licence file in that folder.
-- `.claude/memory/`: the memory bank: standing rules and lessons learned. Read `.claude/memory/MEMORY.md` at the
-  start of a session; add each new lesson as one file plus one index line.
+- `CLAUDE.md`: the rules every session follows (cache keys, files not to edit, workflow gates, model limits).
+- `.claude/skills/`: skills for this project (script doctoring, story planning and review, writing craft). The story
+  and writing skills are third-party, Apache-2.0; see the licence file in that folder.
+- Your own rules: put them in `CLAUDE.local.md` (gitignored); Claude Code reads it next to `CLAUDE.md`.
 - `.mcp.json`: registers the videoforge [MCP server](#-mcp-server-let-an-ai-agent-run-the-studio), so Claude can
   call `build`, `keyframes`, `judge_*` and the other tools directly instead of shell commands.
 
@@ -430,7 +427,7 @@ styles/        style profiles          prompts/   episode-design prompts, judge 
 series/        one folder per series   examples/  title-sequence example
 setup/         package lists of the AI environments
 docs/          workflow, reference, model notes
-.claude/       skills and memory bank for Claude Code          .mcp.json   MCP server registration
+.claude/       skills for Claude Code                          .mcp.json   MCP server registration
 ```
 Not in git: renders (`out/`), caches (`cache/`, `.vfcache/`), job logs, QA renders, model weights and other media
 (see `.gitignore`).

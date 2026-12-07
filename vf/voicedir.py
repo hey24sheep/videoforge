@@ -6,8 +6,8 @@ A voice opts in with `direct:` in its `voices:` entry (series or episode):
 
   narrator:
     direct:
-      anchor: voices/hale_tired.wav          # the character's voice: every take must sound like it (ECAPA >= 0.6)
-      character: "Male, late forties, tired homicide detective; low, quiet, restrained."   # judge + design prompt
+      anchor: voices/narrator_ref.wav        # the character's voice: every take must sound like it (ECAPA >= 0.6)
+      character: "Male, late forties, weary radio host; low, quiet, restrained."   # judge + design prompt
       banned: [excited, happy, surprise, joy, panic]   # emotions the judge must NOT hear (blind, pass 1)
       takes:                                  # each entry x every seed = one take
         - {engine: cbox, exaggeration: 0.35, cfg_weight: 0.45}        # Chatterbox (MIT) cloning `ref` (default anchor)
@@ -26,7 +26,7 @@ Models: Qwen3-TTS 1.7B (Apache-2.0, voice venv), Chatterbox (MIT, tts venv via t
 Cached per line in cache/voicedir/<key>.wav (+ .json with the scores of every take).
 """
 import glob, hashlib, json, os, shutil, subprocess, sys, time
-_AI = os.environ.get('VF_AI_ROOT', r'D:\claude_work\hero_film')  # root of the AI venvs, tools and models (README: Configuration)
+_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (README: Configuration)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENVS = os.path.join(_AI, 'tools', 'envs')

@@ -1,6 +1,6 @@
 # Model optimisation plan: RTX 4060 Laptop (8 GB, Ada), 31 GB RAM
 
-Date: 2026-11-10. Status: PLAN. Nothing is changed yet; every item is an opt-in flag until an A/B pass and owner OK.
+Date: 2026-11-10. Status: PLAN. Nothing is changed yet; every item is an opt-in flag until an A/B pass and a side-by-side look.
 
 ## 1. Measured on this GPU (torch 2.11 cu128, talk venv)
 
@@ -38,7 +38,7 @@ Gains below are estimates until each one is A/B'd.
 | **1** | **FP8 e4m3 compute for the DiT linears.** Per-output-channel weight scales and per-token activation scales, through `_scaled_mm`. Keep these in BF16: patch/text/time embeddings, adaLN modulation, the audio cross-attention, the first and last 2 blocks, and the head. | InfiniteTalk 14B | linears are about 65% of a step; 1.8× on those gives **about -25 to -30% per talk shot** (81 s → ~58 s per step) | low–med (lip-sync is the sensitive part, so the audio path stays BF16) | med: Wan2GP has an FP8 path; we need to build an fp8 checkpoint from the bf16 source |
 | **2** | **Merge the lightx2v LoRA into the base weights**, then quantise. | InfiniteTalk | removes the extra rank-64 matmul on every linear: **about -3 to -6%** | none to slightly better: one rounding step instead of LoRA-on-int8 | low |
 | 3 | Same FP8 compute recipe with protected layers. The earlier "all-FP8" try was softer (SSIM 0.825 vs 0.851); keeping sensitive layers BF16 should close that gap. | K6 | **about -20% per clip** | med (motion texture) | med |
-| 4 | FP8 compute with protected layers (replaces today's all-or-nothing `VF_FP8_COMPUTE`) | Z-Image, Klein | about -20 to -30% per still | med (fine structure); owner eye test | low (the code path exists) |
+| 4 | FP8 compute with protected layers (replaces today's all-or-nothing `VF_FP8_COMPUTE`) | Z-Image, Klein | about -20 to -30% per still | med (fine structure); eye test | low (the code path exists) |
 | 5 | `torch.compile` (inductor, fixed shapes) on the DiT blocks | K6, Z-Image | 5–15% | none (same maths) | med: compile time on Windows and recompiles on shape change |
 | 6 | Talk step count 4 → 3 | InfiniteTalk | -25% | **high** (MagCache showed faces break before metrics notice) | low |
 | — | Rejected: INT8 compute (slower here), TensorRT (weeks of work, gain ≈ FP8), FP4 (no hardware), FP8 judge (not a bottleneck), new layers or retraining (no data or compute for it on 8 GB) | | | | |
@@ -78,7 +78,7 @@ Tuning here has three kinds. **Fine-tuning** means training a small LoRA. **Sett
 
 ## 4. A/B protocol (every item)
 
-1. **Same inputs:** the same seeds, keyframes, audio and frame counts. The bench is a private 2-take talk bench (seeds 701/702).
+1. **Same inputs:** the same seeds, keyframes, audio and frame counts. The bench is a fixed 2-take talk bench (seeds 701/702).
 2. **Reference:** the current pipeline output for those inputs.
 3. **Gates, all must pass:**
    - SSIM / LPIPS vs the reference;
@@ -86,7 +86,7 @@ Tuning here has three kinds. **Fine-tuning** means training a small LoRA. **Sett
    - silent_mouth PASS;
    - Qwen3-VL blind 2-critic score no lower;
    - **my own per-frame review of every shot**. Metrics alone missed the MagCache face breakage.
-4. **Owner looks at a side-by-side** before anything becomes the default.
+4. **A person looks at a side-by-side** before anything becomes the default.
 5. Ship as a flag (`gen.talk.precision: fp8`, `VF_FP8_PROTECT=1`, …) with a cache-key change. Old caches stay valid.
 
 ## 5. Suggested order and time
@@ -105,7 +105,7 @@ Sources: [Z-Image 8 GB LoRA](https://www.runcomfy.com/trainer/ai-toolkit/z-image
 
 Disk: an fp8 14B checkpoint is about 14 GB (same as int8). Old weights go to `_trash`, never deleted.
 
-## 6. RESULTS (2026-11-10, run under the owner's rule: no change that risks quality or creativity)
+## 6. RESULTS (2026-11-10, rule: no change that risks quality or creativity)
 
 Reference = each model's own BF16 output, same seed. "Closer" means SSIM/PSNR vs BF16 went up, and the frames were reviewed by eye.
 
@@ -116,23 +116,23 @@ Reference = each model's own BF16 output, same seed. "Closer" means SSIM/PSNR vs
 | Klein | fp8-stored | **W8A8 INT8** (`VF_KLEIN_PREC`) | -10% (10.9 → 9.6 s), load 40 → 15 s | closer: SSIM 0.997 (fp8store 0.988) | ADOPTED |
 | InfiniteTalk | quanto INT8 W8A8 (WanGP Triton) | unchanged | FP8 would be only ~10% faster on linears | FP8 error 0.038 vs INT8 0.011 (3.5× worse) | REJECTED |
 | lightx2v LoRA merge | runtime LoRA | unchanged | ~3% at most | needs a 2nd int8 rounding | REJECTED |
-| Tuning T1/T2 (LoRAs), S1/S2 (fewer steps), S3 (audio CFG) | | | | quality/creativity risk | SKIPPED (owner rule) |
+| Tuning T1/T2 (LoRAs), S1/S2 (fewer steps), S3 (audio CFG) | | | | quality/creativity risk | SKIPPED (quality rule) |
 | Nunchaku INT4 (K2) | | not tried | | 4-bit = quality risk; INT8 already gave -40% | SKIPPED |
 
 Cache safety: every clip/still/Klein frame already cached under the old fp8 key is still used (lookup tries the old key
-first), so approved episodes and the trailer re-cut with zero regeneration (checked: trailer 14/14 K6 clips, ep02 44/44
+first), so approved episodes re-cut with zero regeneration (checked on test episodes: 14/14 K6 clips, 44/44
 Klein frames, 599 t2i stills). Only NEW generations use the new paths. Old path: set the env var to `fp8store`.
 Code: `vf/gen/int8lin.py` (W8A8 linears on WanGP's fused Triton kernel; norms/embeddings/modulation/final layers stay BF16).
 
-Re-run any of this: `tools/precision/` (gemm_bench, dump_jobs, ab_compare). Frame sheets are kept with the private test series.
+Re-run any of this: `tools/precision/` (gemm_bench, dump_jobs, ab_compare).
 
-## 6b. InfiniteTalk checks + settings tuning (2026-11-10, after owner OK)
+## 6b. InfiniteTalk checks + settings tuning (2026-11-10)
 
 Precision: INT8 (current) vs the model's own BF16 weights, two test takes: SyncNet 6.77/7.54 vs 6.84/7.56,
-INT8 914 s vs BF16 1176 s. INT8 kept. The detective mouth smear (f8-f16) is in BF16 too: model-inherent.
+INT8 914 s vs BF16 1176 s. INT8 kept. The mouth smear on one test take (f8-f16) is in BF16 too: model-inherent.
 torch.compile: 1001 s vs 914 s, 6.5 GB VRAM, SSIM 0.89. REJECTED. BF16 weights deleted after the test.
 
-Settings sweep (search set: detective, seed 701, 10 variants). Steps 3/6/8, shift 3/5, audio CFG 1.0/1.5/3.
+Settings sweep (search set: one test take, seed 701, 10 variants). Steps 3/6/8, shift 3/5, audio CFG 1.0/1.5/3.
 Only audio CFG 1.0 was faster: one model pass per step instead of two, -40 %. It also looked better on that take.
 Steps 3 broke the face (glowing teeth, green chin). Steps 6/8 were slower with no gain.
 
@@ -140,10 +140,10 @@ Hold-out (anti-overfit): base vs acfg 1.0 vs acfg 1.0 + shift 3 on 4 unseen take
 
 | Take | Base: time / SyncNet conf | acfg 1.0 | acfg 1.0 + shift 3 |
 |---|---|---|---|
-| mara702 (81 f) | 536 s / 7.54 | 311 s / 6.97 | 312 s / 6.89 |
-| det703 (57 f) | 378 s / 7.23 | 216 s / 7.05 | 216 s / 6.93 |
-| waltoath (69 f) | 466 s / 7.02 | 264 s / 7.12 | 264 s / 7.50 |
-| walthid (93 f) | 694 s / 6.76 | 402 s / 5.80 | 402 s / 6.35 |
+| take A (81 f) | 536 s / 7.54 | 311 s / 6.97 | 312 s / 6.89 |
+| take B (57 f) | 378 s / 7.23 | 216 s / 7.05 | 216 s / 6.93 |
+| take C (69 f) | 466 s / 7.02 | 264 s / 7.12 | 264 s / 7.50 |
+| take D (93 f) | 694 s / 6.76 | 402 s / 5.80 | 402 s / 6.35 |
 | mean | 7.14 | 6.73 | 6.92 |
 
 Identity and face sharpness (tools/precision/talk_score.py) went up with acfg 1.0 on all 4 takes.

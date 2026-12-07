@@ -20,7 +20,7 @@ Models:
 Both run under the process VRAM cap (7.2 GB) with fused attention (no full attention matrix).
 """
 import gc, json, os, re, sys, time
-_AI = os.environ.get('VF_AI_ROOT', r'D:\claude_work\hero_film')  # root of the AI venvs, tools and models (README: Configuration)
+_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (README: Configuration)
 
 os.environ.setdefault('HF_HOME', os.path.join(_AI, 'models', 'hf'))
 import numpy as np

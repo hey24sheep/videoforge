@@ -18,7 +18,7 @@ Report: out/talk.json (window, cuts, worst open-and-silent run inside the shot, 
 Licences: InfiniteTalk + Wan2.1 Apache-2.0; Wan2GP runner = WanGP Community License 2.0 (free use, commercial outputs OK).
 """
 import hashlib, json, math, os, subprocess, time
-_AI = os.environ.get('VF_AI_ROOT', r'D:\claude_work\hero_film')  # root of the AI venvs, tools and models (README: Configuration)
+_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (README: Configuration)
 import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -216,7 +216,7 @@ def _edge_bad(an):
 def _generate(spec, s, g, lines, log, w0_max=None, seed_add=0, plan_only=False):
     """-> (clip path, window start, window end, analysis dict). w0_max: the window must start no later than this
     (set when the previous shot is a talking shot whose mouth runs on after its line: this shot's closed-mouth lead
-    has to cover that silence, 2026-11-07 ep02: 760 ms gaps nobody's clip covered)."""
+    has to cover that silence: 760 ms gaps nobody's clip covered were measured)."""
     os.makedirs(_C(), exist_ok=True)
     t0, t1 = s['start'], s['start'] + s['dur']
     last = max(float(d['at']) + _dur(d['_wav']) for d in lines)
@@ -275,7 +275,7 @@ def _act(spec, s, g, lines, log, w0, w1, gen_track, prompt, seed, sc, tk, clip):
     except Exception:
         pass
     # no gpu_lock here: tools/talk_video.py takes the same cross-process lock itself (holding it here deadlocked
-    # the first ep02 build: the child waited for its own parent, 2026-11-07)
+    # a build: the child waited for its own parent)
     if True:
         run([TALK_PY, os.path.join(ROOT, 'tools', 'talk_video.py'), '--image', os.path.abspath(g['_image']),
              '--audio', gen_track, '--prompt', prompt, '--out', clip + '.part.mp4', '--seed',
@@ -350,7 +350,7 @@ def stage(spec, shots, formats, log=print):
     talk_ids = {s['id'] for s in talk}
     # 2a. batch prefetch (2026-11-09): every first take whose window does not depend on another talking shot (the shot
     # before it is not a talk shot) is generated in ONE talk_video.py process, so the 14B model loads once instead of
-    # once per shot (~90 s each; ep02 = 16 talk shots). The loop below then finds them cached.
+    # once per shot (~90 s each; 16 talk shots in one test episode). The loop below then finds them cached.
     plans = []
     for s in talk:
         i = ids.index(s['id'])

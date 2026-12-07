@@ -279,7 +279,7 @@ def test_judge_result_without_verdict_is_unjudged(monkeypatch):
 
 # ---------------------------------------------------------------- item 7: early stop on a repeated judge failure
 def test_same_judge_failure_twice_stops_rerolls(monkeypatch, gen_env):
-    q = 'Is the cigarette clearly visible in every one of these frames?'
+    q = 'Is the lantern clearly visible in every one of these frames?'
     fc = FakeClips(gen_env.tmp, [['a0.mp4'], ['a1.mp4'], ['a2.mp4'], ['a3.mp4']])
     monkeypatch.setattr(k6, 'clips', fc)
     monkeypatch.setattr(stages, '_qc_clip', _qc({}))

@@ -12,7 +12,7 @@ Resources (user, 2026-11-02: "CPU, RAM and GPU temps go high"):
     resume at VF_TEMP_RESUME; fails closed when no sensor reads). A background reader keeps the step check cheap.
 """
 import gc, hashlib, json, os, subprocess, sys, time
-_AI = os.environ.get('VF_AI_ROOT', r'D:\claude_work\hero_film')  # root of the AI venvs, tools and models (README: Configuration)
+_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (README: Configuration)
 
 THREADS = int(os.environ.get('K6_THREADS', 4))
 for _v in ('OMP_NUM_THREADS', 'MKL_NUM_THREADS', 'OPENBLAS_NUM_THREADS'):
@@ -25,8 +25,7 @@ torch.set_num_threads(THREADS)
 M = os.path.join(_AI, 'models', 'hf', 'kandinsky6-lite-distill')
 TAE = os.path.join(_AI, 'models', 'hf', 'taehv_hunyuan', 'taehv.pth')
 EMB = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'cache', 'k6_emb')
-FFMPEG = os.environ.get('VF_FFMPEG', r'C:\Users\trey5\AppData\Local\Microsoft\WinGet\Packages'
-                        r'\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe\ffmpeg-9.0.2-full_build\bin\ffmpeg.exe')
+FFMPEG = os.environ.get('VF_FFMPEG') or 'ffmpeg'   # on PATH unless VF_FFMPEG names one
 H0, W0 = int(os.environ.get('K6_H', 672)), int(os.environ.get('K6_W', 384))  # per-job width/height override
 STEPS = int(os.environ.get('K6_STEPS', 6))
 DECODE = os.environ.get('K6_DECODE', 'vae')  # vae (full, default) | tae (tiny, fast) | both (A/B test)

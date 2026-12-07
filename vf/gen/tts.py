@@ -14,7 +14,7 @@ drops, adds or garbles words (word error > 15 %), or runs too fast or slow, is r
 Silence and Chatterbox's trailing breath/noise are trimmed so `at:` times land on the first word.
 """
 import json, os, re, sys, time
-_AI = os.environ.get('VF_AI_ROOT', r'D:\claude_work\hero_film')  # root of the AI venvs, tools and models (README: Configuration)
+_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (README: Configuration)
 from difflib import SequenceMatcher
 
 os.environ.setdefault('HF_HOME', os.path.join(_AI, 'models', 'hf'))

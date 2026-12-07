@@ -1,5 +1,5 @@
 # Blind critic: scripts
-You are reading {n} candidate scripts for a short video, labelled {labels}. Context from the owner (genre, format,
+You are reading {n} candidate scripts for a short video, labelled {labels}. Context from the user (genre, format,
 length, audience) is below. Judge each script on its own first; compare only at the end. Do not rewrite anything.
 
 For EACH script give an integer 1-10 per criterion (10 = excellent) and one sentence of evidence that names a line

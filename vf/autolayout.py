@@ -6,7 +6,7 @@ A generator script builds a list of beats with `insert()` / `talk_shot()` (or pl
 after `vf voices` (a line not voiced yet is estimated from its word count). Re-run the generator after voicing so
 every shot is cut to its real line lengths.
 
-Layout rules (owner-approved on ep02): a shot's first line starts `lead` (0.2 s) after the cut, lines follow each
+Layout rules: a shot's first line starts `lead` (0.2 s) after the cut, lines follow each
 other with `gap` (0.12 s), the shot ends `tail` (0.1 s) after its last line, never shorter than its `mindur`.
 """
 import copy, json, os, wave

@@ -194,7 +194,7 @@ def search_ai_roots(cap_s=20.0, deep=False):
     """Folders that hold tools/envs/<venv> or models/hf. Likely places first (depth 2 under each), then fixed drive
     roots (depth 2, or 4 with deep). Never follows links/junctions; skips system, cloud-sync and hidden folders."""
     t0 = time.time()
-    near = [os.environ.get('VF_AI_ROOT'), r'D:\claude_work\hero_film', os.path.dirname(ROOT),
+    near = [os.environ.get('VF_AI_ROOT'), os.path.dirname(ROOT),
             os.path.expanduser('~'), os.environ.get('LOCALAPPDATA')]
     starts = [(d, 2) for d in near if d] + [(d, 4 if deep else 2) for d in _fixed_drives()]
     found, seen, looked, timed_out, searched = [], set(), 0, False, []
@@ -312,8 +312,9 @@ DERIVED = [('VF_GEN_PYTHON', ('tools', 'envs', 'gen', 'Scripts', 'python.exe')),
 
 def suggestions(m, search):
     """[{name, current, value, why, also}] safe settings only. Never thermal limits, the watermark or caches."""
+    from .config import DEFAULT_AI_ROOT
     out = []
-    cur_ai = os.environ.get('VF_AI_ROOT', r'D:\claude_work\hero_film')
+    cur_ai = os.environ.get('VF_AI_ROOT', DEFAULT_AI_ROOT)
     found = (search or {}).get('found') or []
     score = lambda f: sum(f['venvs'].values()) + (2 if f['has_models'] else 0)
     if found:

@@ -16,7 +16,7 @@
   vf new <series> <ep> --no N --title "Title"   scaffolds series/<series>/<ep>/<ep>_gen.py on vf/autolayout.py
 """
 import os, re, shutil, subprocess, sys, time
-_AI = os.environ.get('VF_AI_ROOT', r'D:\claude_work\hero_film')  # root of the AI venvs, tools and models (README: Configuration)
+_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (README: Configuration)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STAGES = ['gen', 'lint', 'voices', 'keyframes', 'cut', 'framecheck']
@@ -285,7 +285,7 @@ BEATS = [
            "A wide establishing view ..., nobody in frame.",       # keyframe prompt (props/states live here)
            "Slow ambient motion only. No people.",                 # motion prompt (no camera words, no mouths)
            lines=[L('narrator', "First line.", "Inner voice, low and slow.")], mindur=3.0),
-    # talk_shot('speaker_cu', 'narrator', 'detective', "{{detective}}, close-up ..., lips closed.", "Line said on screen.",
+    # talk_shot('speaker_cu', 'narrator', 'host', "{{host}}, close-up ..., lips closed.", "Line said on screen.",
     #           "Acting note.", "Close-up ... speaking quietly, his lips moving as he talks.", style=None),
 ]
 

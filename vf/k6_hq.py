@@ -4,7 +4,7 @@
 4x keeps camera push-ins as DOWN-sampling in the compositor (a 1080 source zoomed 1.2x was soft).
 Usage: python -m vf.k6_hq plan.json   plan = [{name, src, speed?, wav?, offset?}]; writes clips_k6/<name>_hq.mp4"""
 import json, os, subprocess, sys, time
-_AI = os.environ.get('VF_AI_ROOT', r'D:\claude_work\hero_film')  # root of the AI venvs, tools and models (README: Configuration)
+_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (README: Configuration)
 from .interp import retime, target_fps
 
 GEN_PY = os.path.join(_AI, 'tools', 'envs', 'gen', 'Scripts', 'python.exe')

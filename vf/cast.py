@@ -11,21 +11,21 @@ A QC report (out/cast_qc.json) scores each cast shot's keyframe and sampled fram
 
 series.yaml:
     cast_lock: true                 # on for every episode of the series ...
-    cast_lock_except: [ep01]        # ... except these episode folders (until the owner approves them)
+    cast_lock_except: [ep01]        # ... except these episode folders (e.g. a pilot made before the lock)
     cast_threshold: 0.40            # SFace cosine; same person ~0.55-0.89, different people ~0.02-0.27
     cast:
-      ada:
-        name: Ada Quinn             # also matched in prompts ("Ada", "Quinn")
-        description: "..."          # optional; defaults to characters.ada (the {ada} prompt text)
+      mara:
+        name: Mara Vale             # also matched in prompts ("Mara", "Vale")
+        description: "..."          # optional; defaults to characters.mara (the {mara} prompt text)
         refs: [cast/mara_ref.png]   # 1-3 images (series folder relative); the first face found in each is used
         aliases: [the woman]        # optional extra words that tag a shot
-        anchor: cast/ada.png        # optional: the legacy best-of-3 anchor (default cast/<key>.png)
-      detective: cast/detective.png # legacy form: a path = one ref + the anchor
+        anchor: cast/mara.png       # optional: the legacy best-of-3 anchor (default cast/<key>.png)
+      host: cast/host.png           # legacy form: a path = one ref + the anchor
 episode.yaml:
     cast_lock: true|false           # overrides the series switch
-    cast: {ada: {refs: [...]}}      # per-episode overrides (new wardrobe, ageing) or episode-only characters
+    cast: {mara: {refs: [...]}}     # per-episode overrides (new wardrobe, ageing) or episode-only characters
 shot:
-    cast: [ada]                     # explicit; `cast: []` / `cast: false` = none. Else inferred from the keyframe
+    cast: [mara]                    # explicit; `cast: []` / `cast: false` = none. Else inferred from the keyframe
                                     # (or motion) prompt: {key}, the key, name words, aliases, the description.
     gen: {cast_candidates: 2, cast_rerolls: 1, cast_klein: true, cast_refine: false, cast_seed: 7}
     cast_gate: clip | final         # clip: judge the clip only (keyframe never redrawn/flagged); final: the face is

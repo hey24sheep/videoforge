@@ -14,7 +14,7 @@
   lost render can be remade with the same people and voices. Every build now writes `out/shots.json` for it.
 - `tools/junkcheck.py`: blocks a push that adds junk (logs, review sheets, critic files, episode build output, build
   snapshots, test files, local settings, media over 25 MB outside allowed folders). `--install` makes it the pre-push hook.
-- Thermal guard (`vf/thermal.py`), safe for a 45 °C room: jobs run at below-normal priority on half the cores, start
+- Thermal guard (`vf/thermal.py`), safe for hot rooms: jobs run at below-normal priority on half the cores, start
   only when cool, are throttled from 72 °C, paused at 80 °C or earlier when the temperature rises fast (2 s reads once warm; resume at 70 °C), killed at 88 °C or after 20 min over
   80 °C, and paused when no sensor reads (fail closed). The CPU reading adds an 8 °C margin to the ACPI zone.
   `vf thermal` shows the temperatures; `vf status` too; settings in `vf config` (group thermal).
@@ -36,7 +36,7 @@
 - `vf.gen.k6_batch` run on its own now defaults to `K6_PREC=bf16`, the same as `vf` itself.
 - Unused precision bakes removed from models/hf/vf_baked: K6 fp8 and int8, Z-Image fp8store and fp8compute, Wan 5B fp8compute.
   Any path switched back on re-bakes on first use.
-- Added `tools/precision/` (gemm_bench, dump_jobs, ab_compare) and the `docs/ab_2026-11-10/` frame sheets.
+- Added `tools/precision/` (gemm_bench, dump_jobs, ab_compare).
 
 ## 1.2.0 (2026-11-10): model precision pass
 - K6: new clips run the DiT in full BF16, block-offloaded: -21 % per step and exact model precision (`VF_K6_PREC=fp8store` = old).
@@ -55,11 +55,11 @@ Quality features
 - `gen.ink` (vf/inktext.py): text written into props; `audio: {lufs}` per spec; lint rules (unheld props in talk shots,
   in-scene text layers, K6-only steps on talk shots); `vf check` WARN gates (floating props, loudness).
 Speed
-- `vf check` caches per-shot results (cache/check) and scans playback at 108x192 on NVDEC (ep01 91 -> 18 s).
+- `vf check` caches per-shot results (cache/check) and scans playback at 108x192 on NVDEC (one test episode: 91 -> 18 s).
 - Talk stage: one InfiniteTalk model load per build (batched takes), SageAttention 2.2 (talk venv), `--preload 3000`.
 - Klein prompt embeddings cached (cache/klein_emb): bit-identical, 53 -> 33 s per run.
 - Rejected after A/B: MagCache step skipping on InfiniteTalk (faces break; opt-in `gen.talk.step_cache`, off).
-- `gen.motion_style`, pinned seed/seconds/image: reuse approved takes elsewhere (trailers) with zero new clips.
+- `gen.motion_style`, pinned seed/seconds/image: reuse approved takes elsewhere (e.g. a trailer) with zero new clips.
 
 ## 1.0.0
 K6 + finishing chain, cast lock, directed voices, InfiniteTalk talk shots, checks, jobwatch.

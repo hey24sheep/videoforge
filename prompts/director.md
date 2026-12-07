@@ -39,18 +39,18 @@ Return the shot list, dialogue and cues as YAML that matches videoforge's episod
 
 ## Rules that make shots artifact-free on this hardware (learned; `vf lint` checks the marked ones)
 - **One action per shot, <= 5 s of clip.** Longer clips drift; chain shots and cut on action. [lint]
-- **The AI camera never moves.** Camera words in a motion prompt make piers, rails and buildings wobble. Write the
+- **The AI camera never moves.** Camera words in a motion prompt make railings and buildings wobble. Write the
   move in `camera:`; the compositor makes it exactly, with motion blur and parallax. [lint]
 - **Every shot moves.** No dead stills: at least a slow push or drift, plus a little handheld where it suits.
-- **Props and states live in the keyframe.** Smoke needs a visible cigarette/ashtray/vent; a face that drips must be
-  described wet; a receiver at the ear starts at the ear. The video model can't add what the first frame lacks. [lint]
+- **Props and states live in the keyframe.** Smoke needs a visible source (a candle, a kettle, a vent); a face that drips must be
+  described wet; a cup at the lips starts at the lips. The video model can't add what the first frame lacks. [lint]
 - **No hand-to-object actions** (lift, pick up, hand over, hang up, turn around): props teleport and hands melt.
   Use held poses (grip tightens, fingers shift) and cut on the action. [lint]
 - **No walking or running close enough to see legs.** Legs skate at 480p. Silhouette wides, legs out of frame, or
   a `truck_*` camera move past a standing figure. [lint]
 - **Mouths stay closed during voice-over** ("lips pressed together"); there is no lip-sync yet. Prefer the speaker
   off-screen, from behind, or in shadow when a line plays. [lint]
-- **Motionless subjects are 2.5D stills** (`gen: {still: true}`): an empty room, a coat on a rail, a ledger, a
+- **Motionless subjects are 2.5D stills** (`gen: {still: true}`): an empty room, a coat on a rail, a book on a desk, a
   figure standing still in the rain. The keyframe is moved by the virtual camera with depth parallax, plus a
   `rain` layer outdoors. Video models invent walk-ins, hands and gaits in "nothing moves" shots (judge-confirmed on
   a first episode: 6 of 14 shots); a camera move over a still cannot. Use AI motion only where something must move.

@@ -115,7 +115,7 @@ def test_runner_payloads_unchanged(eng_fakes, monkeypatch):
 
 
 def _spec(shots, **kw):
-    return dict(dict(style=None, series={'characters': {'ada': 'a tall woman in a grey coat'}}, gen={}, shots=shots),
+    return dict(dict(style=None, series={'characters': {'mara': 'a tall woman in a grey coat'}}, gen={}, shots=shots),
                 **kw)
 
 
@@ -125,7 +125,7 @@ def _shot(sid, dur, **g):
 
 # _video_jobs output before the refactor (prompt left out: it comes from styles.yaml, checked via _wrap)
 JOB_SHOTS = [
-    (_shot('s1', 3.0, motion='{ada} breathes, rain falls', profile='k6', seed=2),
+    (_shot('s1', 3.0, motion='{mara} breathes, rain falls', profile='k6', seed=2),
      dict(seed=2, frames=81, size=(384, 672), profile='k6')),
     (_shot('s2', 2.0, motion='steam rises', profile='k6', engine='ltx'),
      dict(seed=1, frames=57, size=(384, 704), profile='k6', engine='ltx')),

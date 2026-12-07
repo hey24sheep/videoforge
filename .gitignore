@@ -50,7 +50,7 @@ __pycache__/
 !docs/media/
 !docs/media/*
 
-# private series live in their own repos (clone or junction them into series/); only the examples are public
+# your own series stay out of this repo (keep them elsewhere or link them into series/); only the examples are tracked
 series/*
 !series/demo/
 !series/showreel/

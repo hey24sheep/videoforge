@@ -20,7 +20,7 @@ Licence rule: open weights usable commercially only (Apache-2.0, MIT, or a licen
 ## Test machine and setup (2026-11-14)
 
 - Laptop: NVIDIA GeForce RTX 4060 Laptop GPU (8 GB, Ada, driver 617.14), AMD Ryzen 9 8945H (16 threads), 31 GB RAM,
-  Windows 11 Home. CPU and GPU share one cooler. The owner's target: safe in a 45 C room.
+  Windows 11 Home. CPU and GPU share one cooler. Target: safe in a hot room.
 - Thermal guard on every run (vf/thermal.py via jobwatch): throttle 72 C, pause 80 C, resume 70 C, kill 88 C.
 - InfiniteTalk baseline: WanGP commit f0b54e0 (2026-11-06), Wan2.1-I2V-14B-480P + InfiniteTalk single, quanto INT8
   W8A8, lightx2v step-distill LoRA, 4 steps, audio_cfg 2.0, 480x832, 81-frame windows, SageAttention 2.2, offload

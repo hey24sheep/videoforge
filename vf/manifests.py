@@ -4,7 +4,7 @@ Every process that sets an episode (memo.set_project) records the cache paths it
 <cache>/manifests/<episode id>/<run id>.json. The file is written PROGRESSIVELY (every FLUSH_S seconds of activity and
 at exit), so a build that crashes still leaves a partial manifest that protects what it made; a successful build
 FINALIZES it with its label (format, preview). Every manifest names its episode folder, so gc knows every episode
-that ever built, wherever it lives (private series outside series/, nested intro/outro episodes).
+that ever built, wherever it lives (series kept outside series/, nested intro/outro episodes).
 
 Standard library only (the AI venvs import vf.memo).
 """

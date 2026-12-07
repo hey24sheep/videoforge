@@ -1,7 +1,7 @@
 """Directed, expressive dialogue takes with Qwen3-TTS (Apache-2.0, https://github.com/QwenLM/Qwen3-TTS).
 
 Run with the voice venv:
-  D:/claude_work/hero_film/tools/envs/voice/Scripts/python.exe tools/act_voice.py --jobs jobs.json
+  <VF_AI_ROOT>/tools/envs/voice/Scripts/python.exe tools/act_voice.py --jobs jobs.json
 
 jobs.json = [{"text": "...", "character_voice": "<fixed voice description>", "direction": "<per-line acting>",
               "seed": 1, "out": "path.wav", "mode": "design"}, ...]
@@ -20,7 +20,7 @@ Never use a recording of a real person as ref_wav.
 import argparse
 import json
 import os
-_AI = os.environ.get('VF_AI_ROOT', r'D:\claude_work\hero_film')  # root of the AI venvs, tools and models (README: Configuration)
+_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (README: Configuration)
 import sys
 import time
 

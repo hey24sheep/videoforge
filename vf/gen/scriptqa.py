@@ -10,12 +10,12 @@ Exact facts are measured, not asked: words spoken and the speaking time they nee
 The rubric asks one question at a time (a multi-part question made the models answer the easiest part).
 """
 import copy, json, os, re, sys, time
-_AI = os.environ.get('VF_AI_ROOT', r'D:\claude_work\hero_film')  # root of the AI venvs, tools and models (README: Configuration)
+_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (README: Configuration)
 
 os.environ.setdefault('HF_HOME', os.path.join(_AI, 'models', 'hf'))
 
 SCRIPTQA_VERSION = 'scriptqa-1'
-WPS = 2.6   # spoken words per second of the pipeline's TTS (ep01 measured 2.4-2.8)
+WPS = 2.6   # spoken words per second of the pipeline's TTS (measured 2.4-2.8)
 QS = [
     dict(key='hook', good='yes', q='Does the first spoken line make the viewer ask a question they want answered?'),
     dict(key='stakes', good='yes', q='By the end, is it clear what the main character stands to lose?'),

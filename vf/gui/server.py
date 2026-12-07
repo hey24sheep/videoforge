@@ -39,7 +39,7 @@ def _inside(rel, roots=('',)):
     """Absolute path of a repo-relative path, or None when it leaves the repo (or the allowed sub-folders)."""
     if not rel or '\x00' in rel:
         return None
-    # normpath, not realpath: private series are often linked (junction/symlink) into series/ on purpose; `..` is
+    # normpath, not realpath: series kept elsewhere are often linked (junction/symlink) into series/ on purpose; `..` is
     # still resolved, so a path cannot climb out of the repo by name
     p = os.path.normpath(os.path.join(ROOT, rel))
     for r in roots:

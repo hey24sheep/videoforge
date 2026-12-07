@@ -2,10 +2,10 @@
 
 Engine: MeiGen InfiniteTalk (single speaker, Apache-2.0) on Wan2.1-I2V-14B-480P (Apache-2.0), run through DeepBeepMeep's
 Wan2GP (WanGP Community License 2.0) with int8 quanto weights, offload profile 5 + a 9 GB working-set cap, the lightx2v I2V step-distill LoRA
-(Apache-2.0, 4 steps, text CFG 1, audio CFG 2) and SageAttention 2.2 (sage2; was 1 until 2026-11-10). Fully offline (--offline): weights live in hero_film/models/wan2gp_ckpts.
+(Apache-2.0, 4 steps, text CFG 1, audio CFG 2) and SageAttention 2.2 (sage2; was 1 until 2026-11-10). Fully offline (--offline): weights live in <VF_AI_ROOT>/models/wan2gp_ckpts.
 
 Run with the talk venv:
-  D:\\claude_work\\hero_film\\tools\\envs\\talk\\Scripts\\python.exe tools\\talk_video.py --image a.png --audio a.wav \
+  <VF_AI_ROOT>\\tools\\envs\\talk\\Scripts\\python.exe tools\\talk_video.py --image a.png --audio a.wav \
       --prompt "an old man speaking anxiously" --out out.mp4 [--seed N] [--steps N] [--size 480x832]
 
 VRAM guard: PyTorch's caching allocator (not mmgp's spilling VMM allocator) + set_per_process_memory_fraction, so a run
@@ -16,7 +16,8 @@ import argparse
 import json
 import math
 import os
-_AI = os.environ.get('VF_AI_ROOT', r'D:\claude_work\hero_film')  # root of the AI venvs, tools and models (README: Configuration)
+_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (README: Configuration)
+_REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # the videoforge checkout (vf.thermal, vf.gpulock)
 import shutil
 import subprocess
 import sys
@@ -224,7 +225,7 @@ def cool_before_decode():
     if os.environ.get("VF_TALK_COOL_DECODE", "1") == "0":
         return
     try:
-        sys.path.append(r"D:\claude_work\videoforge")
+        sys.path.append(_REPO)
         from vf.thermal import wait_cool
         from models.wan.modules import vae as wan_vae
     except Exception as e:
@@ -311,7 +312,7 @@ def main():
     from shared.api import init
     cool_before_decode()
 
-    sys.path.append(r"D:\claude_work\videoforge")
+    sys.path.append(_REPO)
     from vf.gpulock import gpu_lock  # cross-process lock shared with the vf pipeline
     lock = gpu_lock("talk_video InfiniteTalk")
     lock.__enter__()

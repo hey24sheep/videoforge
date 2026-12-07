@@ -3,12 +3,12 @@ jobs = [{src, out, prompt, refs?: [image paths], seed?, width?, height?}]; skips
 
 Edit mode: `src` is the composition to keep (an existing keyframe); `refs` are extra reference images, e.g. a face
 crop of the character from the series' canonical keyframe, so the redraw keeps the same person (measured
-2026-11-02: without a reference Klein redrew the detective younger, with a darker beard).
+2026-11-02: without a reference Klein redrew the character younger, with a darker beard).
 8 GB card: transformer stored fp8 (layerwise casting) resident, Qwen3-4B text encoder leaf-offloaded (it is only
 used for the prompt). 4 steps, guidance 1.0 (distilled). ~5-10 s per 576x1024 frame after a ~16 s load.
 """
 import json, os, sys, time
-_AI = os.environ.get('VF_AI_ROOT', r'D:\claude_work\hero_film')  # root of the AI venvs, tools and models (README: Configuration)
+_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (README: Configuration)
 
 THREADS = int(os.environ.get('K6_THREADS', 4))
 for _v in ('OMP_NUM_THREADS', 'MKL_NUM_THREADS'):

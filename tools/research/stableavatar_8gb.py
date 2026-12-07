@@ -8,7 +8,7 @@ one at a time; VRAM capped at 7.2 GB. Prints [sa] lines with timings. Measured ~
 """
 import argparse, os, sys, time
 
-AI = os.environ.get('VF_AI_ROOT', r'D:\claude_work\hero_film')
+AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')
 SA = os.path.join(AI, 'tools', 'StableAvatar')            # git clone https://github.com/Francis-Rings/StableAvatar
 MODELS = os.path.join(AI, 'models', 'stableavatar')       # Hugging Face FrancisRing/StableAvatar
 

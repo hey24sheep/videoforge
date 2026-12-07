@@ -77,7 +77,7 @@ REROLL = 10007   # `keyframe_reroll: N` (picks.yaml, GUI Re-roll) shifts the see
 def keyframes(spec, formats, log=print):
     """Stage 1 only: first frames for every gen shot (sets gen['_image']). Returns [(shot, path)].
 
-    Character consistency: every character named in a keyframe (`{detective}`) gets one ANCHOR portrait (fixed seed,
+    Character consistency: every character named in a keyframe (`{host}`) gets one ANCHOR portrait (fixed seed,
     from the series sheet). Shots with a character draw `keyframe_candidates` stills (default 3; 1 when
     `keyframe_seed` pins one) and keep the face closest to the anchor (vf/identity.py). `image_from: <shot id>`
     reuses another shot's keyframe (one look for a recurring place)."""
@@ -325,7 +325,7 @@ def _judge_jobs(spec, shots_clips):
 
 # Props the story depends on: if the motion prompt names one, the clip must keep it in every frame. The judge
 # answers "is X visible in every frame" reliably (it is an appear/vanish question), unlike generic glitch checks.
-# (2026-11-02: the cigarette vanished into the exhale and nothing flagged it.)
+# (A held prop can vanish into an exhale with no other check flagging it.)
 PROPS = ('cigarette', 'receiver', 'telephone', 'phone booth', 'payphone', 'coat', 'hat', 'badge', 'logbook',
          'case file', 'photograph', 'ashtray', 'flashlight', 'cord', 'umbrella', 'gun')  # not light words (lamp/bulb)
 

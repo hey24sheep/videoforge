@@ -4,7 +4,7 @@ The ncnn build enumerates Vulkan devices; on laptops device 0 is often the iGPU,
 name once and remembered.
 """
 import glob, os, re, shutil, subprocess, tempfile
-_AI = os.environ.get('VF_AI_ROOT', r'D:\claude_work\hero_film')  # root of the AI venvs, tools and models (README: Configuration)
+_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (README: Configuration)
 from .memo import memo_file
 from .render import ffmpeg
 

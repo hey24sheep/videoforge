@@ -156,7 +156,7 @@ def test_nested_relative_posix_pins_and_private_series(gcenv, tmp_path):
         f.write(f'    image: {rel}\n')
     with open(os.path.join(ep, 'episode.yaml'), 'a') as f:
         f.write(f'    video: "{posix_pin}"\n')
-    priv = _episode(tmp_path, 'private_series/noir/ep02')               # outside series/: known from its manifest
+    priv = _episode(tmp_path, 'elsewhere/myshow/ep02')               # outside series/: known from its manifest
     with open(os.path.join(priv, 'episode.yaml'), 'a') as f:
         f.write(f'    image: {os.path.relpath(priv_pin, priv)}\n')
     for e in (ep, intro, priv):

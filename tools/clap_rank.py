@@ -2,10 +2,10 @@
 
 score = cos(audio, target text) - cos(audio, unwanted text). The unwanted prompt catches what the owner never wants
 under dialogue (vocals, drums, upbeat pop). Run with the gen venv:
-  D:/claude_work/hero_film/tools/envs/gen/Scripts/python.exe tools/clap_rank.py --target "..." --avoid "..." a.wav b.wav
+  <VF_AI_ROOT>/tools/envs/gen/Scripts/python.exe tools/clap_rank.py --target "..." --avoid "..." a.wav b.wav
 """
 import argparse, json, os
-_AI = os.environ.get('VF_AI_ROOT', r'D:\claude_work\hero_film')  # root of the AI venvs, tools and models (README: Configuration)
+_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (README: Configuration)
 os.environ.setdefault('HF_HOME', os.path.join(_AI, 'models', 'hf'))
 os.environ['CUDA_VISIBLE_DEVICES'] = ''
 

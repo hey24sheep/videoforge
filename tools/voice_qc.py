@@ -1,6 +1,6 @@
 """Word accuracy + same-voice check for voice takes (run with the tts venv, CPU so it never fights the GPU).
 
-  D:/claude_work/hero_film/tools/envs/tts/Scripts/python.exe tools/voice_qc.py --jobs takes.json --out qc.json
+  <VF_AI_ROOT>/tools/envs/tts/Scripts/python.exe tools/voice_qc.py --jobs takes.json --out qc.json
 
 takes.json = [{wav, text, who}, ...]. Adds:
   heard, wer          faster-whisper small.en (MIT), word error rate after normalising punctuation/numbers-as-words
@@ -10,7 +10,7 @@ takes.json = [{wav, text, who}, ...]. Adds:
 import argparse
 import json
 import os
-_AI = os.environ.get('VF_AI_ROOT', r'D:\claude_work\hero_film')  # root of the AI venvs, tools and models (README: Configuration)
+_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (README: Configuration)
 import re
 
 os.environ['CUDA_VISIBLE_DEVICES'] = ''

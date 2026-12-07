@@ -2,7 +2,6 @@
 
 One path, in order. Every step names its command, what it checks, and when it blocks. The same steps run from the
 terminal (`vf ...`), from the GUI (`vf gui`: each step is a checkpoint with its preview) and from an AI agent over MCP.
-The owner's extra rules for their own series are in [owner_rules.md](owner_rules.md).
 
 ## Rules that apply to every step
 - Open models with commercial licences only, run locally: no accounts, no paid APIs, never clone a real person's voice.
@@ -90,7 +89,7 @@ lost render can be made again; commit that folder with the episode.
 
 ## Known limits (not bugs in the finishing chain)
 - Kandinsky 6 output is 24 fps with a 4-frame cadence from its temporal decoder; the 60 fps conversion keeps that cadence
-  (final alternation 0.16-0.31 vs raw 0.14-0.22). Faces drift off the cast anchor in some shots (ep01: detective_phone 0.54,
+  (final alternation 0.16-0.31 vs raw 0.14-0.22). Faces drift off the cast anchor in some shots (one test episode: a close-up at 0.54,
   two wide shots at 0.48 and 0.57, all flagged).
 - LatentSync redraws the lips, so lipstick colour is not preserved (muted natural red).
 - The director vote can wrongly block a change a person already approved: it is advisory then.

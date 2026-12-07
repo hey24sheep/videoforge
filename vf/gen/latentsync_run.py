@@ -4,7 +4,7 @@ only needs 3 points (eyebrow centres + nose), estimated from YuNet's 5 landmarks
 Usage (gen venv): python -m vf.gen.latentsync_run clip.mp4 voice.wav offset_s out.mp4 [steps] [guidance]
 Output is 25 fps (LatentSync's rate) with the voice track muxed in."""
 import os, subprocess, sys, tempfile, types
-_AI = os.environ.get('VF_AI_ROOT', r'D:\claude_work\hero_film')  # root of the AI venvs, tools and models (README: Configuration)
+_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (README: Configuration)
 import cv2, numpy as np, soundfile as sf
 
 LS = os.path.join(_AI, 'tools', 'latentsync')

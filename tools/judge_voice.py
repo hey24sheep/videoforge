@@ -3,7 +3,7 @@
 Model: stepfun-ai/Step-Audio-2-mini (Apache-2.0, https://huggingface.co/stepfun-ai/Step-Audio-2-mini),
 loaded 4-bit NF4 (bitsandbytes) so it fits the 8 GB card. Run with the judge venv:
 
-  D:/claude_work/hero_film/tools/envs/judge/Scripts/python.exe tools/judge_voice.py \
+  <VF_AI_ROOT>/tools/envs/judge/Scripts/python.exe tools/judge_voice.py \
       --wav take.wav --text "Forty-four... seventy." --direction "cold, quiet menace" [--wav ...] [--out res.json]
 
 Several --wav share one --text/--direction, or pass --jobs file.json = [{wav, text, direction}, ...].
@@ -23,7 +23,7 @@ Each 1-10 score is the probability-weighted mean over the model's next-token dis
 import argparse
 import json
 import os
-_AI = os.environ.get('VF_AI_ROOT', r'D:\claude_work\hero_film')  # root of the AI venvs, tools and models (README: Configuration)
+_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (README: Configuration)
 import re
 import sys
 import time

@@ -1,10 +1,10 @@
 """Read key / bpm / caption of audio files with ACE-Step 1.5's own 5Hz LM (open, MIT): the model-based check for
 "does this ending stay in the intro's key". Music venv:
-D:/claude_work/hero_film/tools/envs/music/Scripts/python.exe tools/music_understand.py a.wav b.wav ...
+<VF_AI_ROOT>/tools/envs/music/Scripts/python.exe tools/music_understand.py a.wav b.wav ...
 Prints one JSON line per file: {"wav", "keyscale", "bpm", "timesig", "caption"}. Runs each file `--votes` times
 (sampling) and reports every answer so a shaky read is visible."""
 import argparse, os, sys, json
-_AI = os.environ.get('VF_AI_ROOT', r'D:\claude_work\hero_film')  # root of the AI venvs, tools and models (README: Configuration)
+_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (README: Configuration)
 REPO = os.path.join(_AI, 'tools', 'ACE-Step-1.5')
 CKPT = os.path.join(_AI, 'models', 'hf', 'ace-step-1.5', 'checkpoints')
 os.environ["HF_HOME"] = os.path.join(_AI, 'models', 'hf')

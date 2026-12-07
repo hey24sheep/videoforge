@@ -66,18 +66,18 @@ def test_old_chain_keyframe_cast_ink_clip_finish_nothing_regenerates(vfc, tmp_pa
     kf_old = _write(vfc / 'zimage_t2i' / 'oldkey.png', b'still', mtime=1_690_000_000)
     kf_new = fhash.adopt(kf_old, str(vfc / 'zimage_t2i' / 'newkey.png'), log=None)
     # 2. reference face crop (series file -> cache/cast_refs/<stem>_<old key>.png)
-    ref = str(tmp_path / 'series' / 'cast' / 'ada.png')
+    ref = str(tmp_path / 'series' / 'cast' / 'mara.png')
     os.makedirs(os.path.dirname(ref))
     cv2.imencode('.png', np.full((48, 48, 3), 120, np.uint8))[1].tofile(ref)
     st = os.stat(ref)
     ko = hashlib.blake2b(f'{ref}|{st.st_size}|{st.st_mtime_ns}|crop2'.encode(), digest_size=10).hexdigest()
-    crop_old = _write(vfc / 'cast_refs' / f'ada_{ko}.png', b'old crop', mtime=1_690_000_100)
+    crop_old = _write(vfc / 'cast_refs' / f'mara_{ko}.png', b'old crop', mtime=1_690_000_100)
     # 3. Klein frame keyed (old) on the OLD still path + the old crop, int8 precision
-    prompt, style = 'Ada at the dock', None
+    prompt, style = 'Mara at the pier', None
     base = '|'.join([cast.VERSION, _old_fk(kf_old), _old_fk(crop_old), prompt, '7', '64', '64', cast.KLEIN_STYLE])
     kl_old = _write(vfc / 'cast_kf' / (_h16(base + '|int8') + '.png'), b'klein frame', mtime=1_690_000_200)
     # 4. baked ink on the Klein frame (old: <repo>/cache/ink, key = old path + getmtime)
-    notes = [dict(text='DOCK 3', center=[0.5, 0.5], bake=True)]
+    notes = [dict(text='PIER 3', center=[0.5, 0.5], bake=True)]
     ho = hashlib.sha1(json.dumps([kl_old, os.path.getmtime(kl_old), notes], sort_keys=True).encode()).hexdigest()[:20]
     ink_old = _write(old_root / 'ink' / f'{ho}.png', b'inked frame', mtime=1_690_000_300)
     _write(ink_old + '.json', json.dumps(dict(box=[0.1, 0.1, 0.9, 0.9])).encode())

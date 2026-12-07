@@ -22,7 +22,7 @@ script-qa: Qwen3.5-9B answers a yes/no rubric about each script (vf/gen/scriptqa
   reference script minus 0.25 (0-10 scale) to go on. Blind Opus + Sonnet critics (prompts/script_critic.md) are the second gate.
 """
 import glob, json, os, subprocess, sys, tempfile
-_AI = os.environ.get('VF_AI_ROOT', r'D:\claude_work\hero_film')  # root of the AI venvs, tools and models (README: Configuration)
+_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (README: Configuration)
 
 import numpy as np
 import yaml

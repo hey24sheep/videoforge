@@ -26,7 +26,7 @@ shots:
           motion: "what moves inside a still frame (no camera words)", seed: 1, keyframe_seed: 1,
           keyframe_candidates: 3, image_from: other_shot_id, speed: 1.0, profile: fast, sharpen: 0.35,
           still: false,      # true = no AI motion: the keyframe moved by the camera (2.5D parallax) - see director.md
-          judge: [{q: "Is a telephone receiver held against the man's ear in the last frames?", expect: yes}],
+          judge: [{q: "Is a coffee cup held in the woman's hands in the last frames?", expect: yes}],
           qc: {locked: true, people: true, smoke: false, water: false}, lip_sync: false}
     camera: {move: dolly_zoom, amount: 0.12, handheld: 0.1, parallax: 1.0, ease: io}   # vf/camera.py
   - id: open                 # optional
@@ -68,16 +68,16 @@ Add a cast sheet to `series.yaml` once; every episode of the series then uses it
 cast_lock: true                # whole series; cast_lock_except: [ep01] keeps listed episodes on the old path
 cast_threshold: 0.40           # SFace cosine: same person ~0.55-0.89, different people ~0.02-0.33
 cast:
-  hero:
-    name: Ada Quinn            # name words ("Ada", "Quinn") tag shots whose prompt mentions them
-    description: "..."         # optional: defaults to characters.hero ({hero} in prompts)
-    refs: [cast/hero_ref1.png]  # 1-3 clear images of the face (series folder relative)
+  mara:
+    name: Mara Vale            # name words ("Mara", "Vale") tag shots whose prompt mentions them
+    description: "..."         # optional: defaults to characters.mara ({mara} in prompts)
+    refs: [cast/mara_ref1.png]  # 1-3 clear images of the face (series folder relative)
     aliases: [the courier]     # optional extra words that tag a shot
 ```
 **Add a character:** generate or pick 1-3 clear, frontal-ish images of the face, put them in `series/<name>/cast/`,
 add an entry like the one above (plus `characters.<key>` if prompts use `{key}`), then check the tagging with
 `python -m vf.cast plan <episode.yaml>`. Per episode: `cast_lock: true|false` and `cast: {key: {refs: [...]}}`
-override the series (new wardrobe, ageing, a guest). Per shot: `cast: [hero, rival]` (explicit), `cast: []`
+override the series (new wardrobe, ageing, a guest). Per shot: `cast: [mara, rival]` (explicit), `cast: []`
 (nobody), `gen: {cast_candidates: 2, cast_rerolls: 1, cast_klein: true, cast_refine: false, cast_seed: 7}`.
 
 For each cast shot the keyframe stage draws Z-Image candidates, redraws each with FLUX.2 Klein using the

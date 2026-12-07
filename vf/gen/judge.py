@@ -2,7 +2,7 @@
 Runs ONLY inside the gen venv; from the main interpreter use vf.gen.bridge.run_gen('judge', jobs).
 
     job = dict(clip=r'C:\\abs\\shot.mp4',
-               questions=[dict(q='Is a lit cigarette visible in his hand or mouth?', expect='yes'), ...],
+               questions=[dict(q='Is a lit lantern visible in her hand?', expect='yes'), ...],
                frames=8, describe=True, checklist=False)
     run_jobs(jobs, emit=print) -> [dict(i, ok, fail, answers=[{q, answer, p_yes, expect, pass}], description,
                                         seconds, cached)]
@@ -29,7 +29,7 @@ Model: Qwen3-VL-4B-Instruct (Apache-2.0, default) with fp8-stored / bf16-compute
 Never swap in a research/non-commercial licensed VLM (e.g. Qwen2.5-VL-3B): the output is monetised.
 """
 import gc, json, os, sys, time
-_AI = os.environ.get('VF_AI_ROOT', r'D:\claude_work\hero_film')  # root of the AI venvs, tools and models (README: Configuration)
+_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (README: Configuration)
 
 os.environ.setdefault('HF_HOME', os.path.join(_AI, 'models', 'hf'))
 import numpy as np

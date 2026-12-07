@@ -4,7 +4,7 @@ Owner, 2026-11-09 ("the text should be part of the journal, not pasted on top of
 drawn onto the shot's keyframe as ink (multiply blend, so the paper's light and grain stay), then carried onto the
 finished clip by `platelock.stamp(ink=True)`, which tracks the page through the clip's motion.
 
-Shot spec:  gen: {ink: {text: "11:40  DOCK 3\\nFOR ROOM #12", center: [0.70, 0.80], angle: -16,
+Shot spec:  gen: {ink: {text: "OPEN 9-5\\nROOM 12", center: [0.70, 0.80], angle: -16,
                         size: 0.025, font: Inkfree.ttf, color: '#161c34', opacity: 0.88, spacing: 0.35}}
   center   text centre in keyframe fractions (x, y)
   angle    degrees, positive = counter-clockwise; match the page's ruled lines

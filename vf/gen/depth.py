@@ -14,7 +14,7 @@ Model: Depth-Anything-V2-Small (Apache-2.0, 25M params, ~100 MB). Its output is 
 so it is good for layering/parallax, not metric distance. Base/Large are CC-BY-NC: never switch to them.
 """
 import gc, json, os, sys, time
-_AI = os.environ.get('VF_AI_ROOT', r'D:\claude_work\hero_film')  # root of the AI venvs, tools and models (README: Configuration)
+_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (README: Configuration)
 
 os.environ.setdefault('HF_HOME', os.path.join(_AI, 'models', 'hf'))
 import numpy as np

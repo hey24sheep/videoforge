@@ -22,7 +22,7 @@ import argparse, functools, json, os, random, re, string, subprocess, sys, tempf
 
 print = functools.partial(print, flush=True)   # headers before the child tools' output
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-_AI = os.environ.get('VF_AI_ROOT', r'D:\claude_work\hero_film')  # root of the AI venvs, tools and models (README: Configuration)
+_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (README: Configuration)
 
 
 def _venv(name):

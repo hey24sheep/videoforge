@@ -1,8 +1,8 @@
 """Local text-to-music via ACE-Step 1.5 turbo (MIT). Run with the music venv:
-D:/claude_work/hero_film/tools/envs/music/Scripts/python.exe make_music.py --prompt "..." --dur 100 --out x.wav [--seed N] [--lyrics ""]
+<VF_AI_ROOT>/tools/envs/music/Scripts/python.exe make_music.py --prompt "..." --dur 100 --out x.wav [--seed N] [--lyrics ""]
 DiT-only (no LM), bf16, CPU offload (DiT+VAE+text enc). Instrumental unless --lyrics given."""
 import argparse, os, sys, shutil, time, tempfile
-_AI = os.environ.get('VF_AI_ROOT', r'D:\claude_work\hero_film')  # root of the AI venvs, tools and models (README: Configuration)
+_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (README: Configuration)
 REPO = os.path.join(_AI, 'tools', 'ACE-Step-1.5')
 CKPT = os.path.join(_AI, 'models', 'hf', 'ace-step-1.5', 'checkpoints')
 os.environ["HF_HOME"] = os.path.join(_AI, 'models', 'hf')

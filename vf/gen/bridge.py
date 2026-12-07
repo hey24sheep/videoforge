@@ -13,7 +13,7 @@ instead of once per call. `persistent=False` (or VF_GEN_PERSIST=0) runs a one-sh
   gen_status(): resident models, RSS, VRAM (None if the worker isn't running).
 """
 import json, os, socket, subprocess, sys, tempfile, time
-_AI = os.environ.get('VF_AI_ROOT', r'D:\claude_work\hero_film')  # root of the AI venvs, tools and models (README: Configuration)
+_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (README: Configuration)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 GEN_PY = os.environ.get('VF_GEN_PYTHON', os.path.join(_AI, 'tools', 'envs', 'gen', 'Scripts', 'python.exe'))

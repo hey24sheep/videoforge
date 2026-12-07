@@ -9,7 +9,7 @@
 #   look                           final grade (vf.gpu.finish): bloom, vignette, grain, split-tone, saturation
 #   motion                         gen_fps = native frames/s of the AI clip; step = hold each drawing N frames
 #                                  ("on twos"); interpolate = smooth to output fps with RIFE (off for stepped styles)
-#   models                         recommended per stage on an 8 GB RTX 4060 (see docs/models.md)
+#   models                         recommended per stage on an 8 GB RTX 4060 (see docs/reference.md, Models)
 #   eight_gb_risk                  how forgiving the style is of small-model artifacts (low = safest)
 
 _defaults:
@@ -24,10 +24,10 @@ _defaults:
   look: {bloom: 0.4, vignette: 0.3, grain: 0, split: 0.12, saturation: 1.0}
   motion: {gen_fps: 16, step: 1, interpolate: true}
   captions: {yt: subtitle, short: shorts}
-  # AI clip defaults for every shot (user's choice 2026-11-01): 832x480 / 480x832 keeps a 5 s clip at ~47 s.
+  # AI clip defaults for every shot (chosen for speed): 832x480 / 480x832 keeps a 5 s clip at ~47 s.
   # 576x1024 is sharper but needs >8 GB VRAM on the 4060 (75-130 s/clip); set `gen: {size: [1024, 576]}` per series.
   gen: {size: [832, 480]}
-  # every shot moves like a film camera (user rule 2026-11-02: no held stills); shots override with `camera:`
+  # every shot moves like a film camera (no held stills); shots override with `camera:`
   camera: {move: push_in, amount: 0.05, handheld: 0.15, blur: 1.0, parallax: 0.6}
   motion_prefix: "cinematic live-action footage, "
   motion_suffix: ", the camera stays perfectly steady on a tripod, natural physically plausible motion, consistent identity and wardrobe, stable anatomy, lips closed unless speaking"
@@ -46,7 +46,7 @@ anime:
 neo_noir:
   name: "Neo-Noir Cinema (chiaroscuro, wet asphalt)"
   prompt_prefix: "neo-noir cinema still, hard chiaroscuro key light, deep black shadows, rain-slick asphalt reflections, sodium streetlights, 35mm anamorphic, "
-  # user's positive keyword list (2026-11-03). Keyframes only; motion prompts get them per shot after the A/B sample.
+  # positive keyword list (2026-11-03). Keyframes only; motion prompts get them per shot after the A/B sample.
   prompt_suffix: ", controlled film grain, crisp silhouettes, consistent wardrobe, motivated practical lighting, vertical 9:16 composition, cinematic neo-noir film still, photorealistic, shot on ARRI Alexa with anamorphic lens, 35mm film look, ultra-detailed, sharp focus, natural skin texture with visible pores, realistic anatomy, well-formed hands, natural symmetrical face, consistent character appearance, consistent lighting, fine film grain, Hollywood production quality"
   # negative is ignored by the CFG-1.0 distilled models (Kandinsky 6 Lite distill, Z-Image Turbo): write avoidance positively
   negative: "flat lighting, oversaturated, cartoon, deformed face, flicker, watermark, text"

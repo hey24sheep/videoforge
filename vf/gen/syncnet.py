@@ -10,10 +10,10 @@ vf.gen.bridge.run_gen('syncnet', jobs, persistent=False).
 Measured 2026-11-06 on a test close-up: approved MuseTalk cut -3 frames (conf 13.4); LatentSync without the speed
 correction +11 frames (conf 13.6, owner: "doesn't match the voice"); with the correction +2 (conf 13.1).
 Needs `scenedetect==0.5.6.1 python_speech_features` (pip --no-deps into the gen venv) and the two weight files under
-hero_film/tools/latentsync/checkpoints/auxiliary/.
+<VF_AI_ROOT>/tools/latentsync/checkpoints/auxiliary/.
 """
 import json, os, shutil, sys, tempfile, time
-_AI = os.environ.get('VF_AI_ROOT', r'D:\claude_work\hero_film')  # root of the AI venvs, tools and models (README: Configuration)
+_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (README: Configuration)
 
 LS = os.path.join(_AI, 'tools', 'latentsync')
 SYNCNET_VERSION = 'syncnet-1'

@@ -28,13 +28,13 @@
 ## Profiles
 | profile | model | 5 s clip | per clip (warm) | VRAM / RAM | quality |
 |---|---|---|---|---|---|
-| **fast** (default) | Wan2.2-TI2V-5B-Turbo (yetter-ai diffusers port of quanhaol's 4-step I2V distill); fp8-stored DiT resident in VRAM; UniPC, shift 5; taew2_2 tiny decoder | 121 f @24 fps, 832x480 | **~50 s**; ~62 s for the first clip of a session; +~16 s for a new prompt | 7.1 GB peak / 14.7 GB | holds the palette, costume and glowing eyes; identity drifts after ~1.5 s; gold detail gets mushy; seed-dependent smear in fast moves |
+| **fast** (default) | Wan2.2-TI2V-5B-Turbo (yetter-ai diffusers port of quanhaol's 4-step I2V distill); fp8-stored DiT resident in VRAM; UniPC, shift 5; taew2_2 tiny decoder | 121 f @24 fps, 832x480 | **~50 s**; ~62 s for the first clip of a session; +~16 s for a new prompt | 7.1 GB peak / 14.7 GB | holds the palette and costume; identity drifts after ~1.5 s; fine detail gets mushy; seed-dependent smear in fast moves |
 | fast_vae | same with the full Wan2.2 VAE decode | same | ~140 s | same | looks identical to fast at a side-by-side crop (TAE PSNR 25 dB vs full) |
 | fastwan | FastWan2.2-TI2V-5B-FullAttn, DMD 3 steps (1000/757/522) | same | ~40 s | 7.1 GB | **re-styles the image after frame 1** (a T2V-only distill); not usable for I2V |
-| quality | Wan2.2-I2V-A14B GGUF Q4_K_M + lightx2v Seko-V1 4-step, group offload | 81 f @16 fps, 832x480 | ~590 s gen, ~650 s wall | 5.1 GB / 23.6 GB | best: identity, eye glow and costume stable over all frames |
+| quality | Wan2.2-I2V-A14B GGUF Q4_K_M + lightx2v Seko-V1 4-step, group offload | 81 f @16 fps, 832x480 | ~590 s gen, ~650 s wall | 5.1 GB / 23.6 GB | best: identity and costume stable over all frames |
 
 ## Lever-by-lever results
-Test image: kael_cu_chosen.png. GPU: RTX 4060 Laptop, **power-capped at 55 W** (nvidia-smi), measuring
+Test image: one character close-up keyframe. GPU: RTX 4060 Laptop, **power-capped at 55 W** (nvidia-smi), measuring
 ~11 TFLOPS bf16.
 
 1. **Persistent worker:** saves process start plus model load per call: 5B ~12 s, 14B ~30–60 s. A cache hit

@@ -13,7 +13,7 @@ the next episode's build):
   - a file is KEPT when it was used within the grace period (VF_GC_DAYS, default 30 days): it is in any manifest of
     any episode written within it, or it was itself written within it. Beyond that, the newest successful build of
     every episode (per format) and a newer partial (crashed) run keep theirs too;
-  - every episode that ever built is known from its manifests (private series outside series/, nested
+  - every episode that ever built is known from its manifests (series kept outside series/, nested
     intro/outro episodes); old <episode>/.vfcache/manifest.json files still count;
   - any path written in an episode's or series' yaml files is kept (absolute Windows or POSIX paths, and relative ones
     resolved against the yaml's folder, its series folder and the repo);

@@ -17,7 +17,7 @@ allowed under $10M yearly revenue; read it before commercial use.
 import json, math, os, subprocess, sys, tempfile, time
 from pathlib import Path
 
-AI = Path(os.environ.get('VF_AI_ROOT', r'D:\claude_work\hero_film'))
+AI = Path(os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai'))
 WAN2GP = AI / 'tools' / 'wan2gp'
 CFG = AI / 'tools' / 'wan2gp_cfg' / 'wgp_config.json'
 MODEL = os.environ.get('VF_LTX_MODEL', 'ltx2_25_22B_distilled')

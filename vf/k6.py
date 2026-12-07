@@ -11,7 +11,7 @@ prompt, seed, size, frames, steps or finishing options change. Measured numbers:
 shot gen options: hires, steps, lipsync: {engine: musetalk|latentsync, mask: lips|face}, expo: false | target L.
 """
 import hashlib, json, os, shutil, subprocess, tempfile, time
-_AI = os.environ.get('VF_AI_ROOT', r'D:\claude_work\hero_film')  # root of the AI venvs, tools and models (README: Configuration)
+_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (README: Configuration)
 import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -80,7 +80,9 @@ def _src_hash(files, fns=()):
 
 # 2026-11-10: lipsync.py / latentsync_run.py got the VF_AI_ROOT path change (same default paths, no behaviour change);
 # their new file hashes map back to the old ones so finished lip-sync clips stay cached.
-_LS_SAME = {'5ae0136235a4a682': '57fb48deb476cd83', '5ccb33d3659b6379': 'bc79a69324d53ee7'}
+# 2026-12-07: the default AI folder changed again (C:\videoforge-ai); same mapping.
+_LS_SAME = {'5ae0136235a4a682': '57fb48deb476cd83', '5ccb33d3659b6379': 'bc79a69324d53ee7',
+            'd73363f2a6c6f73f': '57fb48deb476cd83', 'e3398f2ccd920bc6': 'bc79a69324d53ee7'}
 
 
 def _fin_code(engine=None):
