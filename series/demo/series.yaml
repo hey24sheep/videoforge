@@ -16,4 +16,4 @@ fonts:
 captions:
   yt: subtitle
   short: shorts
-voices: {}      # e.g. narrator: {engine: kokoro, voice: af_heart}  (TTS stage)
+voices: {}      # e.g. narrator: {ref: default} (Chatterbox, male) or {ref: "kokoro:af_heart"} (female); README: Voices

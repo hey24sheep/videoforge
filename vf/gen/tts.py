@@ -4,8 +4,10 @@ interpreter use vf.gen.bridge.run_gen('tts', jobs).
     say(text, voice='default', exaggeration=0.5, cfg_weight=0.5, temperature=0.8, seed=0, out=None) -> wav path
     run_jobs(jobs, emit=print)  /  python -m vf.gen.tts jobs.json
 
-voice: 'default' (Chatterbox's built-in speaker) or a path to a reference wav (5-15 s of clean speech). Use only
-synthetic or self-recorded references, never a real person's voice without consent.
+voice: 'default' (Chatterbox's built-in speaker, male), 'kokoro:<voice>' (a synthetic reference spoken by Kokoro-82M,
+Apache-2.0, e.g. kokoro:af_heart for a US female voice, bf_emma British female; made once, cached) or a path to a
+reference wav (5-15 s of clean speech). Use only synthetic or self-recorded references, never a real person's voice
+without consent.
 exaggeration: emotion intensity (0.3 flat .. 0.9 intense). cfg_weight: lower = slower, more deliberate delivery.
 
 Auto-check (the user's "auto-check, regenerate" rule): every take is transcribed by faster-whisper; a take that
@@ -130,6 +132,20 @@ def _transcribe(x, sr):
     return ' '.join(text).strip(), words
 
 
+KOKORO_TEXT = ('The night shift is quiet until it is not. You learn to listen for the pause before someone speaks, '
+               'and to keep your own voice level, whatever the caller tells you.')
+
+
+@memo_file('global', '.wav', version='kokoro-ref-1')
+def kokoro_ref(name, out=None):
+    """A ~10 s reference wav spoken by Kokoro voice `name` (first letter = language: a US, b UK English)."""
+    import soundfile as sf
+    from kokoro import KPipeline
+    pipe = KPipeline(lang_code=name[0], repo_id='hexgrad/Kokoro-82M')
+    audio = np.concatenate([np.asarray(a, dtype=np.float32) for _, _, a in pipe(KOKORO_TEXT, voice=name)])
+    sf.write(out, audio, 24000, subtype='PCM_16', format='WAV')
+
+
 GEN_VERSION = 'say-1'  # bump when takes/trim/check logic changes what is written
 
 
@@ -139,6 +155,8 @@ def say(text, voice='default', exaggeration=0.5, cfg_weight=0.5, temperature=0.8
     import soundfile as sf
     assert MODEL_ID and TAKES and MAX_WER
     n_words = max(1, len(norm_words(text)))
+    if isinstance(voice, str) and voice.startswith('kokoro:'):
+        voice = kokoro_ref(voice.split(':', 1)[1])
     best = None
     for k in range(TAKES):
         x, sr = _take(text, voice, exaggeration, cfg_weight, temperature, int(seed) * 1000 + k)
