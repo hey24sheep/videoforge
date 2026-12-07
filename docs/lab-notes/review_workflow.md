@@ -1,9 +1,18 @@
 # Review workflow v5 (harness qa-11, 2026-11-06)
 
+> Lab notes: how the A/B review harness `python -m vf.qa` (vf/qa.py) grew, newest change first. The sections from v4
+> down describe the older design; where they differ, the newer section wins. "The agent" is whoever runs the review
+> (a person or an AI agent such as Claude Code); "the reviewer" is the person whose verdict is ground truth.
+>
+> `vf.qa` keeps its records in a local `qa/` folder in the repo root (gitignored, created on first use): the
+> prediction log, `cases.yaml`, the verdicts and the pinned cases. The calibration and audit notes quoted as evidence
+> below (named cases such as q8 or p43) came from builds that are not part of the repo, so the numbers cannot be
+> re-run from a fresh clone.
+
 ## qa-11 change: face image quality gate
 - `vf/gen/iqa.py`: VisualQuality-R1-7B (MIT, Qwen2.5-VL-7B base; NF4 on CPU -> GPU, embedding/lm_head in RAM; 4.0 GB peak, no spill). Answer-only mode; score = expected value over the digit tokens (continuous 1-5). Face crop (YuNet 1.6x box) on 8 frames, median per take; cached in `cache/qa/quality`.
 - **Gate:** face score new − base < −0.3 = FAIL (`face_quality_drop_base`); model failure = FAIL (`face_quality_unmeasured`). Shots without a face: no check.
-- Evidence (`qa/calibration.md` 2026-11-06): rejected q8 −0.39, p43 −0.47, whereAB −0.67, whereAB3 −0.70, whereA −0.84; approved ≥ −0.18. Whole-frame score not used (false drop on an intended fade to black).
+- Evidence (calibration notes, 2026-11-06): rejected q8 −0.39, p43 −0.47, whereAB −0.67, whereAB3 −0.70, whereA −0.84; approved ≥ −0.18. Whole-frame score not used (false drop on an intended fade to black).
 - `vf/gen/smear.py` (Qwen3.5-9B yes/no on face/body crops) exists but is NOT wired: unstable across frame samples.
 - `vf/gen/delivery.py` (tts venv, CPU): Distill-MOS naturalness + ECAPA same-voice per dialogue line. Advisory (no human labels yet).
 
@@ -12,9 +21,9 @@
 - **What:** `vf/gen/director.py` runs Qwen3.5-9B (Apache-2.0; 4-bit NF4 quantised on the CPU, layers and vision on the GPU, embedding and lm_head in system RAM; peak 4.2 GB under the 7.2 GB cap). It rates every focus shot's new take and base take **one take at a time** and writes director notes on the new take. Takes are cached in `cache/qa/director`.
 - **Questions** (Yes/No probabilities, neutral, no history): looks pasted/composited/melted/AI-generated; framed and lit like a professional {genre} film; faces/bodies/clothes/objects keep their look; shows what the shot should show; looks like it belongs to a different genre than {genre} (`tone`); a director would accept it as it is. `{genre}` is the episode's `genre:`, else the series' `genre:`, else the style profile's `genre:` (`neo_noir` sets "neo-noir"), else "drama" (`vf/styles.py` `genre_of`). The script rubric (`vf script-qa`, `vf/gen/scriptqa.py`) and the persona judges (`vf script-judge prompts`) name the same genre; both take `--genre` to override it.
 - **Verdict per shot:** mean change (new − base) of the 6 scores < −0.02 = worse, > +0.02 = better, else same.
-- **Vote:** only on a would-be CHECK (your call). If any focus shot is "worse" the prediction becomes BLOCK, naming the director. It never changes SHIP or BLOCK. If the director did not run on a would-be CHECK, the prediction is INCOMPLETE.
+- **Vote:** only on a would-be CHECK (your call), i.e. the reviewer's call. If any focus shot is "worse" the prediction becomes BLOCK, naming the director. It never changes SHIP or BLOCK. If the director did not run on a would-be CHECK, the prediction is INCOMPLETE.
 - **Report line 5b** lists each shot's verdict, the per-question changes and the notes.
-- **Rejected:** side-by-side (two takes in one prompt) on both UnifiedReward-4B and Qwen3.5-9B: position bias. Evidence: `qa/calibration.md` (2026-11-05, director tries 1-2).
+- **Rejected:** side-by-side (two takes in one prompt) on both UnifiedReward-4B and Qwen3.5-9B: position bias. Evidence: calibration notes (2026-11-05, director tries 1-2).
 - **Cost:** ~40 s model load + ~15 s per take per review.
 
 
@@ -23,9 +32,9 @@
 - **Rejected, 2026-11-05:** a hand-made "flicker index" fix; a learned model replaces it.
 - **Now:** `vf/gen/flowqc.py` runs torchvision RAFT-large (BSD-3, 0.7 GB VRAM, ~10 s per shot) on 1.6x face crops: flow t->t-1, warp t-1 onto t, the L difference left over is what motion can't explain. Per frame the 99th percentile over the face and over the mouth zone; per shot the 99th percentile over frames (`flow_face`, `flow_mouth`).
 - **Gate:** `flow_mouth` and `flow_face` vs base and anchor <= x1.3 (FAIL), the same 1.3 as before, not re-tuned. A failed RAFT run FAILs the shot (`flow_unmeasured`). The old lip/face jitter numbers are INFO; the whole-frame jitter rise and the absolute lip-sync gate (lip jitter <= 22) are unchanged.
-- **Evidence:** in `qa/calibration.md` (2026-11-05, qa-9).
+- **Evidence:** calibration notes (2026-11-05, qa-9).
 
-## qa-8 changes (audit 2026-11-05, `qa/audit/2026-11-05/AUDIT.md`)
+## qa-8 changes (audit 2026-11-05)
 **Why:** On held-out cases (prediction logged before the reviewer's verdict), the qa-7 system got 3 of 5 right; "always BLOCK" would have got 4 of 5. Two causes:
 - The A/B prompt carried the reviewer's brief, which told critics which cut was new and to "judge execution, not existence".
 - The score never decided anything.
@@ -87,15 +96,15 @@ The sections further down still describe v4. **Where they differ, this section w
 
 ## Audit history
 
-All audits used Opus 5.5, Sonnet 5.5 and Haiku 5.5.
+All audits used three Claude critic models of different sizes (large, medium, small).
 
-| Version | Opus | Sonnet | Haiku | Main problems found |
+| Version | Large | Medium | Small | Main problems found |
 |---|---|---|---|---|
-| v1, the old loop | 2.6 | 2.6 | 1.9 | stills only; one critic anchored on my own story; no gates |
-| v2 | 4.7 | 4.2 | 4.5 | metrics pointing the wrong way; KNOWN collision; I settled my own disputes |
+| v1, the old loop | 2.6 | 2.6 | 1.9 | stills only; one critic anchored on the builder's own story; no gates |
+| v2 | 4.7 | 4.2 | 4.5 | metrics pointing the wrong way; KNOWN collision; the builder settled its own disputes |
 | v3 | 5.7 | 4.9 | 4.3 | doc claimed code that was manual; mean-only diffs; compounding tolerances; leaky file names |
 
-This document describes v4 (harness frozen as qa-4). Each step is marked **[code]** (done by `vf/qa.py`) or **[manual]** (done by me, Claude). Manual steps: 0 (confirm the item), 3 (launching the critic subagents, and exactly one third read on a dispute) and 7 (adding cases after a verdict, the repeat read every 5 rounds). Everything else is code.
+This document describes v4 (harness frozen as qa-4). Each step is marked **[code]** (done by `vf/qa.py`) or **[manual]** (done by the agent). Manual steps: 0 (confirm the item), 3 (launching the critic subagents, and exactly one third read on a dispute) and 7 (adding cases after a verdict, the repeat read every 5 rounds). Everything else is code.
 
 ## Principle
 
@@ -103,7 +112,7 @@ This document describes v4 (harness frozen as qa-4). Each step is marked **[code
 - Blind critics look.
 - The human reviewer is ground truth.
 
-I (Claude) build the fixes. I never lower a gate or a critic finding, and I never hand-merge critic answers.
+The agent builds the fixes. It never lowers a gate or a critic finding, and never hand-merges critic answers.
 
 ## The round, step by step
 
@@ -163,11 +172,11 @@ Command: `python -m vf.qa <episode> <video> --base <last approved> --anchor <fir
 - **Also:** native-resolution face crops and start/middle/end frames.
 - **Cut images** are named by position (`cut_into_<focus>`, `cut_out_of_<focus>`) and stamped "before cut" and "after cut", never with neighbour ids, which leaked reorders.
 - **Prompt:** generated from the single `CRITIC_PROMPT` constant, whose hash is stored in `qa.json` and in the key. It contains the style note and the aspect-only intent.
-- **Never in the packet:** history, scores, my account of the fix, reviewer quotes, or diff maps.
+- **Never in the packet:** history, scores, the agent's account of the fix, reviewer quotes, or diff maps.
 - **Critic output:** JSON written to `answer_<model>.json`, with each defect's cut, file, position, timecode, class, severity, `worse_here` and `requested`.
 
 ### 3. Critics [manual launch, code everything else]
-- **[manual]** I launch Opus 5.5 and Sonnet 5.5 as subagents. The whole instruction is: "Read <packet>/PROMPT.txt and follow it exactly."
+- **[manual]** The agent launches two critic subagents (`opus` and `sonnet` in vf/qa.py). The whole instruction is: "Read <packet>/PROMPT.txt and follow it exactly."
 - **[code]** `python -m vf.qa score <qa out dir> <answer_opus.json> <answer_sonnet.json>`:
   - **Merge** per class over the new cut's `worse_here = yes` rows, taking each critic's worst severity.
   - **Disputes:** with 2 critics, if one says 2 and the other less than 2, the class is undecided.
@@ -175,7 +184,7 @@ Command: `python -m vf.qa <episode> <video> --base <last approved> --anchor <fir
     - Pre-registered rule: exactly ONE fresh Opus read per dispute, launched immediately and always, and its result is used whatever it says (median of 3). No further reads.
     - A disputed class that is already routed to the reviewer (TASTE or UNCERTAIN) needs no third read.
     - Worked example: Q11, cut [2, 0], then a third read gave 1, so the median is 1 → SHIP, matching the reviewer.
-- I never edit, transcribe or adjudicate the answers.
+- The agent never edits, transcribes or adjudicates the answers.
 
 ### 4. Score and routing [code: `score_critics`]
 - **Relative score:** 10 − 2.5 × (blocking classes) − 0.5 × (other classes at severity 1), using only the new cut's `worse_here = yes` defects.

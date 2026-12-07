@@ -1,6 +1,8 @@
 # Model optimisation plan: RTX 4060 Laptop (8 GB, Ada), 31 GB RAM
 
-Date: 2026-11-10. Status: PLAN. Nothing is changed yet; every item is an opt-in flag until an A/B pass and a side-by-side look.
+Lab notes, 2026-11-10. Sections 1-5 are the plan as written before testing; what was adopted or rejected is in
+[section 6](#6-results-2026-11-10-rule-no-change-that-risks-quality-or-creativity) and 6b. Current defaults: CLAUDE.md and
+[docs/reference.md](../reference.md#models).
 
 ## 1. Measured on this GPU (torch 2.11 cu128, talk venv)
 
@@ -15,7 +17,7 @@ GEMM throughput at 14B-transformer shapes (M=8192 tokens):
 What this shows:
 - **FP8 compute is the one real speed lever on Ada.** The FP8 tensor cores run about 2× BF16.
 - **INT8 is storage only.** INT8 matrix maths is no faster than BF16 here, so int8 weights only save memory.
-- **"FP8 storage, BF16 compute" costs almost nothing.** We use it for Z-Image, Klein, the judge and K6. It saves VRAM but gains no speed.
+- **"FP8 storage, BF16 compute" costs almost nothing.** At the time videoforge used it for Z-Image, Klein, the judge and K6. It saves VRAM but gains no speed.
 - FP4 / NVFP4 is not available. That needs Blackwell.
 
 ## 2. Inventory: what runs today
@@ -35,7 +37,7 @@ Gains below are estimates until each one is A/B'd.
 
 | # | Change | Model | Expected gain | Quality risk | Effort |
 |---|---|---|---|---|---|
-| **1** | **FP8 e4m3 compute for the DiT linears.** Per-output-channel weight scales and per-token activation scales, through `_scaled_mm`. Keep these in BF16: patch/text/time embeddings, adaLN modulation, the audio cross-attention, the first and last 2 blocks, and the head. | InfiniteTalk 14B | linears are about 65% of a step; 1.8× on those gives **about -25 to -30% per talk shot** (81 s → ~58 s per step) | low–med (lip-sync is the sensitive part, so the audio path stays BF16) | med: Wan2GP has an FP8 path; we need to build an fp8 checkpoint from the bf16 source |
+| **1** | **FP8 e4m3 compute for the DiT linears.** Per-output-channel weight scales and per-token activation scales, through `_scaled_mm`. Keep these in BF16: patch/text/time embeddings, adaLN modulation, the audio cross-attention, the first and last 2 blocks, and the head. | InfiniteTalk 14B | linears are about 65% of a step; 1.8× on those gives **about -25 to -30% per talk shot** (81 s → ~58 s per step) | low–med (lip-sync is the sensitive part, so the audio path stays BF16) | med: Wan2GP has an FP8 path; an fp8 checkpoint has to be built from the bf16 source |
 | **2** | **Merge the lightx2v LoRA into the base weights**, then quantise. | InfiniteTalk | removes the extra rank-64 matmul on every linear: **about -3 to -6%** | none to slightly better: one rounding step instead of LoRA-on-int8 | low |
 | 3 | Same FP8 compute recipe with protected layers. The earlier "all-FP8" try was softer (SSIM 0.825 vs 0.851); keeping sensitive layers BF16 should close that gap. | K6 | **about -20% per clip** | med (motion texture) | med |
 | 4 | FP8 compute with protected layers (replaces today's all-or-nothing `VF_FP8_COMPUTE`) | Z-Image, Klein | about -20 to -30% per still | med (fine structure); eye test | low (the code path exists) |
@@ -53,7 +55,7 @@ Tuning here has three kinds. **Fine-tuning** means training a small LoRA. **Sett
 
 | # | What | Model | Fits 8 GB? | Gain | Risk / cost |
 |---|---|---|---|---|---|
-| **T1** | **Character LoRA** per cast member, trained from our own approved cast refs (synthetic, no real person) | Z-Image-Turbo (Apache-2.0) | **yes, reported**: 512 px, batch 1, layer + text-encoder offload (ai-toolkit / musubi-tuner) | the face is right on the first still: fewer cast rerolls, and it may skip the Klein face-edit pass (~30–50 s per cast keyframe) | ~1–2 h training per character; needs 15–30 clean refs per character; can over-fit (same pose every time) |
+| **T1** | **Character LoRA** per cast member, trained from the series' approved cast refs (synthetic, no real person) | Z-Image-Turbo (Apache-2.0) | **yes, reported**: 512 px, batch 1, layer + text-encoder offload (ai-toolkit / musubi-tuner) | the face is right on the first still: fewer cast rerolls, and it may skip the Klein face-edit pass (~30–50 s per cast keyframe) | ~1–2 h training per character; needs 15–30 clean refs per character; can over-fit (same pose every time) |
 | T2 | **Series style LoRA** (a series' signature look) | Z-Image-Turbo | yes, same setup | steadier look, fewer keyframe rerolls | ~1–2 h; can flatten variety |
 | — | Klein 4B LoRA | Klein | **no**: the documented minimum is 12 GB | — | skip |
 | — | InfiniteTalk / Wan 14B LoRA | Wan 14B | **no**: needs 16–24 GB even with block swap | — | skip |
@@ -66,7 +68,7 @@ Tuning here has three kinds. **Fine-tuning** means training a small LoRA. **Sett
 | S1 | Z-Image steps / shift | 9 steps | 6, 7, 8 × shift 2–4 | -10–30% per still if 7 steps holds |
 | S2 | K6 steps | 6 | 4, 5 | -15–30% per clip (risky: it is already distilled) |
 | S3 | InfiniteTalk audio CFG / shift | audio CFG 2, default shift | audio CFG 1.5–3, shift ±1 | quality only (lip-sync and face stability); no speed change |
-| S4 | FP8 scale calibration | — | per-channel scales fit on ~200 of our own frames (SmoothQuant-style) | the quality half of plan #1/#3/#4: fixes the softness |
+| S4 | FP8 scale calibration | — | per-channel scales fit on ~200 frames from the pipeline (SmoothQuant-style) | the quality half of plan #1/#3/#4: fixes the softness |
 
 ### Kernel / system tuning
 
@@ -74,7 +76,7 @@ Tuning here has three kinds. **Fine-tuning** means training a small LoRA. **Sett
 |---|---|---|---|
 | K1 | `torch.compile` `max-autotune` + CUDA graphs (fixed shapes) | 5–15% | same as #5 above |
 | K2 | **Nunchaku SVDQuant INT4 (W4A4)** for Z-Image-Turbo: official INT4 build for RTX 40 (r32 = fastest, r256 = best quality); its own INT4 tensor-core kernels, not torch `_int_mm` | the project reports about 2–3× vs BF16 (UNVERIFIED here); about 3 GB VRAM | replaces #4 for Z-Image if the A/B passes. The Klein INT4 build is a community fork, so it is lower trust |
-| K3 | Laptop power mode: plugged in + Windows "Best performance" + vendor GPU mode | throttling showed up earlier at 55 W | **your setting**: I don't change system settings |
+| K3 | Laptop power mode: plugged in + Windows "Best performance" + vendor GPU mode | throttling showed up earlier at 55 W | a user setting: videoforge never changes system settings |
 
 ## 4. A/B protocol (every item)
 
@@ -85,7 +87,7 @@ Tuning here has three kinds. **Fine-tuning** means training a small LoRA. **Sett
    - SyncNet offset and confidence no worse;
    - silent_mouth PASS;
    - Qwen3-VL blind 2-critic score no lower;
-   - **my own per-frame review of every shot**. Metrics alone missed the MagCache face breakage.
+   - **a per-frame review of every shot by eye**. Metrics alone missed the MagCache face breakage.
 4. **A person looks at a side-by-side** before anything becomes the default.
 5. Ship as a flag (`gen.talk.precision: fp8`, `VF_FP8_PROTECT=1`, …) with its own cache keys.
 
@@ -98,10 +100,10 @@ Tuning here has three kinds. **Fine-tuning** means training a small LoRA. **Sett
 5. Tuning:
    - **K2** Nunchaku Z-Image INT4: ~1 h.
    - **S1/S2** step sweeps: ~1 h each.
-   - **T1** character LoRAs: ~2 h per character, plus your eye test on faces.
-   - T2 style LoRA: only if you want a locked look.
+   - **T1** character LoRAs: ~2 h per character, plus an eye test on faces.
+   - T2 style LoRA: only if a series wants a locked look.
 
-Sources: [Z-Image 8 GB LoRA](https://www.runcomfy.com/trainer/ai-toolkit/z-image-8gb-vram-lora-training), [Klein training min 12 GB](https://docs.bfl.ai/flux_2/flux2_klein_training), [musubi-tuner](https://docsearch.algolia.com/mcp/docs/repo/kohya-ss/musubi-tuner), [Wan LoRA VRAM reports](https://redlib.hbubli.cc/r/StableDiffusion/comments/1jbbn4j/how_much_memory_to_train_wan_lora), [Nunchaku Z-Image-Turbo](https://huggingface.co/nunchaku-ai/nunchaku-z-image-turbo), [Nunchaku in Diffusers](https://huggingface.co/blog/nunchaku-diffusers), [Klein 4B Nunchaku (community)](https://huggingface.co/tonera/FLUX.2-klein-4B-Nunchaku).
+Sources: [Z-Image 8 GB LoRA](https://www.runcomfy.com/trainer/ai-toolkit/z-image-8gb-vram-lora-training), [Klein training min 12 GB](https://docs.bfl.ai/flux_2/flux2_klein_training), [musubi-tuner](https://github.com/kohya-ss/musubi-tuner), [Wan LoRA VRAM reports](https://www.reddit.com/r/StableDiffusion/comments/1jbbn4j/how_much_memory_to_train_wan_lora), [Nunchaku Z-Image-Turbo](https://huggingface.co/nunchaku-ai/nunchaku-z-image-turbo), [Nunchaku in Diffusers](https://huggingface.co/blog/nunchaku-diffusers), [Klein 4B Nunchaku (community)](https://huggingface.co/tonera/FLUX.2-klein-4B-Nunchaku).
 
 Disk: an fp8 14B checkpoint is about 14 GB (same as int8). Old weights go to `_trash`, never deleted.
 

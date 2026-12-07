@@ -1,11 +1,14 @@
 # Model research log: talk stage speed and heat
 
+Lab notes from one 8 GB laptop; the current models and their licences are in [docs/reference.md](../reference.md#models).
+
 What was looked at to make the talk stage (InfiniteTalk on Wan2.1-I2V-14B) faster and cooler on an 8 GB RTX 4060 laptop
 with 31 GB RAM, when, and why each idea was kept, rejected or left open. Measured results live in
 [model_optimization_plan.md](model_optimization_plan.md) section 6; this file is the research log. Add a row for every
 new idea, with its date and source, before testing it.
 
-Licence rule: open weights usable commercially only (Apache-2.0, MIT, or a licence without a non-commercial clause).
+Licence rule for candidates: open weights whose licence allows commercial use (Apache-2.0, MIT, or a licence without a
+non-commercial clause; conditions such as a revenue limit are noted in [docs/reference.md](../reference.md#models)).
 
 ## Why the talk stage is slow and hot (2026-11-14)
 
@@ -52,15 +55,15 @@ Licence rule: open weights usable commercially only (Apache-2.0, MIT, or a licen
 | 2026-11-14 | Nunchaku / SVDQuant INT4 for Wan | Rejected | No Wan or InfiniteTalk model found. |
 | 2026-11-14 | TalkVerse 5B (Wan2.2-TI2V-5B LoRA, CVPR 2026) | Rejected | Snap Inc. non-commercial licence. |
 | 2026-11-14 | StableAvatar (Wan2.1-1.3B based, MIT) | Rejected (tested) | Measured on this laptop, 480x832, 81 frames, 25 steps: does not fit 8 GB as shipped (its 3 guidance passes run as one batch: OOM); with the passes run one at a time it ran ~100-140 s per step, so ~45-60 min per take against ~7-11 min for InfiniteTalk 14B (4 steps), and heated the machine to CPU 87 C / GPU 74 C with repeated guard pauses. Stopped at step 12 of 25. Needs no weight streaming, but 25-50 undistilled steps x 3 passes is far more compute than 4 distilled steps of the 14B. Quality not judged (512x512 "square" weights were used; the 480x832 "rec-vec" set was not downloaded). |
-| 2026-11-14 | HuMo 1.7B (ByteDance, Apache-2.0) | Rejected (not run) | Same class as StableAvatar: Wan 1.3B base, 50 steps, two guidance scales (3 passes); authors quote 8 min per 480p clip on a 32 GB GPU; torchrun + FSDP setup; generates from a reference face instead of animating our keyframe. StableAvatar's measured 6x slowdown applies. |
+| 2026-11-14 | HuMo 1.7B (ByteDance, Apache-2.0) | Rejected (not run) | Same class as StableAvatar: Wan 1.3B base, 50 steps, two guidance scales (3 passes); authors quote 8 min per 480p clip on a 32 GB GPU; torchrun + FSDP setup; generates from a reference face instead of animating the shot's keyframe. StableAvatar's measured 6x slowdown applies. |
 | 2026-11-14 | OmniAvatar 1.3B | Rejected | Hugging Face repo states no licence (no licence = no permission to use). |
 | 2026-11-14 | DirectStorage -> D3D12 buffer -> CUDA external memory (Windows answer to GPUDirect Storage) | Rejected for the talk stage | Real on Windows: described in the fastsafetensors docs, and a community DLL reports 4.1x faster LLM loads (self-reported). But it speeds up loading from disk, and the talk step is compute-bound: about 12 GB copied RAM -> GPU per step is about 1-2 s of a 105 s step (CLAUDE.md: ~81 s/step of pure compute). It could only cut the first model load (about 90 s). |
 | 2026-11-14 | Zero-copy mapped host memory (cudaHostRegister on mmap'd weights) | Rejected | The GPU reads weights over PCIe at every use; a 2026 preprint measured llama.cpp-style mapped weights over PCIe 146.9 -> 3.79 tok/s. Staging into VRAM (what WanGP does) is the right policy on a discrete GPU. |
-| 2026-11-14 | LongCat-Video-Avatar 1.5 (MIT, in WanGP) | Rejected | About 64 GB of bf16 weights (larger than InfiniteTalk) and 8 steps against our 4: slower here. |
+| 2026-11-14 | LongCat-Video-Avatar 1.5 (MIT, in WanGP) | Rejected | About 64 GB of bf16 weights (larger than InfiniteTalk) and 8 steps against InfiniteTalk's 4: slower here. |
 | 2026-11-14 | Motar (arXiv 2609.10317, 77M motion + 1.7B renderer, 15 fps on H200) | Watch | No code or weights released. |
-| 2026-11-14 | Avatar-Forever (arXiv 2608.12107, LTX-2.3 22B, 4 steps, 27 fps on H100) | Rejected | 22B base: bigger than what we run; weights licence not stated. |
+| 2026-11-14 | Avatar-Forever (arXiv 2608.12107, LTX-2.3 22B, 4 steps, 27 fps on H100) | Rejected | 22B base: bigger than the 14B talk model; weights licence not stated. |
 | 2026-11-14 | DynaForcing (arXiv 2608.17707, Wan2.2-S2V 14B) | Rejected | 14B, no release. |
-| 2026-11-14 | Hallo-Live (arXiv 2604.23632, Ovi-based, 20 fps on 2x H200) | Watch | Code and models said to be public (github fudan-generative-vision/Hallo-Live); licence and size not checked; generates its own audio track (Ovi), not driven by our voice takes. |
+| 2026-11-14 | Hallo-Live (arXiv 2604.23632, Ovi-based, 20 fps on 2x H200) | Watch | Code and models said to be public (github fudan-generative-vision/Hallo-Live); licence and size not checked; generates its own audio track (Ovi), not driven by the pipeline's voice takes. |
 | 2026-11-14 | Persistent talk worker (load the 14B once per session) | Open | Saves the model load (about 90 s) per build, not per-step heat. |
 
 ## Key fact
@@ -77,7 +80,7 @@ of each 105 s step. Only less compute helps per step: a smaller model, fewer fra
 
 Blind A/B on two real talk shots, same keyframe and voice take: InfiniteTalk 14B int8 vs each 1.3B candidate that
 passes the licence check. Measure SyncNet offset and confidence, silent-mouth, face match, s/step, peak CPU and GPU
-temperature, guard pauses; plus a blind Opus frame review. `tools/talk_bench.py` measures speed and heat per setting.
+temperature, guard pauses; plus a blind frame review by critic agents.
 
 ## Sources
 
