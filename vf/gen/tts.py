@@ -190,6 +190,21 @@ def cached_path(job):
     return os.path.join(tier_dir('global'), fn.__qualname__, key_for(fn, (), job) + '.wav')
 
 
+def qc_reason(meta):
+    """Why the kept take of say() did not pass, from its words.json: the words (WER above MAX_WER), else the speaking
+    rate (say() adds a rate penalty: a line of 4+ words outside its w/s band, or a short line that runs long)."""
+    if meta.get('ok', True):
+        return None
+    if (meta.get('wer') or 0) > MAX_WER:
+        return f"mis-heard (WER {meta['wer']:.2f}): \"{meta.get('heard')}\""
+    rate, n = meta.get('rate'), max(1, len(norm_words(meta.get('text', ''))))
+    if rate:
+        slow = n < 4 or rate < 2.0   # the band is 0.9-4.2 w/s: a failing rate under 2 is the slow side
+        return (f"speaking rate too {'slow' if slow else 'fast'}: {rate:.2f} w/s over {n} word(s)"
+                + (f' ({n / rate:.1f} s)' if n < 4 else '') + ' (words heard right)')
+    return 'failed its check'
+
+
 def run_jobs(jobs, emit=None):
     emit = emit or (lambda r: print(json.dumps(r), flush=True))
     out = []
@@ -205,7 +220,7 @@ def run_jobs(jobs, emit=None):
             p = say(**j)
             meta = json.load(open(p + '.words.json', encoding='utf-8'))
             r = dict(i=i, ok=True, out=p, cached=hit, seconds=round(time.time() - t0, 2), wer=meta['wer'],
-                     heard=meta['heard'], checked=meta['ok'])
+                     heard=meta['heard'], checked=meta['ok'], rate=meta.get('rate'), why=qc_reason(meta))
         except Exception as e:
             import traceback
             traceback.print_exc()

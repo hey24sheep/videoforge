@@ -57,7 +57,8 @@ def dialogue_files(spec):
         for d, r in zip(todo, res):
             d['_wav'] = r['out']
             if not r.get('checked', True):
-                print(f"  QC warning: line at {d['at']}s still mis-heard after retakes: \"{r.get('heard')}\"")
+                why = r.get('why') or f"mis-heard: \"{r.get('heard')}\""
+                print(f"  QC warning: line at {d['at']}s still fails after retakes: {why}")
     # a line that runs into the next one is a script/timing error
     lines = sorted(captions.line_timings(spec))
     for (a0, a1, ta, _), (b0, _, tb, _) in zip(lines, lines[1:]):

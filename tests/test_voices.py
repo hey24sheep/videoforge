@@ -89,3 +89,27 @@ def test_lint_checks_kokoro_voice_names(tmp_path):
     msgs = [(w, m) for lvl, w, m in lint(S.load(ep)) if lvl == 'error' and 'Kokoro' in m]
     assert sorted(w for w, _ in msgs) == ['voices.boss', 'voices.cop']
     assert any("'kokoro:zf_xiaobei'" in m for _, m in msgs) and any("'kokoro:heart'" in m for _, m in msgs)
+
+
+def test_tts_qc_reason_names_the_real_failure():
+    from vf.gen.tts import qc_reason
+    assert qc_reason(dict(ok=True, wer=0.0, rate=2.5, text='a b c d')) is None
+    fast = qc_reason(dict(ok=False, wer=0.0, rate=5.31, heard='we go out at dawn', text='we go out at dawn'))
+    assert 'mis-heard' not in fast and 'too fast' in fast and '5.31 w/s' in fast
+    slow = qc_reason(dict(ok=False, wer=0.0, rate=0.6, text='we go out at dawn'))
+    assert 'too slow' in slow and '0.60 w/s' in slow
+    short = qc_reason(dict(ok=False, wer=0.0, rate=0.5, text='No.'))
+    assert 'too slow' in short and '(2.0 s)' in short
+    garbled = qc_reason(dict(ok=False, wer=0.4, rate=2.0, heard='on to tree', text='one two three'))
+    assert 'mis-heard' in garbled and 'on to tree' in garbled
+
+
+def test_build_warning_uses_the_reason(tmp_path, monkeypatch, capsys):
+    import vf.build as B, vf.gen.bridge as bridge
+    spec = S.load(_ep(tmp_path, {'nar': 'default'}))
+    monkeypatch.setattr(bridge, 'run_gen', lambda m, jobs, **k: [dict(out='x.wav', checked=False, heard='Hello there.',
+                                                                       why='speaking rate too fast: 5.00 w/s')] * len(jobs))
+    monkeypatch.setattr(B.captions, 'line_timings', lambda spec: [])
+    B.dialogue_files(spec)
+    out = capsys.readouterr().out
+    assert 'speaking rate too fast: 5.00 w/s' in out and 'mis-heard' not in out
