@@ -9,7 +9,7 @@ def _main():
     if not a:
         from .ui import overview
         overview()
-    elif a[0] in ('status', 'config', 'thermal', 'logs', 'stop', 'restart', 'wait', 'pick'):
+    elif a[0] in ('status', 'config', 'thermal', 'logs', 'stop', 'restart', 'wait', 'pick', 'setup'):
         from importlib import import_module
         if a[0] in ('logs', 'stop', 'restart', 'wait'):
             sys.exit(getattr(import_module('.status', 'vf'), a[0] + '_main')(a[1:]))

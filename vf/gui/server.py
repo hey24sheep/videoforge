@@ -395,6 +395,66 @@ def _dialogue(y):
         return []
 
 
+# ------------------------------------------------------------------ vf setup (machine scan)
+_SETUP = dict(running=False, line='', error=None)
+_SETUP_LOCK = threading.Lock()
+
+
+def setup_state():
+    """The running scan's step (from `progress setup i/n name` lines) and the last result (cache/setup.json)."""
+    p = os.path.join(ROOT, 'cache', 'setup.json')
+    res = None
+    if os.path.isfile(p):
+        try:
+            res = json.load(open(p, encoding='utf-8'))
+        except ValueError:
+            res = None
+    m = re.match(r'progress setup (\d+)/(\d+) (.*)', _SETUP['line'] or '')
+    return dict(ok=True, running=_SETUP['running'], error=_SETUP['error'],
+                step=dict(i=int(m.group(1)), n=int(m.group(2)), name=m.group(3)) if m else None,
+                result=res, age=time.time() - res['when'] if res and res.get('when') else None)
+
+
+def setup_scan(deep=False):
+    with _SETUP_LOCK:
+        if _SETUP['running']:
+            return dict(ok=True, already=True)
+        _SETUP.update(running=True, line='', error=None)
+
+    def work():
+        try:
+            env = dict(os.environ, PYTHONIOENCODING='utf-8', NO_COLOR='1')
+            p = subprocess.Popen([PY, '-m', 'vf', 'setup', '--json'] + (['--deep'] if deep else []), cwd=ROOT, env=env,
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8',
+                                 errors='replace')
+            out = []
+            t = threading.Thread(target=lambda: out.append(p.stdout.read()), daemon=True)
+            t.start()
+            for line in p.stderr:
+                _SETUP['line'] = line.strip()
+            p.wait(timeout=180)
+            t.join(5)
+            if p.returncode not in (0, 1):
+                _SETUP['error'] = (''.join(out) or 'vf setup failed').strip().splitlines()[-1][:300]
+        except Exception as e:
+            _SETUP['error'] = f'{type(e).__name__}: {e}'
+        finally:
+            _SETUP['running'] = False
+    threading.Thread(target=work, daemon=True).start()
+    return dict(ok=True)
+
+
+def setup_apply():
+    """Apply the last scan's suggestions (no names from the browser: vf setup decides and vf config checks)."""
+    rc, out = _vf(['setup', '--apply', '--last', '--json'], timeout=60)
+    try:
+        d = json.loads(out[out.index('{'):])
+        return dict(ok=rc == 0, applied=d.get('applied', []),
+                    error=None if rc == 0 else '; '.join(x['error'] for x in d.get('applied', []) if x.get('error')))
+    except ValueError:
+        return dict(ok=False, error=(out.splitlines() or ['vf setup failed'])[-1])
+
+
 # ------------------------------------------------------------------ actions
 def start(body):
     """Start a checkpoint as a background job. Returns {ok, job} or {ok: False, error, hint}."""
@@ -533,6 +593,8 @@ class H(BaseHTTPRequestHandler):
                     return self._json(dict(ok=True, data=json.loads(out[out.index('{') if cmd != 'config' else out.index('['):])))
                 except ValueError:
                     return self._json(dict(ok=False, error=out[-2000:]))
+            if u.path == '/api/setup':
+                return self._json(setup_state())
             if u.path == '/api/formats':
                 from .. import spec as S
                 return self._json(dict(ok=True, formats=[dict(id=k, **v) for k, v in S.FORMATS.items()]))
@@ -569,6 +631,10 @@ class H(BaseHTTPRequestHandler):
                         '--no', str(int(body.get('no') or 0)), '--title', str(body.get('title', '')).strip()]
                 rc, out = _vf(args)
                 return self._json(dict(ok=rc == 0, output=out, error=None if rc == 0 else out.splitlines()[-1]))
+            if p == '/api/setup/scan':
+                return self._json(setup_scan(bool(body.get('deep'))))
+            if p == '/api/setup/apply':
+                return self._json(setup_apply())
             if p == '/api/pick':
                 d = _episode_dir(body.get('episode', ''))
                 kind = body.get('kind')

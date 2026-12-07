@@ -59,6 +59,8 @@ GROUPS = [
         ('restart', 'rerun a job a reboot or session end killed', 'vf restart'),
     ]),
     ('Setup', [
+        ('setup', 'scan this machine: what it can run, where the AI folders are, settings to fix',
+         'vf setup\nvf setup --apply --last\nvf setup --json'),
         ('doctor', 'is everything installed? one line per part, with the fix', 'vf doctor'),
         ('config', 'every VF_* setting: value, source, default; get / set / unset',
          'vf config --group thermal\nvf config set VF_ENCODER cpu'),
@@ -100,7 +102,7 @@ def live():
     return bool(CON and CON.is_terminal and os.environ.get('VF_PLAIN') != '1')
 
 
-GLYPH = {'ok  ': '✔', 'warn': '!', 'FAIL': '✘', 'info': 'i', 'hint': '→', 'next': '→'}
+GLYPH = {'ok  ': '✔', 'warn': '!', 'FAIL': '✘', 'info': 'i', 'hint': '→', 'next': '→', 'no  ': '✘'}
 
 
 def _line(style, mark, msg):
@@ -126,6 +128,11 @@ class UsageError(Exception):
 
 def fail(msg):
     _line('bold red', 'FAIL', msg)
+
+
+def mark_line(status, msg):
+    """A yes / partial / no row (vf setup): green tick, yellow !, red cross; `ok  ` / `warn` / `no  ` in logs."""
+    _line(*{'yes': ('green', 'ok  '), 'partial': ('yellow', 'warn'), 'no': ('red', 'no  ')}[status], msg)
 
 
 def info(msg):

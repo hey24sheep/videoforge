@@ -139,6 +139,34 @@ def doctor(log=print, as_json=False):
     """Every part videoforge uses, in three tiers: core (needed to render at all; a FAIL here = exit 1), GPU (speed:
     without it vf renders on the CPU, slowly) and AI (needed to make new voices, frames, clips). Optional parts are
     listed as 'opt'. Every line that is not ok carries the fix."""
+    rows, verdict = doctor_rows()
+    core_ok = verdict['render']
+    if as_json:
+        import json
+        print(json.dumps(dict(checks=rows, ready=verdict), indent=1))
+        return 0 if core_ok else 1
+    log('videoforge doctor')
+    for tier, title in (('core', 'core: needed to render'), ('gpu', 'GPU: speed (else CPU, slow)'),
+                        ('ai', 'AI: new voices, keyframes, clips'),
+                        ('jobs', 'background jobs (--detach, GUI, MCP): the thermal guard')):
+        log(f'  {title}')
+        for r in rows:
+            if r['tier'] == tier:
+                log(_wrap(f"  {r['status']:4s} {r['what']}" + (f"  ({r['detail']})" if r['detail'] else ''), 7))
+                if r['fix']:
+                    log(_wrap(f"       fix: {r['fix']}", 12))
+    log(f"  info encoder for build/cut: {verdict['encoder']} (VF_ENCODER={os.environ.get('VF_ENCODER', 'auto')}); "
+        f"{verdict['jobs_running']} job(s) running")
+    yes = lambda b: 'yes' if b else 'no'
+    log(f"doctor: render {yes(verdict['render'])} · GPU speed {yes(verdict['gpu_render'])} · "
+        f"AI stages {yes(verdict['ai'])} · background jobs {yes(verdict['jobs'])}")
+    if not (verdict['ai'] and verdict['jobs']):
+        log('next: vf setup  (scans this machine: what it can run, where the AI folders are, settings to fix)')
+    return 0 if core_ok else 1
+
+
+def doctor_rows(gpu_probe=True):
+    """(rows, verdict) for vf doctor and vf setup. gpu_probe=False skips the NVENC test encode (a GPU job is running)."""
     rows = []
 
     def item(tier, good, what, detail='', fix='', optional=False):
@@ -171,14 +199,18 @@ def doctor(log=print, as_json=False):
             q = ''
     item('gpu', bool(q), 'NVIDIA GPU', q or ('nvidia-smi failed' if smi else 'nvidia-smi not on PATH'),
          'install the NVIDIA driver (8 GB+ VRAM card); CPU-only renders work, AI stages do not')
-    try:
-        r = subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=black:s=256x256:d=0.2', '-c:v',
-                            'hevc_nvenc', '-f', 'null', '-'], capture_output=True, text=True, timeout=60)
-        err = ' '.join((r.stderr or '').split())
-        item('gpu', r.returncode == 0, 'NVENC encoder', err[:70] + ('...' if len(err) > 70 else ''),
-             'needs an NVIDIA GPU + an ffmpeg built with NVENC; else libx264/libx265 are used (VF_ENCODER)')
-    except Exception as e:
-        item('gpu', False, 'NVENC encoder', str(e)[:70], 'install ffmpeg 7+')
+    if not gpu_probe:
+        rows.append(dict(tier='gpu', status='warn', what='NVENC encoder', detail='not tested: a GPU job is running',
+                         fix='run again when the job ends'))
+    else:
+        try:
+            r = subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=black:s=256x256:d=0.2', '-c:v',
+                                'hevc_nvenc', '-f', 'null', '-'], capture_output=True, text=True, timeout=60)
+            err = ' '.join((r.stderr or '').split())
+            item('gpu', r.returncode == 0, 'NVENC encoder', err[:70] + ('...' if len(err) > 70 else ''),
+                 'needs an NVIDIA GPU + an ffmpeg built with NVENC; else libx264/libx265 are used (VF_ENCODER)')
+        except Exception as e:
+            item('gpu', False, 'NVENC encoder', str(e)[:70], 'install ffmpeg 7+')
     from . import enc
     try:
         from .gen.bridge import GEN_PY
@@ -224,26 +256,7 @@ def doctor(log=print, as_json=False):
     jobs_ok = all(r['status'] == 'ok' for r in rows if r['tier'] == 'jobs')
     verdict = dict(render=core_ok, gpu_render=core_ok and gpu_ok, ai=core_ok and gpu_ok and ai_ok, jobs=jobs_ok,
                    encoder=enc.name(), jobs_running=len(running))
-    if as_json:
-        import json
-        print(json.dumps(dict(checks=rows, ready=verdict), indent=1))
-        return 0 if core_ok else 1
-    log('videoforge doctor')
-    for tier, title in (('core', 'core: needed to render'), ('gpu', 'GPU: speed (else CPU, slow)'),
-                        ('ai', 'AI: new voices, keyframes, clips'),
-                        ('jobs', 'background jobs (--detach, GUI, MCP): the thermal guard')):
-        log(f'  {title}')
-        for r in rows:
-            if r['tier'] == tier:
-                log(_wrap(f"  {r['status']:4s} {r['what']}" + (f"  ({r['detail']})" if r['detail'] else ''), 7))
-                if r['fix']:
-                    log(_wrap(f"       fix: {r['fix']}", 12))
-    log(f"  info encoder for build/cut: {enc.name()} (VF_ENCODER={os.environ.get('VF_ENCODER', 'auto')}); "
-        f"{len(running)} job(s) running")
-    yes = lambda b: 'yes' if b else 'no'
-    log(f"doctor: render {yes(verdict['render'])} · GPU speed {yes(verdict['gpu_render'])} · "
-        f"AI stages {yes(verdict['ai'])} · background jobs {yes(verdict['jobs'])}")
-    return 0 if core_ok else 1
+    return rows, verdict
 
 
 # ------------------------------------------------------------------ new episode scaffold

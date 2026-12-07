@@ -32,7 +32,7 @@ NVIDIA GPU, ~12 min on CPU only):
 ```bash
 git clone https://github.com/hey24sheep/videoforge.git && cd videoforge
 pip install -e ".[gpu]"                                   # adds the `vf` command; no NVIDIA GPU (or macOS): pip install -e .
-vf doctor                                                 # what is ready, each problem with its fix
+vf setup                                                  # scan this machine: what it can run, AI folders, settings to fix
 vf build series/demo/ep01 --formats short --preview       # -> series/demo/ep01/out/*_short_preview.mp4
 vf gui                                                    # the same, in the browser, step by step
 ```
@@ -230,6 +230,7 @@ server on (port 8085): `vf thermal` uses it when it answers (`VF_TEMP_LHM`).
 
 ```bash
 vf                                                             # the commands, grouped
+vf setup                                                       # hardware, what it can run, AI folders found; --apply saves fixes
 vf doctor                                                      # core, GPU and AI parts, each with its fix
 vf status                                                      # running and recent jobs (--watch: live)
 vf lint  series/demo/ep01/episode.yaml               # spec check, no GPU
@@ -333,7 +334,10 @@ same background jobs as `--detach`, so the terminal, the GUI and an MCP agent al
   failed, blocked) and its preview: lint findings, the voice takes with players, the zoomable keyframe sheet, a video
   player per format, the check gates, the release files. "Continue" moves to the next checkpoint.
 - **Jobs:** running and recent jobs with progress, the live log, Stop and Restart.
-- **Setup:** `vf doctor` (each problem with its fix), temperatures, and every `VF_*` setting.
+- **Setup:** a machine scan (`vf setup`: GPU, RAM, CPU, disk, what this machine can run with the reason and fix, the AI
+  folders it found, suggested settings with an Apply button), `vf doctor`'s checks, temperatures, and every `VF_*` setting.
+  The scan only reads; it looks for AI folders in likely places (no network, removable or cloud-sync folders, no links)
+  and stops after 20 s. Apply never touches the thermal limits or the watermark, and keeps vf.config.json.bak.
 
 The rules stay: formats are chosen on every render (nothing is pre-ticked), one GPU job at a time, text encoders only
 when you tick "Allow text encoders", the watermark stays on unless you untick it. The page listens on 127.0.0.1 only.

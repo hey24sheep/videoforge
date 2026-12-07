@@ -330,6 +330,10 @@ video are NOT caveman.
 - Picks (2026-12-07): `<episode>/picks.yaml` (`vf pick`, GUI "Use this take" / "Re-roll") pins a voicedir take per line key and a
   re-roll count per shot (spec.load sets `gen.keyframe_reroll`: seeds + N*10007, best-of-N and cast re-rolls kept). No file =
   nothing changes. A kept take shows as `pending` in out/voices.json until vf voices / a build. Commit it with the episode.
+- `vf setup` (vf/setup.py, 2026-12-07): read-only machine scan + capability table (NEEDS: numbers measured on the 4060, a card
+  up to 2 GB short = partial) + safe suggestions (VF_AI_ROOT from the bounded AI-folder search, VF_PROC_VRAM_GB on < 8 GB cards);
+  `--apply [--last]` writes through config.validate, keeps vf.config.json.bak. GPU tests skipped while status.busy(). Last scan:
+  cache/setup.json (GUI Setup tab; POST /api/setup/scan runs it in a thread, GET /api/setup polls). doctor_rows() feeds both.
 - The command table is `vf/ui.py` GROUPS (overview, `vf -h`, descriptions, examples). Add a new command there.
 - Never edit vf/layers.py, render.py, gpu.py, captions.py, camera.py or enc.py for UI text: they are hashed into the
   render cache key (renderer_code), so any change re-renders every segment.

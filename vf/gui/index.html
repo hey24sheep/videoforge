@@ -281,6 +281,31 @@ audio { height: 36px; max-width: 260px; }
 .alt-n { color: var(--text-3); text-align: right; }
 .chipv.bad b { color: var(--bad, oklch(0.7 0.18 25)); }
 .chipv.ok { color: var(--accent-ink); }
+.tiles { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); }
+.tile { padding: 16px 18px; border-radius: var(--r); border: 1px solid var(--line-soft); background: var(--surface); display: grid; gap: 2px; min-width: 0; }
+.tile b { font: 700 22px/1.2 var(--display); }
+.tile .muted { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tile.warn b { color: var(--warn); }
+.feats { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); }
+.feat { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 14px 16px; border-radius: 12px; background: var(--bg-2); border: 1px solid var(--line-soft); border-left: 3px solid var(--line-soft); align-content: start; }
+.feat-yes { border-left-color: var(--ok); } .feat-partial { border-left-color: var(--warn); } .feat-no { border-left-color: var(--bad); }
+.feat-top { display: flex; justify-content: space-between; gap: 10px; align-items: start; }
+.feat-top .badge { flex-shrink: 0; white-space: nowrap; }
+.feat .ffix { font-size: 13px; color: var(--text-2); display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.feat .ffix code { word-break: break-word; }
+.feat .ffix .linkbtn { margin-left: 0; }
+.feat .names { font-size: 13px; color: var(--text-2); }
+.diff { display: grid; grid-template-columns: max-content minmax(0, auto) auto minmax(0, 1fr); gap: 4px 12px; align-items: baseline; padding: 12px 14px; border-radius: 11px; background: var(--bg-2); border: 1px solid var(--line-soft); }
+.diff .old { color: var(--text-3); text-decoration: line-through; word-break: break-all; }
+.diff .new { color: var(--accent-ink); font-weight: 650; word-break: break-all; }
+.diff .why { grid-column: 1 / -1; }
+.diff .small { font-size: 12px; margin: 6px 0 0; padding-left: 18px; color: var(--text-2); }
+.accent-card { border-color: var(--accent); }
+.chk { display: inline-flex; gap: 6px; align-items: center; font-size: 13.5px; color: var(--text-2); }
+#all table { table-layout: fixed; width: 100%; } #all td { overflow-wrap: anywhere; }
+#cfg, #cfg details { min-width: 0; max-width: 100%; } #cfg details > div { max-width: 100%; position: relative; }
+@media (max-width: 640px) { .diff { grid-template-columns: 1fr; } .diff [aria-hidden] { display: none; }
+  .tiles { grid-template-columns: 1fr 1fr; } .tile { padding: 12px 14px; } .tile b { font-size: 18px; } .tiles .tile:last-child { grid-column: 1 / -1; } }
 .kfs { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
 .kf { position: relative; margin: 0; display: grid; grid-template-rows: auto auto 1fr; align-items: start; gap: 8px; padding: 8px; border-radius: 12px; background: var(--bg-2); border: 1px solid var(--line-soft); }
 .kf.pend { border-color: var(--accent); }
@@ -922,15 +947,21 @@ function renderJobs() {
 }
 
 /* ---------- Setup ---------- */
+// One scan (vf setup --json, in the background) answers: what is this machine, what can it run, where are the AI
+// folders, which settings to change. The last scan shows at once; a missing or day-old one starts by itself.
+let setupPoll = null;
 async function renderSetup() {
   const m = $('#main');
-  m.innerHTML = `<div class="page-head"><div><h1>Setup</h1><div class="sub">Can this machine render, and how is it set up?</div></div><button class="btn" type="button" id="re">${ICON.redo}Check again</button></div>
-    <div id="verdict" class="muted">Checking this machine… (vf doctor, up to a minute)</div>
+  clearTimeout(setupPoll);
+  m.innerHTML = `<div class="page-head"><div><h1>Setup</h1><div class="sub" id="su-sub">What this machine can run, and how it is set up.</div></div>
+    <div class="row"><label class="chk" title="Also look further down under drive roots (still stops after 20 s)"><input type="checkbox" id="su-deep"> Deep search</label><button class="btn primary" type="button" id="su-go">${ICON.redo}Scan this machine</button></div></div>
+    <div id="su-prog"></div><div id="su-body"><div class="muted">Loading the last scan…</div></div>
     <div class="grid cols-2" style="margin-top:16px"><section class="card"><div class="hd"><h2>Temperatures</h2><span class="muted">jobs pause at the limit</span></div><div class="bd" id="thermal"><span class="muted">Reading sensors…</span></div></section>
-    <section class="card"><div class="hd"><h2>Everything checked</h2></div><div class="bd" id="all"><span class="muted">…</span></div></section></div>
+    <section class="card"><div class="hd"><h2>Everything checked</h2><span class="muted">vf doctor</span></div><div class="bd" id="all"><span class="muted">…</span></div></section></div>
     <section class="card" style="margin-top:16px"><div class="hd"><h2>Settings</h2><span class="muted">saved to vf.config.json; a shell variable wins over the file</span></div><div class="bd" id="cfg"><span class="muted">Loading settings…</span></div></section>`;
-  $('#re').onclick = renderSetup;
+  $('#su-go').onclick = () => startScan();
   api('/api/thermal').then(r => {
+    if (!$('#thermal')) return;
     if (!r.ok) return $('#thermal').innerHTML = `<p class="sub">${esc(r.error)}</p>`;
     const t = r.data.temps || {}, L = r.data.limits || {};
     $('#thermal').innerHTML = Object.keys(t).length
@@ -938,18 +969,86 @@ async function renderSetup() {
         + `<p class="sub">Slow down from ${L.soft} °C, pause at ${L.max} °C, resume at ${L.resume} °C.</p>`
       : `<p style="margin:0"><b>No temperature sensor reads.</b></p><p class="sub">Background jobs wait until one does (fail closed: the 80 °C limit can't be checked). Fix on Windows: install the AMD Radeon driver, or run LibreHardwareMonitor. Limits: pause at ${L.max ?? 80} °C, resume at ${L.resume ?? 70} °C.</p>`;
   });
-  api('/api/doctor').then(r => {
-    if (!r.ok) return $('#verdict').innerHTML = `<div class="card bd">${esc(r.error)}</div>`;
-    const R = r.data.ready, C = r.data.checks;
-    const v = (ok, l, d) => `<div class="v ${ok ? 'yes' : 'no'}"><span class="sub">${l}</span><b>${ok ? 'Yes' : 'No'}</b><span class="muted" style="font-size:12.5px">${d}</span></div>`;
-    const prob = C.filter(c => c.status === 'FAIL' || c.status === 'warn');
-    $('#verdict').innerHTML = `<div class="verdict">${v(R.render, 'Can render', 'core tools')}${v(R.gpu_render, 'GPU speed', 'CuPy + NVIDIA GPU')}${v(R.ai, 'AI stages', 'venvs + models')}${R.jobs !== undefined ? v(R.jobs, 'Background jobs', 'temperature sensors') : ''}
-      <div class="v"><span class="sub">Encoder</span><b style="font-size:15px">${esc(R.encoder)}</b><span class="muted" style="font-size:12.5px">${R.jobs_running} job(s) running</span></div></div>
-      ${prob.length ? `<section class="card" style="margin-top:16px"><div class="hd"><h2>To fix</h2><span class="muted">${prob.length} item(s)</span></div><div class="bd"><ul class="find">${prob.map(c => `<li><span class="badge ${c.status === 'FAIL' ? 'b-bad' : 'b-warn'}">${c.status === 'FAIL' ? 'Missing' : 'Look at'}</span><span><b>${esc(c.what)}</b> <span class="muted">${esc(c.detail)}</span></span>${c.fix ? `<span class="fix">Fix: <code>${esc(c.fix)}</code></span>` : ''}</li>`).join('')}</ul></div></section>` : ''}`;
-    const TIER = {core: 'Needed to render', gpu: 'GPU speed', ai: 'AI stages'};
-    $('#all').innerHTML = Object.entries(TIER).map(([k, l]) => `<details ${k === 'core' ? 'open' : ''}><summary>${l}</summary><table><tbody>${C.filter(c => c.tier === k).map(c => `<tr><td style="width:90px">${({ok: '<span class="badge b-ok">OK</span>', FAIL: '<span class="badge b-bad">Missing</span>', warn: '<span class="badge b-warn">Look at</span>', opt: '<span class="badge b-idle">Optional</span>'})[c.status] || esc(c.status)}</td><td>${esc(c.what)}<div class="muted" style="font-size:12px">${esc(c.detail)}</div></td></tr>`).join('')}</tbody></table></details>`).join('');
-  });
   loadConfig();
+  const st = await api('/api/setup');
+  if (!st.ok) return $('#su-body').innerHTML = `<p class="sub">${esc(st.error || 'No answer from vf gui.')}</p>`;
+  if (st.running) return watchScan();
+  if (!st.result || (st.age ?? 1e9) > 86400) return startScan();
+  showScan(st);
+}
+
+async function startScan() {
+  const go = $('#su-go'); if (go) go.disabled = true;
+  const r = await api('/api/setup/scan', {deep: !!$('#su-deep')?.checked});
+  if (!r.ok) { if (go) go.disabled = false; return toast(r.error || 'The scan did not start.', 'bad'); }
+  watchScan();
+}
+
+async function watchScan() {
+  const go = $('#su-go'); if (go) go.disabled = true;
+  const st = await api('/api/setup');
+  if (!$('#su-prog')) return;   // left the page
+  if (st.running) {
+    const s = st.step, pct = s ? 100 * (s.i - 1) / s.n : null;
+    $('#su-prog').innerHTML = `<section class="card scan-card"><div class="bd"><div class="prog big"><div class="bar" role="progressbar" aria-label="Scanning this machine" ${pct !== null ? `aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(pct)}"` : ''}><div class="fill ${pct === null ? 'indet' : ''}" style="width:${pct ?? 35}%"></div></div>
+      <div class="meta"><span>${s ? `Scanning: ${esc(s.name)}` : 'Starting the scan…'}</span><span>${s ? `step ${s.i} of ${s.n}` : ''}</span></div></div>
+      <p class="sub" style="margin:10px 0 0">Read-only: hardware, ffmpeg, installed parts, and likely folders for the AI venvs and models. Up to ~30 s.</p></div></section>`;
+    setupPoll = setTimeout(watchScan, 700);
+    return;
+  }
+  $('#su-prog').innerHTML = '';
+  if (go) go.disabled = false;
+  if (st.error) toast('The scan stopped: ' + st.error, 'bad');
+  showScan(st);
+}
+
+function showScan(st) {
+  const R = st.result;
+  if (!R || !$('#su-body')) return;
+  const M = R.machine, can = R.can || [], sug = R.suggest || [], S = R.search;
+  const ready = can.filter(c => c.status === 'yes').length;
+  $('#su-sub').innerHTML = `Last scan ${esc(ago(st.age))} ago · <b>${ready} of ${can.length}</b> features ready here`;
+  const nv = (M.gpus || []).filter(g => g.vendor === 'NVIDIA' && g.vram_gb);
+  const repo = (M.disks || []).find(d => d.repo) || (M.disks || [])[0];
+  const tile = (label, big, sub, tone = '') => `<div class="tile ${tone}"><span class="sub">${label}</span><b>${big}</b><span class="muted">${sub}</span></div>`;
+  const tiles = [
+    tile('Graphics', nv.length ? esc(nv[0].vram_gb + ' GB') : 'No NVIDIA', nv.length ? esc(nv[0].name) : esc((M.gpus || []).map(g => g.name).join(', ') || 'none found'), nv.length ? '' : 'warn'),
+    tile('Memory', M.ram_gb ? esc(Math.round(M.ram_gb) + ' GB') : '?', M.ram_free_gb ? `${Math.round(M.ram_free_gb)} GB free now` : 'RAM'),
+    tile('Processor', esc(M.cores + ' threads'), esc(M.cpu || '')),
+    tile('Disk', repo ? esc(repo.free_gb + ' GB') : '?', repo ? `free at ${esc(repo.path)}${repo.free_gb < 40 ? ' · tight: ~150 GB for models + cache' : ''}` : '', repo && repo.free_gb < 40 ? 'warn' : ''),
+    tile('System', esc(M.os), esc('ffmpeg ' + (M.ffmpeg || 'not found'))),
+  ].join('');
+  const PILL = {yes: ['b-ok', 'Ready'], partial: ['b-warn', 'Partly'], no: ['b-bad', 'Not here']};
+  const order = {yes: 0, partial: 1, no: 2};
+  const groups = [];   // the same verdict, reason and fix once (every AI stage on a machine without the venvs)
+  can.forEach(c => { const g = groups[groups.length - 1]; if (g && g[0].status === c.status && g[0].why === c.why && g[0].fix === c.fix) g.push(c); else groups.push([c]); });
+  const capHTML = groups.map(g => { const c = g[0], [cl, l] = PILL[c.status];
+    return `<li class="feat feat-${c.status}"><div class="feat-top"><b>${g.length > 1 ? `${g.length} features` : esc(c.feature)}</b><span class="badge ${cl}">${l}</span></div>${g.length > 1 ? `<span class="names">${g.map(x => esc(x.feature)).join(' · ')}</span>` : ''}<span class="sub">${esc(c.why)}</span>${c.fix ? `<span class="ffix">Fix: <code>${esc(c.fix)}</code><button class="linkbtn" type="button" data-copy="${esc(c.fix)}" aria-label="Copy the fix">Copy</button></span>` : ''}</li>`; }).join('');
+  const sugHTML = sug.length ? `<section class="card accent-card" style="margin-top:16px"><div class="hd"><h2>Suggested settings</h2><span class="muted">${sug.length} change${sug.length > 1 ? 's' : ''} · saved to vf.config.json, the old file kept as .bak</span></div><div class="bd stack">
+      ${sug.map(x => `<div class="diff"><span class="mono name">${esc(x.name)}</span><span class="mono old">${esc(x.current)}</span><span aria-hidden="true">→</span><span class="mono new">${esc(x.value)}</span><span class="sub why">${esc(x.why)}</span>${(x.also || []).length ? `<details class="why"><summary>${x.also.length} paths follow it</summary><ul class="mono small">${x.also.map(t => `<li>${esc(t)}</li>`).join('')}</ul></details>` : ''}</div>`).join('')}
+      <div class="row"><button class="btn primary" type="button" id="su-apply">Apply ${sug.length === 1 ? 'this setting' : `these ${sug.length} settings`}</button><span class="sub">Never touches the thermal limits or the watermark.</span></div></div></section>`
+    : `<p class="sub" style="margin:16px 0 0">Settings: nothing to change.</p>`;
+  const found = S ? `<section class="card" style="margin-top:16px"><div class="hd"><h2>AI folders</h2><span class="muted">looked in ${S.folders_looked} folders in ${S.seconds} s${S.timed_out ? ' (stopped at 20 s: try Deep search or set VF_AI_ROOT)' : ''}</span></div><div class="bd">
+      ${S.found.length ? `<ul class="find">${S.found.map(f => `<li><span class="badge ${Object.values(f.venvs).some(Boolean) ? 'b-ok' : 'b-idle'}">${Object.values(f.venvs).filter(Boolean).length} venvs</span><span><b class="mono">${esc(f.path)}</b><span class="muted"> · ${esc(Object.entries(f.venvs).filter(([, v]) => v).map(([k]) => k).join(', ') || 'no venvs')}${f.has_models ? ` · ${f.models.length} model folder(s)` : ''}</span></span></li>`).join('')}</ul>`
+        : `<p class="sub" style="margin:0">No AI folder (tools/envs or models/hf) in ${esc(S.searched.join(', '))}. Install with <code>setup/install.ps1</code>, or set <code>VF_AI_ROOT</code> below if it lives somewhere else.</p>`}</div></section>` : '';
+  $('#su-body').innerHTML = `${M.busy?.length ? `<p class="sub" style="color:var(--warn)">A GPU job was running during this scan (${esc(M.busy.join(', '))}): GPU tests were skipped.</p>` : ''}
+    <div class="tiles">${tiles}</div>
+    <section class="card" style="margin-top:16px"><div class="hd"><h2>What this machine can do</h2><span class="muted">${ready} ready · ${can.filter(c => c.status === 'partial').length} partly · ${can.filter(c => c.status === 'no').length} not here</span></div>
+      <div class="bd"><ul class="feats">${capHTML}</ul><p class="sub" style="margin:12px 0 0">Ready = the venv is there and the card and RAM fit; <b>Everything checked</b> below shows each install. Needs are measured on an RTX 4060 8 GB laptop; other cards are untested.</p></div></section>
+    ${sugHTML}${found}`;
+  $('#su-body').querySelectorAll('[data-copy]').forEach(b => b.onclick = () => navigator.clipboard?.writeText(b.dataset.copy).then(() => toast('Copied', 'ok'), () => toast('Copy failed: select the text instead', 'bad')));
+  const ap = $('#su-apply');
+  if (ap) ap.onclick = async () => {
+    ap.disabled = true;
+    const r = await api('/api/setup/apply', {});
+    const notes = (r.applied || []).map(x => x.note).filter(Boolean);
+    r.ok ? toast('Settings saved', 'ok', notes.join(' ') || 'New vf commands use them. Scanning again…') : toast(r.error || 'Not saved.', 'bad');
+    loadConfig();
+    if (r.ok) startScan(); else ap.disabled = false;
+  };
+  const C = R.doctor || [];
+  const TIER = {core: 'Needed to render', gpu: 'GPU speed', ai: 'AI stages', jobs: 'Background jobs'};
+  $('#all').innerHTML = Object.entries(TIER).map(([k, l]) => `<details ${k === 'core' ? 'open' : ''}><summary>${l}</summary><table><tbody>${C.filter(c => c.tier === k).map(c => `<tr><td style="width:90px">${({ok: '<span class="badge b-ok">OK</span>', FAIL: '<span class="badge b-bad">Missing</span>', warn: '<span class="badge b-warn">Look at</span>', opt: '<span class="badge b-idle">Optional</span>'})[c.status] || esc(c.status)}</td><td>${esc(c.what)}<div class="muted" style="font-size:12px">${esc(c.detail)}</div>${c.fix ? `<div class="sub" style="font-size:12.5px">Fix: <code>${esc(c.fix)}</code></div>` : ''}</td></tr>`).join('')}</tbody></table></details>`).join('');
 }
 const SAFETY = /^VF_(TEMP_|THERMAL$|NO_CACHE$)/;
 async function loadConfig() {
