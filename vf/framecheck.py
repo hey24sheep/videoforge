@@ -107,7 +107,7 @@ def _video(yaml_path, video):
     c = [p for _, p in renders(os.path.join(os.path.dirname(os.path.abspath(yaml_path)), 'out'))]
     if not c:
         raise UsageError('no rendered episode video under out/: run vf build first, or pass --video <file.mp4>')
-    return max(c, key=os.path.getmtime)   # the newest format's render; a final over its preview (as vf check)
+    return max(c, key=os.path.getmtime)   # the newest format's render (as vf check)
 
 
 def grids(yaml_path, video=None, out_dir=None, log=print):

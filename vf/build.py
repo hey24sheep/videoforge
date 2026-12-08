@@ -200,12 +200,13 @@ def _unregister_build():
 
 
 def renders(o, formats=None):
-    """[(format, newest render)] under out/ o: a final over a preview, never a release (_FULL) or phone copy."""
+    """[(format, newest render)] under out/ o: final or preview, never a release (_FULL), phone copy or .part file."""
     files = [f for f in (os.listdir(o) if os.path.isdir(o) else []) if f.endswith('.mp4')
              and not f.endswith('_phone.mp4') and not f.endswith('.part.mp4') and '_FULL' not in f]
     vids = []
     for fmt in (formats or S.FORMATS):
-        pick = [f for f in files if f.endswith(f'_{fmt}.mp4')] or [f for f in files if f.endswith(f'_{fmt}_preview.mp4')]
+        pick = [f for f in files if f.endswith(f'_{fmt}.mp4') or f.endswith(f'_{fmt}_preview.mp4')]   # newest: a
+        # preview built after a final is what the edit changed (and what out/timeline.json now describes)
         if pick:
             vids.append((fmt, os.path.join(o, max(pick, key=lambda f: os.path.getmtime(os.path.join(o, f))))))
     return vids
@@ -545,7 +546,7 @@ def main(argv=None):
     b.add_argument('--preview', action='store_true', help='half size, 30 fps: a quick review render')
     b.add_argument('--force', action='store_true',
                    help='write the video even with lint, layout or QC errors (they are still printed)')
-    b.add_argument('--no-cache', action='store_true', help='ignore the memo disk caches: renders, mixes, voices and every cached step are recomputed (hours if AI steps go through it; K6 clips already on disk are kept)')
+    b.add_argument('--no-cache', action='store_true', help='ignore the memo disk caches: renders, mixes, voices and every cached step are recomputed (hours if AI steps go through it; K6 clips, finished K6 clips and InfiniteTalk takes already on disk are kept)')
     b.add_argument('--no-watermark', action='store_true', help=wm_help)
     b.add_argument('--allow-encode', action='store_true', help=enc_help)
     _detachable(b)

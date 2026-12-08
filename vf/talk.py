@@ -238,12 +238,21 @@ def _generate(spec, s, g, lines, log, w0_max=None, seed_add=0, plan_only=False):
             if not os.path.exists(clip):
                 _act(spec, s, g, lines, log, w0, w1, gen_track, prompt, seed, sc, tk, clip)
     an = clip[:-4] + '.mouth.json'
-    if not os.path.exists(an):
+    if not _readable(an):
         from .fhash import key_lock
         with key_lock(an):
-            if not os.path.exists(an):
+            if not _readable(an):
                 _analyse(lines, w0, w1, clip, an)
     return clip, w0, w1, json.load(open(an))
+
+
+def _readable(p):
+    """The mouth analysis exists and parses (an older analyser killed mid-write left a truncated file)."""
+    try:
+        json.load(open(p))
+        return True
+    except (OSError, ValueError):
+        return False
 
 
 def _act(spec, s, g, lines, log, w0, w1, gen_track, prompt, seed, sc, tk, clip):

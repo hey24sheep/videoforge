@@ -116,7 +116,7 @@ def _job(name, argv, env=None, gpu=True):
           ([] if gpu else ['--no-slot'])   # a CPU job may run beside a GPU job
     for k, v in (env or {}).items():
         cmd += ['--env', f'{k}={v}']
-    p = subprocess.run(cmd + ['--'] + argv, cwd=ROOT, capture_output=True, text=True)
+    p = subprocess.run(cmd + ['--'] + [str(a) for a in argv], cwd=ROOT, capture_output=True, text=True)
     out = p.stdout + p.stderr
     m = re.search(r'started (\S+)', out)
     if not m:

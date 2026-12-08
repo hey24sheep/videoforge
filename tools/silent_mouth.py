@@ -88,7 +88,8 @@ def analyse(clip, audio, out):
     m, op, sp, db, fps = frames(clip, audio)
     seen = ~getattr(M.mouth_curve, 'nan', np.zeros(len(m), bool))
     json.dump(dict(fps=fps, mouth=[round(float(x), 5) for x in m], open=[bool(x) for x in op],
-                   speech=[bool(x) for x in sp], seen=[bool(x) for x in seen]), open(out, 'w'))
+                   speech=[bool(x) for x in sp], seen=[bool(x) for x in seen]), open(out + '.part', 'w'))
+    os.replace(out + '.part', out)   # a killed analyser leaves no truncated json for vf/talk.py to trust
 
 
 if __name__ == '__main__':

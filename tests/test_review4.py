@@ -35,19 +35,47 @@ def test_failed_join_leaves_no_final_file(tmp_path, monkeypatch):
     assert not os.path.exists(out)
 
 
-def test_renders_prefer_a_final_and_framecheck_matches(tmp_path):
+def test_renders_pick_the_newest_and_framecheck_matches(tmp_path):
     o = tmp_path / 'out'
     o.mkdir()
     for i, n in enumerate(['ep_short.mp4', 'ep_short_preview.mp4', 'ep_short_FULL.mp4', 'ep_short.part.mp4']):
         (o / n).write_bytes(b'x')
-        os.utime(o / n, (time.time() + i, time.time() + i))   # the preview is newer than the final
-    assert build.renders(str(o)) == [('short', str(o / 'ep_short.mp4'))]
+        os.utime(o / n, (time.time() + i, time.time() + i))   # a preview built after the final
+    assert build.renders(str(o)) == [('short', str(o / 'ep_short_preview.mp4'))]
     (tmp_path / 'episode.yaml').write_text('shots: []\n')
-    assert framecheck._video(str(tmp_path / 'episode.yaml'), None) == str(o / 'ep_short.mp4')
+    assert framecheck._video(str(tmp_path / 'episode.yaml'), None) == str(o / 'ep_short_preview.mp4')
+    os.utime(o / 'ep_short.mp4', (time.time() + 9, time.time() + 9))   # then a final
+    assert build.renders(str(o)) == [('short', str(o / 'ep_short.mp4'))]
     for f in o.iterdir():
         f.unlink()
     with pytest.raises(UsageError):   # exit 2, not an internal error
         framecheck._video(str(tmp_path / 'episode.yaml'), None)
+
+
+def test_mcp_release_cut_passes_text_arguments(tmp_path, monkeypatch):
+    from vf import mcp_server as M
+    seen = []
+
+    def run(cmd, **kw):
+        assert all(isinstance(a, str) for a in cmd), cmd
+        seen.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, 'started job cut_x', '')
+    monkeypatch.setattr(M.subprocess, 'run', run)
+    monkeypatch.setattr(M, '_running', lambda: None)
+    ep = tmp_path / 'series' / 's' / 'ep01'
+    ep.mkdir(parents=True)
+    (ep / 'episode.yaml').write_text('shots: []\n')
+    monkeypatch.setattr(M, 'ROOT', str(tmp_path))
+    M.release_cut(str(ep / 'episode.yaml'), 'short', phone_mb=28.0)
+    assert seen and '28.0' in seen[0]
+
+
+def test_talk_reanalyses_a_truncated_mouth_file(tmp_path):
+    p = tmp_path / 'c.mouth.json'
+    p.write_text('{"fps": 25, "mouth": [0.1')
+    assert not talk._readable(str(p))
+    p.write_text('{"fps": 25}')
+    assert talk._readable(str(p))
 
 
 def test_talk_settings_key_only_when_changed(tmp_path, monkeypatch):

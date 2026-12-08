@@ -1,6 +1,10 @@
 # videoforge changelog
 
 ## Unreleased
+- MCP `release_cut` works again (its phone size reached the job runner as a number and every call failed).
+- `vf check` and `vf framecheck` check the newest render of a format: a preview built after a final is checked, not
+  the older final.
+- A talk shot re-analyses a mouth file left truncated by a killed analyser (it is now written atomically).
 - Synth sounds re-make when a generator (`rain`, `piano`, ...) or its helpers change: code keys now follow the vf
   functions held in a dispatch table. Synth wavs re-make once.
 - `--formats short,short` (CLI and MCP) counts once; before, it rendered twice and made landscape clips.
