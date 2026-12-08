@@ -372,6 +372,7 @@ def scenes(shots):
         prev = sid
     for s in gen:
         src = s.get('image_from') or (s['gen'] if isinstance(s['gen'], dict) else {}).get('image_from')
+        src = None if src is None else str(src)   # shot ids are strings (shots_of); a yaml `image_from: 3` is an int
         if src in par and not explicit[s['id']] and not explicit[src]:
             par[root(s['id'])] = root(src)
     return {sid: ('scene:' + explicit[sid]) if explicit[sid] else 'run:' + root(sid) for sid in par}

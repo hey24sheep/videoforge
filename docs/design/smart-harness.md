@@ -172,7 +172,8 @@ heal:   {s03: off}  |  {s03: {deny: [escalate], mode: report}}
 - fastwan per clip: 3 x 46.6 s x (L/13)^1.82 + 5 s decode + 14 s load, scaled by 4/threads (exponent derived from benchmarks.md; scaling is an estimate)
 - talk: about 8 min per shot; keyframe: 12 s
 - finishing: 30 s per clip on GPU, 2 s on CPU
-- render: GPU 41 s cold per 60 s; CPU preview 5.8 s per video second (4 jobs), CPU final 223 s per video second
+- render: GPU 41 s cold per 60 s; CPU preview 10.5 s per video second with one render job (the default; the demo, 2026-12-08), ~2.9x faster with
+  `VF_RENDER_JOBS=4`, CPU final 223 s per video second
 - expected re-rolls: 1 + p_fail x retries, with p_fail taken from earlier heal.json files (default 0.3, est)
 
 **Precedence.** Explicit shot gen > picks `clips` pin > plan.yaml > episode/series gen defaults (only for keys that neither sets) > engine defaults. This merge goes in `spec.load` next to `picks.apply_keyframes`.

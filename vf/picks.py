@@ -284,6 +284,11 @@ def main(argv):
             if k:   # the take you watched: the pin keeps its window and act-mode heal (as vf cut's pins do)
                 if not a.window and isinstance(k.get('window'), list) and len(k['window']) == 2:
                     val['window'] = [int(x) for x in k['window']]
+                from .stages import _raw_rec   # the release freeze (vf cut's src/raw) stays with your pin
+                src = _raw_rec(k['clip']).get('raw') if isinstance(k.get('clip'), str) else None
+                raw = _raw_rec(k['raw']).get('raw') if isinstance(k.get('raw'), str) else None
+                if src and raw:
+                    val.update(src=src, raw=raw)
                 h = k.get('heal_applied')
                 if isinstance(h, dict):
                     val['heal'] = h

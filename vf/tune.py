@@ -83,11 +83,12 @@ def load(series_dir):
     for sect, defs in (('th_extra', thd), ('weights', WEIGHTS)):
         v = d.get(sect)
         if isinstance(v, dict):
-            m = {k: _clamp(x, defs[k]) for k, x in v.items() if k in defs and isinstance(x, (int, float))}
+            m = {k: _clamp(x, defs[k]) for k, x in v.items()
+                 if k in defs and isinstance(x, (int, float)) and not isinstance(x, bool)}
             if m:
                 out[sect] = m
     lad = d.get('ladder')
-    if isinstance(lad, list) and sorted(lad) == sorted(LADDER):
+    if isinstance(lad, list) and all(isinstance(x, str) for x in lad) and sorted(lad) == sorted(LADDER):
         out['ladder'] = list(lad)
     w = _words_ok(d.get('words'))
     if w:

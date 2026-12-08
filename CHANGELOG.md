@@ -1,6 +1,12 @@
 # videoforge changelog
 
 ## Unreleased
+- An edited shot's new take no longer gets the released take's heal or window replayed on it, and a replayed lock
+  keeps the 5 % crop limit (a hand or older pin could mirror the frame edges past it).
+- `vf pick clip` of a released take keeps the release freeze (`src`/`raw`); a hand-edited tuning.yaml with a
+  non-name in `ladder:` or a true/false weight is ignored instead of stopping lint, plan and builds.
+- Numeric ids: `vf keyframes` colour warnings and an int `image_from:` scene link work. CPU render figures in the
+  docs match `vf plan` (one job 10.5 s per video second).
 - A `vf cut` pin uses its released clip only while the shot still makes the same raw take (`raw:` in the pin): an
   edit to the shot's length, speed, steps or size is no longer ignored after a release (it was, since `src:`).
 - `vf check` handles numeric shot ids (it stopped with a format error, and the colour checks were skipped).

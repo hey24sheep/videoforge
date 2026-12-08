@@ -736,7 +736,7 @@ def main(argv=None):
         from . import checks   # a keyframe far off its scene's colour: re-roll it now, before any clip is made
         try:
             odd = [r for r in checks.keyframe_outliers(checks.shots_of(a.episode), spec['root'],
-                                                       {s['id']: p for s, p in got}) if not r['ok']]
+                                                       {str(s['id']): p for s, p in got}) if not r['ok']]
         except Exception as e:   # advice only: never stops the keyframes stage
             odd = []
             ui.warn(f'keyframe colour check skipped: {e}')

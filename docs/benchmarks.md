@@ -24,6 +24,8 @@ key frames or AI clips (those need the GPU, except `fastwan` below).
 | Audio mix | 13.1 s | | | music, rain bed, 6 effects, 8 lines, ducking, loudness |
 | Preview render (540x960, 30 fps), empty cache, one shot at a time | 751.7 s | 0.70 GB | 30 % | 16.7 s per video second |
 | Same, `VF_RENDER_JOBS=4` | 263.2 s | 1.87 GB | 81 % | 2.9x faster; 5.8 s per video second |
+| series/demo ep01 preview (60 s, no AI shots), one job, measured twice later | 624-634 s | | | 10.4-10.6 s per video second (`vf plan` uses 10.5) |
+| Same, `VF_RENDER_JOBS=4` (a review run) | 231.6 s | | | 3.9 s per video second (`vf plan`: 10.5 / 2.9 = 3.6) |
 | Final render (1080x1920, 60 fps), one shot | 1336.9 s for 6 s | | | ~223 s per video second, ~2.6 h for the episode one shot at a time; stopped |
 
 CPU renders were not bit-identical run to run (two-shot test: four renders, four different video checksums, the

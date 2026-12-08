@@ -500,6 +500,12 @@ def _heal_replay(spec, s, take, applied, log):
     the episode now sets `grade:` or the shot `grade: false`), no new decision. -> (take, grade or None)."""
     from . import clipqc, heal
     rep = [a for a in applied.get('repair') or [] if heal.RUNGS.get(a) in ('R1', 'R2')]
+    if 'lock' in rep:   # the 5 % crop limit holds on a replay too (a hand pin, or an older pin without `raw`)
+        need = clipqc.lock_crop(take['qc'], int(applied.get('k0') or 0))
+        if need is None or need > heal.LOCK_CAP:
+            rep.remove('lock')
+            log(f"    {s['id']}: pinned lock not replayed (needs a {need if need is None else f'{need:.1%}'} crop, "
+                f"limit {heal.LOCK_CAP:.0%})")
     if rep:
         take = dict(take, out=clipqc.heal_repair(take['out'], take['qc'], [dict(action=a) for a in rep],
                                                  int(applied.get('k0') or 0), heal.LOCK_CAP))
@@ -666,6 +672,13 @@ def _raw_rec(path):
     except (TypeError, ValueError):   # another drive (Windows) or no path
         return {}
     return {} if rel.startswith('..') or os.path.isabs(rel) else {'raw': rel.replace(os.sep, '/')}
+
+
+def _edited(pin, take):
+    """True when a vf cut pin names the raw take it released (`raw`) and this build made another one: the shot was
+    edited (length, speed, steps, size), so the pin's heal and window do not apply to the new take."""
+    r = pin.get('raw') if isinstance(pin, dict) else None
+    return bool(r) and _cache_file(r) != os.path.abspath(take.get('raw') or '')
 
 
 def _cache_file(r):
@@ -999,7 +1012,8 @@ def generate(spec, formats, log=print, retries=None):
             if applied:   # what vf cut keeps in the pin, so a pinned rebuild replays it (_heal_replay)
                 g['_take']['heal_applied'] = applied
             _healed_candidate(g['_take'], notes, rec)
-        elif isinstance((pins.get(str(s['id'])) or {}).get('heal'), dict):   # a released healed take: replayed as is
+        elif isinstance((pins.get(str(s['id'])) or {}).get('heal'), dict) and not _edited(pins[str(s['id'])], b):
+            # a released healed take: replayed as is (an edited shot's new take gets none: it was decided for another)
             try:
                 ap = pins[str(s['id'])]['heal']
                 if b['out'] == _cache_file(pins[str(s['id'])].get('src')):   # the released clip: repairs are in it
@@ -1013,7 +1027,8 @@ def generate(spec, formats, log=print, retries=None):
             clip = b['out']
         if notes is not None:
             g['_take']['smart'] = notes
-        a = _window(b['qc'], need, jobs[i], terms, pins.get(str(s['id'])))
+        pw = pins.get(str(s['id']))
+        a = _window(b['qc'], need, jobs[i], terms, None if pw and _edited(pw, b) else pw)   # a new take: its own window
         g['_take'].update(window=[a, a + need], engine=_take_engine(jobs[i]), fp=cfp[i])   # vf cut pins these
         n_clip = b['qc'].get('frames') or 0
         span = (n_clip - a if n_clip else 0) / fps

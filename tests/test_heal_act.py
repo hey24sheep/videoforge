@@ -698,3 +698,71 @@ def test_report_mode_src_pin_gives_way_to_a_longer_shot(build, lab, monkeypatch)
     _, _, fin2, logs = build(['clean'], durs=dict(clean=1.5), picked=pinned)
     assert fin2[0][0] != fin[0][0] and os.path.basename(fin2[0][0]).startswith(f"clean_{seen[0]['seed']}_{seen[0]['frames']}")
     assert any('changed since its release' in l for l in logs)
+
+
+# ---------------------------------------------------------------- review 14
+def test_released_heal_is_not_replayed_on_an_edited_take(build, lab, monkeypatch, tmp_path):
+    T = sq._texture()
+    ramp = lambda i: i / (sq.N - 1)
+    big = sq._write(tmp_path / 'bigpan.mp4', [sq._subject(sq._view(T, tx=-0.12 * sq.W * ramp(i)), i) for i in range(sq.N)])
+    calls, orig = [], clipqc.heal_repair
+    monkeypatch.setattr(clipqc, 'heal_repair', lambda p, r, a, k0=0, cap=0.05: calls.append(
+        ([x['action'] for x in a], clipqc.lock_crop(r, k0))) or orig(p, r, a, k0, cap))
+    from vf import fhash
+
+    def clips(jobs, log=print, on_clip=None, errors=None):
+        out = []
+        for j in jobs:
+            d = os.path.join(fhash.CACHE_ROOT, 'k6')
+            os.makedirs(d, exist_ok=True)
+            p = os.path.join(d, f"pan_{j['seed']}_{j['frames']}_{j.get('steps', 0)}.mp4")
+            shutil.copyfile(big if j.get('steps') == 12 else lab['clips']['pan'], p)
+            out.append((p, 24))
+        return out
+    monkeypatch.setattr(k6, 'clips', clips)
+    spec, _, _, _ = build(['pan'], ep_gen=ACT)
+    _release(spec)
+    pinned = picks.load(spec['root'])
+    assert pinned['clips']['s0']['heal']['repair'] == ['lock']
+    calls.clear()
+    spec2, _, _, logs = build(['pan'], ep_gen=ACT, picked=pinned, pan=dict(steps=12))
+    assert any('changed since its release' in l for l in logs) and not any('replays its heal' in l for l in logs)
+    assert not any('lock' in a and c > heal.LOCK_CAP for a, c in calls)
+
+
+def test_replay_never_locks_past_the_cap(build, lab, monkeypatch, tmp_path):
+    """an older or hand pin (no raw) that asks for lock on a clip needing more than 5 %: the lock is left out"""
+    T = sq._texture()
+    ramp = lambda i: i / (sq.N - 1)
+    lab['clips']['big'] = sq._write(tmp_path / 'big.mp4',
+                                    [sq._subject(sq._view(T, tx=-0.12 * sq.W * ramp(i)), i) for i in range(sq.N)])
+    spec, _, _, logs = build(['big'], ep_gen=ACT, picked=dict(clips=dict(s0=dict(seed=1, heal=dict(repair=['lock'], k0=0)))))
+    assert any('pinned lock not replayed' in l for l in logs)
+
+
+def test_pick_of_a_released_take_keeps_the_release_freeze(tmp_path):
+    from vf import fhash
+    cache = fhash.CACHE_ROOT
+    os.makedirs(os.path.join(cache, 'k6'), exist_ok=True)
+    clip, raw = os.path.join(cache, 'k6', 'c.mp4'), os.path.join(cache, 'k6', 'r.mp4')
+    (tmp_path / 'episode.yaml').write_text('shots: [{id: s1, dur: 1, gen: {motion: x}}]\n')
+    (tmp_path / 'out').mkdir()
+    (tmp_path / 'out' / 'clip_qc.json').write_text(json.dumps(dict(s1=dict(seed=5, clip=clip, raw=raw, window=[4, 20]))))
+    assert picks.main([str(tmp_path), 'clip', 's1', '5']) == 0
+    p = picks.clip_pins(str(tmp_path))['s1']
+    assert (p['src'], p['raw'], p['window']) == ('k6/c.mp4', 'k6/r.mp4', [4, 20])
+
+
+def test_hand_edited_tuning_never_crashes(tmp_path):
+    from vf import tune
+    (tmp_path / tune.NAME).write_text(yaml.safe_dump(dict(ladder=[1] + list(tune.LADDER)[1:], weights=dict(judge_fail=True))))
+    d = tune.load(str(tmp_path))
+    assert 'ladder' not in d and 'weights' not in d
+
+
+def test_numeric_ids_in_scenes_and_keyframe_stage(tmp_path):
+    from vf import checks
+    sh = [dict(id='1', gen=True, scene=None, image_from=None, start=0), dict(id='2', gen=True, scene='x', image_from=None, start=1),
+          dict(id='3', gen=True, scene=None, image_from=1, start=2)]
+    sc = checks.scenes(sh)
+    assert sc['3'] == sc['1']                      # an int image_from still links to shot '1'
