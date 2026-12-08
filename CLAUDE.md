@@ -1,6 +1,7 @@
 # videoforge - notes for Claude sessions
 
 Generic pipeline: script -> finished 16:9 / 9:16 videos with open models on a local GPU. Read README.md first.
+Open and planned work: `docs/backlog.md` (keep it current; designs in `docs/design/`).
 Put your own rules (house style, private series, machine paths) in `CLAUDE.local.md` (gitignored), never here.
 
 ## Product rules
