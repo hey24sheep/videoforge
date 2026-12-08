@@ -235,6 +235,28 @@ def layout(spec, formats=LAYOUT_FORMATS):
     return out
 
 
+TRANSITIONS = ('fade', 'dip', 'dip_white', 'flash')   # vf/render.py scene(); any other type renders as a hard cut
+
+
+def _render_names(spec, s):
+    """Layer types, camera moves and transition types the renderer knows: a typo there fails (or cuts hard) only at
+    the render stage, after voices, keyframes and clips."""
+    from . import camera, layers
+    out, sid = [], s['id']
+    for L in s.get('layers') or []:
+        t = L.get('type') if isinstance(L, dict) else None
+        if t not in layers.DRAW:
+            out.append(('error', sid, f'layer type {t!r} is unknown; one of ' + ', '.join(sorted(layers.DRAW))))
+    cam = camera.settings(spec, s) or {}
+    if (cam.get('move', 'none') or 'none') not in camera.MOVES:
+        out.append(('error', sid, f"camera move {cam['move']!r} is unknown; one of " + ', '.join(camera.MOVES)))
+    tr = s.get('transition')
+    if isinstance(tr, dict) and tr.get('type', 'fade') not in TRANSITIONS:
+        out.append(('error', sid, f"transition type {tr['type']!r} is unknown (it would render as a hard cut); "
+                                  'one of ' + ', '.join(TRANSITIONS)))
+    return out
+
+
 def lint(spec, formats=LAYOUT_FORMATS):
     """[(level, where, message)]; level in ('error', 'warn', 'info'). `formats`: the formats whose text safe area is
     checked (() = none: vf build checks its own formats right after)."""
@@ -302,6 +324,7 @@ def lint(spec, formats=LAYOUT_FORMATS):
                                          f'speed {5.0 / s["dur"]:.2f} automatically (or shorten the shot)'))
         if s['dur'] < 0.8:
             out.append(('warn', sid, f'{s["dur"]}s is very short for a cut on Shorts'))
+        out += _render_names(spec, s)
         for Ly in s.get('layers', []):
             if Ly.get('type') == 'text' and Ly.get('in_scene'):
                 out.append(('warn', sid, f'in-scene text layer "{str(Ly.get("text"))[:30]}" floats over the frame: write it '

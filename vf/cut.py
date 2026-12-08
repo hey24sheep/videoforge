@@ -229,7 +229,7 @@ def cut(episode_yaml, skip_build=False, no_check=False, phone_mb=28.0, log=print
         for r in [root] + [os.path.dirname(p) for p in (ipath, opath) if p and os.path.isfile(p)]:
             try:
                 pin_takes(r, log)
-            except (OSError, ValueError) as e:
+            except (OSError, ValueError, TypeError, AttributeError) as e:   # a hand-edited picks.yaml
                 log(f'[cut] WARN takes not pinned in {r}: {e}')
     arch = None
     if ok and os.environ.get('VF_ARCHIVE', '1') != '0':   # every passed release keeps its rebuild record (vf/archive.py)

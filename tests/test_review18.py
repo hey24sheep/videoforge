@@ -1,0 +1,50 @@
+"""Review 18: lint catches render-name typos, vf cut survives a hand-edited picks.yaml, the watermark is on by
+default, and the caption builder splits text and cuts as documented."""
+import json, os, sys
+
+import yaml
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from vf import captions, picks, render  # noqa: E402
+from tests.test_lint_doctor import _has, _hits, _shot, _spec  # noqa: E402
+
+
+def test_lint_catches_render_name_typos():
+    bad = _shot(extra=dict(layers=[dict(type='imgae', src='x.png')], camera=dict(move='push_inn'),
+                           transition=dict(type='wipe', dur=0.5)))
+    errs = _hits(_spec([bad]), level='error')
+    assert any("layer type 'imgae'" in m for m in errs) and any("camera move 'push_inn'" in m for m in errs)
+    assert any("transition type 'wipe'" in m for m in errs)
+    ok = _shot(extra=dict(layers=[dict(type='image', src='x.png')], camera=dict(move='push_in'),
+                          transition=dict(type='dip', dur=0.5)))
+    assert not _has(_spec([ok]), 'is unknown')
+    spec = _spec([_shot()])
+    spec['camera'] = dict(move='drfit')   # an episode default reaches every shot
+    assert _has(spec, "camera move 'drfit'", level='error')
+
+
+def test_pin_takes_survives_a_hand_edited_released_row(tmp_path):
+    (tmp_path / 'out').mkdir()
+    (tmp_path / 'picks.yaml').write_text(yaml.safe_dump(dict(released=dict(s0=5))))
+    json.dump(dict(s0=dict(seed=1, job='j', window=[0, 9])), open(tmp_path / 'out' / 'clip_qc.json', 'w'))
+    assert picks.pin_takes(str(tmp_path), log=lambda *a: None) == ['s0']
+    assert picks.released(str(tmp_path))['s0'][0]['job'] == 'j'
+
+
+def test_watermark_is_on_by_default(monkeypatch):
+    monkeypatch.delenv('VF_WATERMARK', raising=False)
+    wm = render.watermark({})
+    assert wm and wm['text'] == render.WATERMARK == 'hey24sheep.com/videoforge'
+    assert render.watermark(dict(watermark=False)) is None
+    monkeypatch.setenv('VF_WATERMARK', '0')
+    assert render.watermark({}) is None
+
+
+def test_caption_chunks_and_cuts():
+    assert captions._chunks('One two three four. Five six') == ['One two three', 'four.', 'Five six']
+    spec = dict(shots=[dict(id='a', start=0.0, dur=2.0), dict(id='b', start=2.0, dur=2.0)])
+    parts = captions._to_shots(spec, 1.0, 3.0, dict(text='x'))   # across the cut: no re-fade, local times
+    assert [(s, L['at'], L['until']) for s, L in parts] == [('a', 1.0, 2.0), ('b', 0.0, 1.0)]
+    assert parts[0][1]['out'] == 0.0 and parts[1][1]['in'] == 0.0
+    parts = captions._to_shots(spec, 1.0, 2.2, dict(text='x'))   # a 0.2 s orphan tail is dropped
+    assert [s for s, _ in parts] == ['a'] and parts[0][1]['out'] > 0

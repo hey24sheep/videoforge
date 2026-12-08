@@ -139,7 +139,7 @@ engine: fastwan, motion: ...}`) and `fastwan` animates it.
 | 🎭 **Consistent characters** | A cast sheet locks each character's face across every shot and episode, checked by face similarity. |
 | 🗣️ **Acted voices** | Every line is acted several times, transcribed and scored; only a take that passes every gate is used. |
 | 👄 **Talking shots** | Audio-driven acting with lip-sync; cut points are chosen so no mouth moves without a voice. |
-| 🎥 **Film-like camera** | Eased dolly, pan, orbit and handheld moves, motion blur and 2.5D depth parallax in the compositor. |
+| 🎥 **Film-like camera** | Eased dolly, pan, orbit and handheld moves, motion blur and 2.5D depth parallax in the compositor (GPU path; the CPU fallback moves the frame flat). |
 | 🧪 **Automatic quality gates** | Smears, jitter, frozen or black frames, lip-sync offset, floating props, loudness and safe-area text. |
 | ⚡ **Cached everywhere** | AI material is made once; editing one shot re-renders only that shot (a 60 s episode: both formats in 41 s cold, ~6 s after a one-shot edit). |
 | 🎞️ **Title sequences** | 3D photo-card intros and outros with titles, a production card and a watermark, CPU only. |
@@ -460,7 +460,7 @@ Measured on one laptop: RTX 4060 Laptop 8 GB (55 W), 31 GB RAM, Windows 11. A de
 | music, ACE-Step 1.5 turbo | ~3.5 min model load, then ~11 s per 30 s of audio |
 | compositor: 60 s at 1080p60, 16:9 + 9:16 | 41 s cold, ~6 s when cached |
 | demo episode preview (60 s, 540x960), GPU + NVENC | 9 s |
-| same, CPU only (NumPy + libx264) | 12 min 44 s |
+| same, CPU only (NumPy + libx264), one job / `VF_RENDER_JOBS=4` | ~10.5 min / ~3.9 min |
 | title sequence, `vf.mograph` (12 s at 1080x1920/60, CPU) | ~4 min |
 | README showreel from scratch (15 s, 4 AI shots, 1080p60) | 14.4 min (+ ~4 min music, ~2 min key frames) |
 

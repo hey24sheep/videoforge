@@ -28,14 +28,15 @@ talking shots, lip-sync and music need the GPU.
 |---|---|---|
 | `vf lint`, script tools, editing specs | ✅ | no GPU code |
 | title sequences (`vf.mograph`) | ✅ | CPU by design, ~4 min per 12 s at 1080x1920/60 |
-| compositor in `vf build` | ⚠️ slow | NumPy instead of CUDA: ~110 s per 6 s shot vs ~1 s on the GPU (~19x slower) |
+| compositor in `vf build` | ⚠️ slow | NumPy instead of CUDA: ~10.5 s per video second on one job (`VF_RENDER_JOBS=4`: ~3.9 s) vs ~0.15 s on the GPU; camera moves without depth parallax, and stronger film grain |
 | encoding in `vf build` / `vf cut` | ✅ | libx264 / libx265 when NVENC is missing (`VF_ENCODER`) |
 | voices (Chatterbox, Kokoro) | ⚠️ slow | CPU `tts` venv (Linux; on macOS the pinned CUDA torch wheels do not install) |
 | clips with `gen: {engine: fastwan}` | ⚠️ slow | CPU `gen` venv, ~2.5 min per 2 s clip at 480x832 on 4 threads with AMX; needs a still per shot (`image:`) |
 | key frames, other clip engines (K6, LTX, Wan A14B), talking shots, lip-sync, music | ❌ | CUDA PyTorch models |
 
 The compositor falls back to NumPy by itself when CuPy cannot start; `VF_GPU=0` forces it. Measured on the
-demo episode (60 s, 540x960 preview): GPU + NVENC 9 s; CPU + libx264 12 min 44 s.
+demo episode (60 s, 540x960 preview): GPU + NVENC 9 s; CPU + libx264 ~10.5 min on one job, ~3.9 min with
+`VF_RENDER_JOBS=4` (docs/benchmarks.md; `vf plan` uses these figures).
 CPU-encoded segments get their own cache key, so they never mix with NVENC ones.
 Install steps for Linux and macOS, and the thermal setting a machine without a temperature sensor needs:
 [README: Linux / macOS, CPU only](../README.md#linux--macos-cpu-only).

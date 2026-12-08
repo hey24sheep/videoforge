@@ -130,7 +130,7 @@ def pin_takes(root, log=print):
                    **({'heal': t['heal_applied']} if isinstance(t.get('heal_applied'), dict) else {}),
                    **({'src': src, 'raw': raw} if src and raw else {}))
         if pin.get('job'):   # `released:` one pin per released clip job: each format keeps its own, edits match none
-            lst = [x for x in rel.get(sid) or [] if isinstance(x, dict)]
+            lst = [x for x in (rel.get(sid) if isinstance(rel.get(sid), list) else []) if isinstance(x, dict)]
             old, moved = clips.get(sid), False
             if isinstance(old, dict) and old.get('auto') is True:   # an older vf cut pin in `clips:` moves over
                 clips.pop(sid)

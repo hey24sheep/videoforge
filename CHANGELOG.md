@@ -1,6 +1,9 @@
 # videoforge changelog
 
 ## Unreleased
+- `vf lint` reports unknown layer types, camera moves and transition types as errors (they failed only at the render
+  stage, or an unknown transition cut hard); `vf cut` no longer stops when a hand-edited picks.yaml has a bad
+  `released:` row. The CPU compositor's differences (no depth parallax, stronger grain) are documented.
 - `vf cut` pins released takes under `released:`, keyed by the clip job they released: a release for another
   format no longer replaces the first format's pin, and an edited shot is made again with its QC re-rolls and heal
   (it was treated as pinned). A replayed lock past the 5 % crop limit is no longer recorded as applied, and
