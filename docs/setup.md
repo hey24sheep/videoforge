@@ -93,12 +93,18 @@ Weights download from Hugging Face on first use into `VF_HF_HOME` (default `<AI_
 quality video model up front, from the repo folder: `<gen python> -m vf.gen.fetch_models`. The models used are listed in
 [docs/reference.md](reference.md) (Models).
 
+`vf setup --download` fetches the video models of this machine's hardware tier up front (the same downloads, run in
+the gen venv): `base` + `fast` on `cpu` and `gpu8`, plus the Wan2.2 A14B quality model (`lora` + `gguf`) on `gpu12` and
+up. `vf setup --download --bigger` also takes the next tier's models; nothing beyond the tier is fetched unasked.
+`vf doctor` and `vf setup` show the tier, what it implies and what the next tier adds
+([design: Hardware tiers](design/smart-harness.md#hardware-tiers-owner-add-on-detail-in-p3)).
+
 ## 6. Verify the install
 
 ```powershell
 vf                                                             # the commands, grouped
 vf setup                                                       # hardware, what it can run, AI folders found; --apply saves fixes
-vf doctor                                                      # core, GPU and AI parts, each with its fix
+vf doctor                                                      # core, GPU and AI parts, each with its fix; the hardware tier
 vf status                                                      # running and recent jobs (--watch: live)
 vf lint  series/demo/ep01/episode.yaml               # spec check, no GPU
 vf build series/demo/ep01/episode.yaml --formats short --preview   # no AI models needed
@@ -138,6 +144,7 @@ relative to the repo folder, never the folder a command runs from.
 | `VF_LOGO` | `auto` | logo in the `vf` overview: the real image in Windows Terminal (sixel), kitty, iTerm2, WezTerm; block art elsewhere (`halfblocks` for old fonts, `off`) |
 | `VF_ENCODER` | `auto` | `auto` = NVENC when it works, else CPU; `nvenc`; `cpu` = libx264 / libx265 |
 | `VF_GEN_PERSIST` | `1` | `0` = one-shot model processes instead of the warm worker |
+| `VF_TIER` | `auto` | hardware tier `vf plan`, `vf doctor` and `vf setup` assume: `auto` (probe), `cpu`, `gpu8`, `gpu12`, `gpu16`, `gpu24`; lowers the tier, never above the probe (a series or episode `tier:` key wins over it) |
 | `VF_TEMP_MAX` | `80` | °C: a job pauses when the CPU, GPU or RAM sensor reaches this ([thermal guard](#thermal-guard)) |
 | `VF_TEMP_RESUME` | `70` | °C: a paused job resumes when every sensor is at or below this |
 | `VF_THERMAL` | `1` | `0` = no thermal guard |

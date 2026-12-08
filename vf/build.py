@@ -545,6 +545,11 @@ def main(argv=None):
     formats(k, extra='; clip aspect follows it: short = 9:16')
     k.add_argument('--allow-encode', action='store_true', help=enc_help)
     _detachable(k)
+    pl = cmd('plan')
+    episode(pl)
+    formats(pl, extra='; clip aspect and render ETA follow it')
+    pl.add_argument('--preview', action='store_true', help='render ETA for a preview build (half size, 30 fps)')
+    pl.add_argument('--json', action='store_true', help='print the plan as JSON (plan.yaml is written either way)')
     v = cmd('voices')
     episode(v)
     _detachable(v)
@@ -665,6 +670,9 @@ def main(argv=None):
         from .checks import script_qa
         script_qa(a.scripts, a.bible, a.ref, out_json=a.json, genre=a.genre)
         return
+    if a.cmd == 'plan':
+        from .plan import run
+        sys.exit(run(a.episode, a.formats, a.preview, a.json))
     if a.cmd == 'lint':
         from .lint import lint
         try:

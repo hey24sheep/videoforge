@@ -53,6 +53,8 @@ SETTINGS = [
     ('VF_ENCODE_MIN_RAM', '20', 'models', 'free RAM (GB) a text encoder needs before it loads'),
     ('VF_ENCODE_VRAM_CAP', '6.0', 'models', 'VRAM (GB) a text encoder may use'),
     ('VF_PROC_VRAM_GB', '7.2', 'models', 'VRAM cap (GB) per model process'),
+    ('VF_TIER', 'auto', 'models', 'hardware tier vf plan, doctor and setup assume: auto (probe), cpu, gpu8, gpu12, gpu16, '
+                                  'gpu24; never above the probe (vf/hw.py)'),
     ('VF_LTX_MODEL', 'ltx2_25_22B_distilled', 'models', 'LTX video model'),
     ('VF_LTX_STEPS', '8', 'models', 'LTX sampling steps'),
     ('VF_THERMAL', '1', 'thermal', '0 = no thermal guard (vf/thermal.py)'),
@@ -105,6 +107,7 @@ KINDS.update({
     'VF_LOGO': ('choice', 'auto', 'sixel', 'kitty', 'iterm', 'blocks', 'halfblocks', 'off'),
     'VF_JOB_PRIORITY': ('choice', 'below_normal', 'idle', 'normal'),
     'VF_TALK_PROFILE': ('choice', '4', '5'),
+    'VF_TIER': ('choice', 'auto', 'cpu', 'gpu8', 'gpu12', 'gpu16', 'gpu24'),   # vf/hw.py CHOICES
     'VF_LTX_MODEL': ('text',), 'VF_TEMP_LHM': ('text',),
     'VF_TALK_PIN': ('num', 0, 1),
 })

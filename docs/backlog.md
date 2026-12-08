@@ -11,10 +11,16 @@ Newest decisions at the top of each section. Move an item to "Done" with its com
   - P1 shot doctor (`vf lint` rules, `vf lint --rewrite`).
   - P2 smart checks in report mode (camera drift, colour vs keyframe, colour drift, luma pumping, no motion,
     wobble, identity curve; `vf check` colour jumps).
-  - P3 hardware tiers + planner (`vf/hw.py tier()` used by `vf doctor`, `vf plan`, `vf setup`).
+  - P3 hardware tiers + planner: done (see Done).
   - Later: P4 cheap fixes act, P5 expensive fixes + post-render loop, P6 learning from picks (`vf tune`),
     P7 GPU model checks (RAFT, smear, SigLIP2) after calibration on the GPU PC.
 - **Review loop**: independent adversarial rescore until every area scores above 9, then fast-forward `main`.
+
+## Done
+
+- Smart harness P3: hardware tiers + planner (`vf/hw.py tier()` used by `vf doctor`, `vf plan`, `vf setup
+  --download [--bigger]`; `VF_TIER`, series/episode `tier:`). Advice only: builds do not read plan.yaml yet. The ETA
+  table still needs checking against the demo on the GPU PC (P3 acceptance: within 30 %).
 
 ## Needs the GPU PC (cannot run in a cloud session)
 

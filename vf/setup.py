@@ -311,8 +311,9 @@ DERIVED = [('VF_GEN_PYTHON', ('tools', 'envs', 'gen') + _PY),
            ('VF_HF_HOME', ('models', 'hf')), ('VF_RIFE', ('tools', 'rife')), ('VF_ESRGAN', ('tools', 'esrgan'))]
 
 
-def suggestions(m, search):
-    """[{name, current, value, why, also}] safe settings only. Never thermal limits, the watermark or caches."""
+def suggestions(m, search, tier=None):
+    """[{name, current, value, why, also}] safe settings only. Never thermal limits, the watermark or caches.
+    tier: the hw.Tier of this machine; a tier above gpu8 suggests its larger VRAM cap per model process."""
     from .config import DEFAULT_AI_ROOT
     out = []
     cur_ai = os.environ.get('VF_AI_ROOT', DEFAULT_AI_ROOT)
@@ -337,7 +338,22 @@ def suggestions(m, search):
             out.append(dict(name='VF_PROC_VRAM_GB', current=cap, value=v, also=[],
                             why=f'{max(nv):g} GB card: a cap under the card size makes overflow an error instead of a '
                                 'slow spill into RAM (the 7.2 default was measured on 8 GB; untested on this card)'))
+    elif tier is not None and tier.name not in ('cpu', 'gpu8') and cap == '7.2' and tier.proc_vram_gb > 7.2:
+        out.append(dict(name='VF_PROC_VRAM_GB', current=cap, value=f'{tier.proc_vram_gb:g}', also=[],
+                        why=f'tier {tier.name}: a {tier.proc_vram_gb:g} GB cap lets a model process use the bigger '
+                            'card and still turns overflow into an error (vf doctor shows the tier)'))
     return out
+
+
+def download(sets, log=print):
+    """Fetch the given vf/gen/fetch_models.py sets in the gen venv. Returns its exit code."""
+    from .venvs import python
+    py = python('gen')
+    if not py or not os.path.exists(py):
+        from . import ui
+        raise ui.UsageError(f'the gen venv is not there ({py}): run setup/install.ps1 first (docs/setup.md step 3)')
+    log(f"downloading: {', '.join(sets)} (into VF_HF_HOME; already downloaded files are skipped)")
+    return subprocess.run([py, '-m', 'vf.gen.fetch_models', *sets], cwd=ROOT, creationflags=NW).returncode
 
 
 # ------------------------------------------------------------------ scan
@@ -370,8 +386,12 @@ def scan(search=True, deep=False, log=None):
     if search:
         step(7)
         s = search_ai_roots(deep=deep)
+    from . import hw
+    t = hw.tier(p=hw.probe(m['gpus'], m['ram_gb'], cores))
     res = dict(when=time.time(), machine=m, search=s, doctor=doc, ready=verdict,
-               can=capabilities(m, doc), suggest=suggestions(m, s))
+               can=capabilities(m, doc), suggest=suggestions(m, s, t),
+               tier=dict(t.as_dict(), implies=hw.lines(t), next=hw.next_up(t), next_adds=hw.unlocks(t),
+                         download=hw.downloads(t), offer=hw.offer(t)))
     try:
         os.makedirs(os.path.dirname(LAST), exist_ok=True)
         with open(LAST + '.tmp', 'w', encoding='utf-8') as f:
@@ -415,9 +435,25 @@ def main(argv):
     ap.add_argument('--json', action='store_true', help='machine-readable output')
     ap.add_argument('--no-search', action='store_true', help='skip the AI-folder search (hardware and installs only)')
     ap.add_argument('--deep', action='store_true', help='search further down under drive roots (depth 4, still 20 s max)')
+    ap.add_argument('--download', action='store_true',
+                    help="fetch this hardware tier's video models now (else they download on first use); no scan")
+    ap.add_argument('--bigger', action='store_true',
+                    help="with --download: also the next tier's larger models (vf doctor lists them)")
     a = ap.parse_args(argv)
     if a.last and not a.apply:
         raise ui.UsageError('--last goes with --apply (vf setup --apply --last)')
+    if a.bigger and not a.download:
+        raise ui.UsageError('--bigger goes with --download (vf setup --download --bigger)')
+    if a.download:
+        from . import hw
+        t = hw.tier()
+        sets = hw.downloads(t, bigger=a.bigger)
+        if a.bigger and not hw.offer(t):
+            ui.info(f'tier {t.name}: the next tier adds no models to download')
+        ui.info(f"tier {t.name}: {', '.join(f'{x} ({hw.FETCH[x]})' for x in sets)}")
+        if a.bigger and t.slow:
+            ui.warn(f'{t.ram_gb:g} GB RAM: the Wan2.2 A14B paths were measured with 32 GB and may run slowly here')
+        return 1 if download(sets) else 0
     if a.last:
         try:
             res = json.load(open(LAST, encoding='utf-8'))
@@ -480,6 +516,17 @@ def main(argv):
         ui.mark_line(c['status'], f"{names}  ({c['why']})")
         if c['fix']:
             print(f"       fix: {c['fix']}")
+    t = res.get('tier')
+    if t:   # an old cache/setup.json (--last) has no tier
+        print()
+        print(f"Hardware tier: {t['name']}" + (f"  ({t['source']}; the probe says {t['detected']})"
+                                                if t['source'] != 'probe' else ''))
+        for x in ([t['note']] if t['note'] else []) + t['implies']:
+            print(f'  {x}')
+        print('  the models download on first use; vf setup --download fetches them now')
+        if t['offer']:
+            print(f"  bigger tier {t['next']} also uses: {', '.join(t['offer'])} "
+                  f"(only on request: vf setup --download --bigger)")
     print()
     if res['suggest']:
         print('Suggested settings')

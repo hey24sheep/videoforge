@@ -143,15 +143,40 @@ def _wrap(line, indent):
     return textwrap.fill(line, max(60, shutil.get_terminal_size().columns - 1), subsequent_indent=' ' * indent,
                          break_on_hyphens=False)
 
+def tier_lines(t, err=None):
+    """vf doctor's hardware-tier lines: the tier, what it implies, what the next tier up adds."""
+    from . import hw
+    if t is None:
+        return [f'  warn hardware tier  (not probed: {err})']
+    how = 'probe' if t.source == 'probe' else f'{t.source}; the probe says {t.detected}'
+    gpu = f'NVIDIA {t.vram_gb:g} GB' if t.nvidia else 'no NVIDIA GPU'
+    out = [f"  info hardware tier {t.name}  ({how}: {gpu}, {t.ram_gb:g} GB RAM, {t.cores} threads"
+           f"{', AMX' if t.amx else ''})"]
+    if t.note:
+        out.append(f'       note: {t.note}')
+    out += [f'       {x}' for x in hw.lines(t)]
+    nx = hw.next_up(t)
+    if nx:
+        out.append(f"       next tier {nx} ({hw.needs(nx)}) adds: {'; '.join(hw.unlocks(t)) or 'nothing new'}")
+    return out
+
+
 def doctor(log=print, as_json=False):
     """Every part videoforge uses, in three tiers: core (needed to render at all; a FAIL here = exit 1), GPU (speed:
     without it vf renders on the CPU, slowly) and AI (needed to make new voices, frames, clips). Optional parts are
     listed as 'opt'. Every line that is not ok carries the fix."""
     rows, verdict = doctor_rows()
     core_ok = verdict['render']
+    from . import hw
+    try:   # the hardware tier (vf/hw.py) never stops the doctor
+        t, t_err = hw.tier(), None
+    except Exception as e:
+        t, t_err = None, f'{type(e).__name__}: {e}'
     if as_json:
         import json
-        print(json.dumps(dict(checks=rows, ready=verdict), indent=1))
+        tier = dict(t.as_dict(), implies=hw.lines(t), next=hw.next_up(t), next_adds=hw.unlocks(t)) if t else \
+            dict(error=t_err)
+        print(json.dumps(dict(checks=rows, ready=verdict, tier=tier), indent=1))
         return 0 if core_ok else 1
     log('videoforge doctor')
     for tier, title in (('core', 'core: needed to render'), ('gpu', 'GPU: speed (else CPU, slow)'),
@@ -165,6 +190,8 @@ def doctor(log=print, as_json=False):
                     log(_wrap(f"       fix: {r['fix']}", 12))
     log(f"  info encoder for build/cut: {verdict['encoder']} (VF_ENCODER={os.environ.get('VF_ENCODER', 'auto')}); "
         f"{verdict['jobs_running']} job(s) running")
+    for x in tier_lines(t, t_err):
+        log(_wrap(x, 7))
     yes = lambda b: 'yes' if b else 'no'
     log(f"doctor: render {yes(verdict['render'])} · GPU speed {yes(verdict['gpu_render'])} · "
         f"AI stages {yes(verdict['ai'])} · background jobs {yes(verdict['jobs'])}")

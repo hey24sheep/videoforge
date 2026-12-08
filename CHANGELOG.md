@@ -1,6 +1,12 @@
 # videoforge changelog
 
 ## Unreleased
+- Hardware tiers (`cpu`, `gpu8`, `gpu12`, `gpu16`, `gpu24`, vf/hw.py): `vf doctor` reports the tier, what it implies
+  and what the next tier adds; `vf setup` shows it, suggests a larger VRAM cap per model process on 12 GB+ cards and
+  `vf setup --download` fetches the tier's video models (`--bigger`: the next tier's too, never unasked). New
+  `vf plan <episode> --formats ...` writes `plan.yaml` (engine, hires, still, seconds, device per shot) and prints an
+  ETA from the cache; advice only, builds do not read it. `VF_TIER` or a series/episode `tier:` lowers the tier. No
+  cache key changes; an 8 GB card and a CPU machine behave as before.
 - `vf cut` joins a part with no audio track (a title or episode with no voice, music or sound) with silence; before,
   ffmpeg failed after every build had run.
 - A K6 shot with `gen: {lipsync: true}` is no longer re-rolled for moving its mouth (only `lip_sync:` was read).
