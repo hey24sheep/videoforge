@@ -550,6 +550,9 @@ def main(argv=None):
     _detachable(v)
     li = cmd('lint')
     li.add_argument('--json', action='store_true', help='print the findings as JSON ([{level, where, message}])')
+    li.add_argument('--rewrite', action='store_true',
+                    help='propose prompt rewrites (fixed table) in <episode>/out/lint_rewrites.yaml and print a diff; '
+                         'episode.yaml is not changed')
     episode(li)
     ck = cmd('check')
     episode(ck)
@@ -666,23 +669,26 @@ def main(argv=None):
         script_qa(a.scripts, a.bible, a.ref, out_json=a.json, genre=a.genre)
         return
     if a.cmd == 'lint':
-        from .lint import lint
+        from .lint import lint, write_rewrites
         try:
             spec = S.load(a.episode)
             items = lint(spec)
         except ValueError as e:   # the spec itself is broken: list its problems like any other lint error
             items = [('error', 'spec', p.strip()) for p in str(e).split('episode problems:')[-1].split(';') if p.strip()]
             spec = dict(shots=[])
+        if a.rewrite and spec.get('root'):   # proposals only: episode.yaml is never written
+            write_rewrites(spec, log=(lambda *x: None) if a.json else print)
         if a.json:
             print(json.dumps([dict(level=l, where=w, message=m) for l, w, m in items], indent=1))
             sys.exit(1 if any(i[0] == 'error' for i in items) else 0)
         for lvl, where, msg in items:
             if ui.live():
-                (ui.fail if lvl == 'error' else ui.warn)(f'{where}: {msg}')
+                {'error': ui.fail, 'info': ui.info}.get(lvl, ui.warn)(f'{where}: {msg}')
             else:
                 print(f'[{lvl}] {where}: {msg}')
         errs = sum(i[0] == 'error' for i in items)
-        summary = f"{errs} error(s), {sum(i[0] == 'warn' for i in items)} warning(s)"
+        infos = sum(i[0] == 'info' for i in items)
+        summary = f"{errs} error(s), {sum(i[0] == 'warn' for i in items)} warning(s)" + (f', {infos} info' if infos else '')
         if not ui.live():
             print(summary)
         elif errs:

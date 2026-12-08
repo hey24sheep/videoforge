@@ -42,7 +42,8 @@ GROUPS = [
          'vf cut series/myseries/ep02 --formats short'),
     ]),
     ('Check', [
-        ('lint', 'authoring mistakes that cause artifacts (no GPU, seconds)', 'vf lint series/myseries/ep02'),
+        ('lint', 'authoring mistakes that cause artifacts (no GPU, seconds)',
+         'vf lint series/myseries/ep02\nvf lint series/myseries/ep02 --rewrite'),
         ('check', 'gates on a render: dips, frozen frames, lip-sync, loudness', 'vf check series/myseries/ep02'),
         ('framecheck', 'learned frame checker: defect frames, shot scores, fix plan',
          'vf framecheck check series/myseries/ep02/episode.yaml'),

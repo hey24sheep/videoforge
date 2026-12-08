@@ -130,7 +130,7 @@ def _lint(ep, log, fmts=''):
     for lvl, where, msg in items:
         log(f'  [{lvl}] {where}: {msg}')
     errs = sum(i[0] == 'error' for i in items)
-    log(f'  lint: {errs} error(s), {len(items) - errs} warning(s)')
+    log(f"  lint: {errs} error(s), {sum(i[0] == 'warn' for i in items)} warning(s)")
     return 1 if errs else 0
 
 

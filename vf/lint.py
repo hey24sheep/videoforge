@@ -7,12 +7,26 @@ Each rule comes from a real defect seen in test episodes:
   receiver teleports      motion asks a hand to lift/hand over/pick up an object (5B models teleport props)
   bad walking             gait verbs: legs skate and blur at 480p
   wobbling structures    camera moves written into the motion prompt: the model moves the camera and structures
-                          wobble; camera moves belong in `camera:` (made exactly by the compositor)
+                          wobble; camera moves belong in `camera:` (made exactly by the compositor); with a
+                          `camera:` move as well, the message says the move is doubled
   frozen tail             the shot needs more clip time than the model makes (5 s)
   off-centre title        title-card text not at x 0.5 (0.47 is the captions' Shorts safe-zone centre)
   floating prop           a talk shot keeps the hands out of frame, so a hand-held prop named in its
                           keyframe ("lamp glow below his face") hangs in mid-air
   in-scene text layer     a `text` layer with in_scene: true reads as pasted on top: use `gen.ink`
+
+Shot doctor (docs/design/smart-harness.md section 6; level 'info' = a cost or quality note, never blocks):
+  text on screen          sign / letter / label / "reads ..." in a prompt: small models draw garbled lettering
+  crowd                   a crowd or >= 3 people: identity drift and people popping in
+  two cast members        two cast-sheet characters in one keyframe: the cast lock holds one face well
+  profile / back of head  a cast member in profile or from behind: the face score (SFace) is unreliable
+  transform               turns into / morphs / becomes: the model smears between the two states
+  flicker light           flicker / strobe / lightning without `allow_dip: true`: `vf check` BLOCKs the dip
+  clip too short          less clip time than the engine's minimum useful clip (k6 skips 4 frames, then the window)
+  last_image ignored      `last_image` on a k6-path engine that cannot pin an end frame
+  fastwan on CPU (info)   ~2 min per 2 s of clip without an NVIDIA GPU
+  face close-up (info)    a face close-up at the default K6 size: `hires: true` keeps the eyes and lips sharp
+`vf lint --rewrite` writes out/lint_rewrites.yaml: prompt rewrites from the fixed table REWRITES (never the episode).
 """
 import re
 
@@ -31,7 +45,29 @@ WET_FACE = r"\b(water|rain(water)?|drops?|droplets) (runs?|running|streams?|stre
 WET_WORDS = r"\b(wet|soaked|drenched|dripping|rain-?(soaked|streaked|beaded)|beads? of (rain|water))\b"
 HELD = (r"\b(lantern|oil lamp|torch|flashlight|cup|mug|bottle|cigarette|cigar|pipe|handset|phone|gun|pistol|badge|"
         r"tie clip|photo(graph)?|letter|keys?)\b")
+_NEG = ('no', 'not', 'without', 'empty', 'nobody', 'never')
+TEXT = (r"\b(signs?|signboard|signpost|newspapers?|headlines?|letters?|label(s|led)?|posters?|banners?|placards?|"
+        r"inscriptions?|inscribed|engraved (words|letters|name)|graffiti|handwrit\w*|written|lettering|"
+        r"(screen|sign|note|page|label|it|that|which) (reads|says|shows the words)|(reads|says|reading|saying) [\"“])\b")
+CROWD = (r"\b(crowd(s|ed)?|throngs?|a group of|audience|mob|bystanders|passers-?by|"
+         r"(three|four|five|six|seven|eight|nine|ten|several|many|dozens of|hundreds of|a few|[3-9]|\d\d+) "
+         r"(people|men|women|figures|faces|children|kids|soldiers|guests|friends|strangers|villagers|workers|officers|persons))\b")
+PROFILE = (r"\b(in profile|side profile|profile view|(seen |shot )?from behind|back of (his|her|their|the) head|"
+           r"(his|her|their) back (is )?(turned )?to (the )?(camera|viewer|us)|back to (the )?camera|"
+           r"fac(es|ing) away|turned away|over[- ]the[- ]shoulder)\b")
+TRANSFORM = r"\b(turn(s|ing)? into|morph(s|ing|ed)?|transform(s|ing)?|becom(es|ing)|shape-?shift\w*|(dissolv|melt)(es|s|ing) into)\b"
+FLICKER = r"\b(flicker(s|ing)?|strob(e|es|ing)|lightning|(lights?|bulbs?|neon|lamps?) (flash|blink|sputter)\w*)\b"
+FACE_CU = r"\b(extreme )?close[- ]?up\b"
+FACE_WORDS = r"\b(face|faces|eyes|lips|mouth|portrait)\b|close[- ]?up of \{\w+\}(?!'s)"
+MIN_CLIP_S = 1.0   # k6 path: 4 skipped start frames + the QC window; shorter clip time is mostly start-of-clip (est)
 MOUTH = r"\b(speak(s|ing)?|talk(s|ing)?|say(s|ing)?|whisper(s|ing)?|shout(s|ing)?|mouth(s|ing)?|jaw (tightens|moves|works))\b"
+
+
+def _is_gait(text, mm):
+    """A GAIT match is a gait unless its subject is rain, water, light... ("rain runs down the glass") or it is
+    negated ("does not walk")."""
+    prev = re.findall(r'[a-z]+', text[:mm.start()].lower())[-2:] or ['']
+    return prev[-1] not in NOT_GAIT_SUBJECTS and 'not' not in prev and "doesn't" not in prev
 
 
 def _shot_lines(spec, s):
@@ -61,6 +97,72 @@ def _engine_rules(spec, s, g):
         pre = ls.get('line')
         if pre is None or not any(str(d.get('text', '')).startswith(str(pre)) for d in spec.get('dialogue') or []):
             out.append(('error', sid, f'gen.lipsync.line {pre!r} is not the start of any dialogue line'))
+    return out
+
+
+def _first(pat, text):
+    """The first match of `pat` in `text` not negated by one of the 3 words before it ("no sign", "without a crowd")."""
+    for m in re.finditer(pat, text):
+        if not set(re.findall(r"[a-z']+", text[max(0, m.start() - 30):m.start()])[-3:]) & set(_NEG):
+            return m
+    return None
+
+
+def _doctor_rules(spec, s, g, kfr, mot, sheet):
+    """The shot doctor's deterministic prompt rules (module docstring). `sheet`: the cast sheet (vf/cast.py)."""
+    from . import cast as C, engines
+    from .stages import profile_of
+    out, sid = [], s['id']
+    m = _first(TEXT, kfr) or _first(TEXT, mot)
+    if m and not g.get('ink'):
+        out.append(('warn', sid, f'text on screen ("{m.group(0)}"): small models draw garbled lettering. Leave the '
+                                 'surface blank in the keyframe and write the words with `gen.ink` (vf/inktext.py)'))
+    m = _first(CROWD, kfr) or _first(CROWD, mot)
+    if m:
+        out.append(('warn', sid, f'crowd ("{m.group(0)}"): with 3 or more people faces drift and people pop in. '
+                                 'Keep one or two people sharp, the rest as distant silhouettes or out of frame'))
+    try:
+        who = C.shot_cast(spec, s, sheet) if sheet else []
+    except ValueError:   # a bad `cast:` key: the cast stage names it
+        who = []
+    if len(who) >= 2:
+        out.append(('warn', sid, f'two cast members in one keyframe ({", ".join(who)}): the cast lock holds one face '
+                                 'well. Give each one a shot, or keep the second out of focus or turned away'))
+    m = _first(PROFILE, kfr)
+    if who and m:
+        out.append(('warn', sid, f'profile / back-of-head wording ("{m.group(0)}") on a cast shot: the face score '
+                                 '(SFace) is unreliable on a turned face. Show the face at most three-quarter'))
+    m = re.search(TRANSFORM, mot)
+    if m:
+        out.append(('warn', sid, f'transformation ("{m.group(0)}"): the model smears between the two states. Cut '
+                                 'between two shots, one per state'))
+    m = _first(FLICKER, mot) or _first(FLICKER, kfr)
+    if m and not (s.get('allow_dip') or s.get('allow_black')):   # vf check skips its dip gate on these (checks.py)
+        out.append(('warn', sid, f'flicker light ("{m.group(0)}"): `vf check` BLOCKs brightness dips. If the flicker '
+                                 'is intended, say `allow_dip: true` on the shot; else ask for steady light'))
+    mg = dict(spec.get('gen') or {}, **g)   # episode/series gen defaults apply (as in _engine_rules)
+    if profile_of(spec, mg) != 'k6':
+        return out
+    try:
+        E = engines.get(mg.get('engine'))
+    except ValueError:
+        return out   # _engine_rules reports it
+    clip = s['dur'] * float(g.get('speed', 1.0))
+    if clip < MIN_CLIP_S - 1e-6:
+        out.append(('warn', sid, f'{clip:.2f}s of clip is under the {MIN_CLIP_S:.1f} s an AI clip needs to settle '
+                                 '(its start frames are dropped): hold the shot longer, or use a still'))
+    if (g.get('last_image') or g.get('last_keyframe')) and not E.last_image:
+        out.append(('warn', sid, f'`last_image` is ignored by engine {E.name!r}: only '
+                                 f'{", ".join(n for n, e in engines.ENGINES.items() if e.last_image)} pin an end frame'))
+    if E.name == 'fastwan':
+        from .k6 import _nvidia
+        secs = min(5.0, float(g.get('seconds', clip)) + 0.5)   # stages._clip_frames: clip time + the QC tail
+        if secs > 2.0 + 1e-6 and not _nvidia():
+            out.append(('info', sid, f'fastwan on the CPU: a {secs:.1f} s clip takes about {secs:.0f} min '
+                                     '(~2 min per 2 s of clip)'))
+    if E.size is None and not mg.get('hires') and re.search(FACE_CU, kfr) and re.search(FACE_WORDS, kfr):
+        out.append(('info', sid, 'face close-up at the default size: `hires: true` keeps eyes and lips sharp '
+                                 '(~3x the clip time)'))
     return out
 
 
@@ -112,9 +214,10 @@ def layout(spec, formats=LAYOUT_FORMATS):
 
 
 def lint(spec, formats=LAYOUT_FORMATS):
-    """[(level, where, message)]; level in ('error', 'warn'). `formats`: the formats whose text safe area is checked
-    (() = none: vf build checks its own formats right after)."""
-    out = []
+    """[(level, where, message)]; level in ('error', 'warn', 'info'). `formats`: the formats whose text safe area is
+    checked (() = none: vf build checks its own formats right after)."""
+    from .cast import sheet as cast_sheet
+    out, sheet = [], cast_sheet(spec)
     chars = dict(((spec.get('series') or {}).get('cast') or {}), **((spec.get('series') or {}).get('characters') or {}))
     for s in spec['shots']:
         sid, g = s['id'], s.get('gen') or {}
@@ -135,12 +238,7 @@ def lint(spec, formats=LAYOUT_FORMATS):
             if re.search(WET_FACE, mot) and not re.search(WET_WORDS, kfr):
                 out.append(('error', sid, 'motion has water running on a face the keyframe shows dry: describe the wet '
                                           'face/hat in the keyframe (the video model cannot add wetness)'))
-            m = None
-            for mm in re.finditer(GAIT, mot):  # "rain runs down the glass" is not a gait
-                prev = re.findall(r'[a-z]+', mot[:mm.start()])[-2:] or ['']
-                if prev[-1] not in NOT_GAIT_SUBJECTS and 'not' not in prev and "doesn't" not in prev:  # "does not walk"
-                    m = mm
-                    break
+            m = next((mm for mm in re.finditer(GAIT, mot) if _is_gait(mot, mm)), None)
             if m:
                 out.append(('warn', sid, f'gait ("{m.group(0)}"): legs skate/blur at 480p. Restage: legs out of frame, '
                                          'a static wide silhouette, or the move done by `camera: truck_*`'))
@@ -151,7 +249,8 @@ def lint(spec, formats=LAYOUT_FORMATS):
             m = re.search(CAMERA_WORDS, mot)
             if m:
                 out.append(('warn', sid, f'camera move in the motion prompt ("{m.group(0)}"): structures wobble when '
-                                         'the model moves the camera. Put the move in `camera:` and let the AI camera stay steady'))
+                                         'the model moves the camera. Put the move in `camera:` and let the AI camera stay steady'
+                                         + (' (this shot also has `camera:`, so the move is doubled)' if s.get('camera') else '')))
             if _shot_lines(spec, s) and re.search(MOUTH, mot) and not (g.get('lip_sync') or g.get('lipsync') or g.get('talk')):
                 out.append(('warn', sid, 'motion asks for mouth/jaw movement during a voice line with no lip-sync: '
                                          'reads as out of sync. Ask for "lips pressed together"'))
@@ -172,6 +271,7 @@ def lint(spec, formats=LAYOUT_FORMATS):
                                           'frame: the prop floats. Drop it, or write "no ' + mm.group(0) + ' in frame"'))
                     break
             out += _engine_rules(spec, s, g)
+            out += _doctor_rules(spec, s, g, kfr, mot, sheet)
             need = s['dur'] * float(g.get('speed', 1.0))
             if need > 5.0 + 1e-6:
                 out.append(('warn', sid, f'needs {need:.2f}s of clip but clips are 5 s: it will be slowed to '
@@ -221,3 +321,98 @@ def report(spec, log=print, formats=LAYOUT_FORMATS):
     for lvl, where, msg in items:
         log(f'  [{lvl}] {where}: {msg}')
     return [i for i in items if i[0] == 'error']
+
+
+# ------------------------------------------------------------------ vf lint --rewrite
+_SUBJ = r"(?:(\{\w+\}|\bhe|\bshe|\bthey|\bhis|\bher|\btheir) )?"   # group 1: who, for "his grip tightens"
+_CLAUSE = r"[^.;,]*"
+_QUOTED = r"(?:that |which )?(?:reads|says|reading|saying|with the words?) [\"'“][^\"'”]*[\"'”]"
+_POSS = {'he': 'his', 'she': 'her', 'they': 'their', 'his': 'his', 'her': 'her', 'their': 'their'}
+
+
+def _poss(m, what):
+    """'his grip tightens' from the match's subject (group 1): he -> his, {mara} -> {mara}'s, none -> the bare text."""
+    who = m.group(1) or ''
+    owner = who + "'s" if who.startswith('{') else _POSS.get(who.lower(), '')
+    out = f'{owner} {what}'.strip()
+    return out[:1].upper() + out[1:] if m.group(0)[:1].isupper() else out
+
+
+# The fixed rewrite table: (rule, gen field, regex, replacement text or function of the match). No model.
+REWRITES = [
+    ('camera', 'motion', rf"{_CLAUSE}{CAMERA_WORDS}{_CLAUSE}", ''),
+    ('gait', 'motion', rf"{GAIT}{_CLAUSE}", 'stands, weight shifts'),
+    ('hand', 'motion', rf"{_SUBJ}{HAND_ACTIONS}{_CLAUSE}", lambda m: _poss(m, 'grip tightens')),
+    ('mouth', 'motion', rf"{_SUBJ}{MOUTH}{_CLAUSE}", lambda m: _poss(m, 'lips pressed together')),
+    ('text', 'keyframe', _QUOTED, 'with no lettering'),
+]
+
+
+def _tidy(new, old):
+    """Separators and spaces left by a removed clause; keep the original's final full stop."""
+    new = re.sub(r'\s*[,;]((\s*[,;.])+)', r'\1', new)
+    new = re.sub(r'\s+', ' ', new).strip(' ,;')
+    new = re.sub(r'^[.\s]+', '', new)
+    if old.rstrip().endswith('.') and new and not new.endswith('.'):
+        new += '.'
+    return new
+
+
+def rewrites(spec):
+    """[{id, <field>: {old, new}, ink?, rules}] for every AI shot the table changes. The mouth rewrite runs only where
+    the mouth rule can fire (a voice line, no lip-sync); the gait rewrite skips "rain runs down" like the gait rule."""
+    out = []
+    for s in spec['shots']:
+        g = s.get('gen') or {}
+        if not g:
+            continue
+        mouth = bool(_shot_lines(spec, s)) and not (g.get('lip_sync') or g.get('lipsync') or g.get('talk'))
+        new, rules = {f: str(g[f]) for f in ('keyframe', 'motion') if g.get(f)}, []
+        for rule, field, pat, rep in REWRITES:
+            if field not in new or (rule == 'mouth' and not mouth):
+                continue
+            txt = new[field]
+            if rule == 'gait':
+                fn = lambda m, t=txt, r=rep: r if _is_gait(t, m) else m.group(0)
+            else:
+                fn = rep if callable(rep) else (lambda m, r=rep: r)
+            res = re.sub(pat, fn, txt, flags=re.I)
+            if res != txt:
+                new[field] = _tidy(res, txt)
+                rules.append(rule)
+        item = dict(id=s['id'])
+        for f, v in new.items():
+            if v != str(g[f]):
+                item[f] = dict(old=str(g[f]), new=v)
+        if not g.get('ink') and (_first(TEXT, str(g.get('keyframe', '')).lower()) or
+                                 _first(TEXT, str(g.get('motion', '')).lower())):
+            q = re.search(r"[\"“]([^\"”]+)[\"”]", str(g.get('keyframe', '')))
+            item['ink'] = dict(text=q.group(1) if q else 'WORDS', center=[0.5, 0.5], size=0.03)
+            rules.append('ink')
+        if rules:
+            out.append(dict(item, rules=rules))
+    return out
+
+
+def write_rewrites(spec, log=print):
+    """`vf lint --rewrite`: out/lint_rewrites.yaml + a diff of each proposed change. episode.yaml is never written."""
+    import difflib, os
+    import yaml
+    items = rewrites(spec)
+    path = os.path.join(spec['root'], 'out', 'lint_rewrites.yaml')
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write('# vf lint --rewrite: proposed prompt rewrites from a fixed table (vf/lint.py REWRITES). Nothing was\n'
+                '# changed: copy what you want into episode.yaml (or the <ep>_gen.py that writes it).\n')
+        yaml.safe_dump(dict(episode=spec.get('path'), shots=items), f, sort_keys=False, allow_unicode=True, width=120)
+    for it in items:
+        for fld in ('keyframe', 'motion'):
+            if fld in it:
+                for line in difflib.unified_diff([it[fld]['old']], [it[fld]['new']], f"{it['id']} gen.{fld}",
+                                                 f"{it['id']} gen.{fld} (proposed)", lineterm='', n=0):
+                    if not line.startswith('@@'):
+                        log(line)
+        if 'ink' in it:
+            log(f"+ {it['id']} gen.ink: {it['ink']}   (move center/size onto the prop)")
+    log(f'{len(items)} shot(s) with proposals -> {path}')
+    return path
