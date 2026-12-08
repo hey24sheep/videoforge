@@ -90,6 +90,7 @@ SETTINGS = [
     ('VF_GEN_PARK_IDLE', '120', 'worker', 'seconds before an idle worker parks its weights in RAM'),
     ('VF_GEN_TIMEOUT', '3600', 'worker', 'seconds per gen child run / worker reply'),
     ('VF_ENGINE_IDLE', '2700', 'worker', 'seconds a video engine runner may print nothing before it counts as hung'),
+    ('VF_HEAL', 'report', 'models', 'clip heal decisions (vf/heal.py, out/heal.json): off, report or act'),
 ]
 NAMES = {s[0] for s in SETTINGS}
 
@@ -105,6 +106,7 @@ KINDS.update({
     'VF_LOGO': ('choice', 'auto', 'sixel', 'kitty', 'iterm', 'blocks', 'halfblocks', 'off'),
     'VF_JOB_PRIORITY': ('choice', 'below_normal', 'idle', 'normal'),
     'VF_TALK_PROFILE': ('choice', '4', '5'),
+    'VF_HEAL': ('choice', 'off', 'report', 'act'),
     'VF_LTX_MODEL': ('text',), 'VF_TEMP_LHM': ('text',),
     'VF_TALK_PIN': ('num', 0, 1),
 })

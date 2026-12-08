@@ -7,7 +7,8 @@ Newest decisions at the top of each section. Move an item to "Done" with its com
 ## Now
 
 - **Smart harness** ([design](design/smart-harness.md)). Phases P0-P7. Building in parallel:
-  - P0 heal skeleton (`vf/heal.py`, current re-roll ladder ported 1:1, `out/heal.json`, `VF_HEAL`).
+  - P0 heal skeleton: done (`vf/heal.py` holds the old ladder 1:1, `out/heal.json`, `VF_HEAL`; tests/test_heal.py).
+    Still to confirm on the GPU PC: the demo build gives the same clip_qc.json and render hashes.
   - P1 shot doctor (`vf lint` rules, `vf lint --rewrite`).
   - P2 smart checks in report mode (camera drift, colour vs keyframe, colour drift, luma pumping, no motion,
     wobble, identity curve; `vf check` colour jumps).

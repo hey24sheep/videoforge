@@ -8,6 +8,9 @@
   leaves a truncated newest file for `vf check` / `vf cut --skip-build` to pick.
 - `vf framecheck` picks the same render as `vf check` (a final over a preview) and exits 2 when nothing is rendered.
 - Talk generation settings (size, pad, window cap, audio shift) are in the talk cache keys when they change.
+- Clip re-roll / keep / flag decisions now live in `vf/heal.py` (same behaviour as before). Every decision is
+  printed and logged to `<episode>/out/heal.json`; `VF_HEAL` (off, report, act; default report) is in place for
+  later heal phases.
 - `vf cut` joins a part with no audio track (a title or episode with no voice, music or sound) with silence; before,
   ffmpeg failed after every build had run.
 - A K6 shot with `gen: {lipsync: true}` is no longer re-rolled for moving its mouth (only `lip_sync:` was read).
