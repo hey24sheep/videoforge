@@ -65,6 +65,10 @@ def _torch():
     return torch
 
 
+def _cuda():
+    return _torch().cuda.is_available()
+
+
 def release():
     # drop the references (no .to('cpu'): that would copy GBs of weights into RAM just to free them)
     for k in ('model', 'proc', 'which', 'yes', 'no'):
@@ -255,6 +259,8 @@ def run_jobs(jobs, emit=None):
             a = _args(j)
             fn = judge_clip.__wrapped__
             hit = os.path.exists(os.path.join(tier_dir('global'), fn.__qualname__, key_for(fn, (), a) + '.pkl'))
+            if not hit and not _cuda():   # the model runs on CUDA only: do not load ~9 GB just to fail
+                raise RuntimeError('no CUDA GPU: the judge needs one')
             res = judge_clip(**a)
             r = dict(i=i, ok=True, cached=hit, seconds=round(time.time() - t0, 2), **res, **LAST)
         except Exception as e:

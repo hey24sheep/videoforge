@@ -24,6 +24,7 @@ def gen_env(monkeypatch, tmp_path):
     monkeypatch.setattr(stages, 'keyframes', lambda spec, formats, log: None)
     monkeypatch.setattr(k6, 'finish', lambda clip, fps, ft, **kw: clip + '.fin')
     monkeypatch.setattr(k6, 'ROOT', str(tmp_path))
+    monkeypatch.setattr(k6, '_nvidia', lambda: True)   # the GPU builds these tests model (judge runs, lip-sync allowed)
     return types.SimpleNamespace(calls=calls, tmp=tmp_path)
 
 
@@ -253,6 +254,40 @@ def test_judged_clean_take_beats_unjudged(monkeypatch, gen_env):
     stages.generate(spec, ['short'], log=lambda *a: None, retries=1)
     take = spec['shots'][0]['gen']['_take']
     assert os.path.basename(take['raw']) == 'a1.mp4' and take['unjudged']  # 0.5 + 1 < 3.0: kept, but flagged
+
+
+def test_no_gpu_skips_the_judge_with_one_note(monkeypatch, gen_env):
+    monkeypatch.setattr(k6, '_nvidia', lambda: False)
+    monkeypatch.setattr(k6, 'clips', FakeClips(gen_env.tmp, [['a0.mp4', 'b0.mp4'], ['a1.mp4']]))
+    monkeypatch.setattr(stages, '_qc_clip', _qc({'a0.mp4': 3.0}))
+    monkeypatch.setattr(bridge, 'run_gen', lambda *a, **k: pytest.fail('judge worker started'))
+    logs = []
+    spec = _spec(gen_env.tmp, [_shot('s1'), _shot('s2')])
+    stages.generate(spec, ['short'], log=logs.append, retries=1)
+    assert sum('judge: skipped' in m for m in logs) == 1   # once per build, not per take or attempt
+    for s in spec['shots']:
+        assert s['gen']['_take']['unjudged'] and 'NVIDIA' in ' '.join(s['gen']['_take']['flags'])
+
+
+def test_lipsync_without_nvidia_stops_before_keyframes(monkeypatch, gen_env):
+    monkeypatch.setattr(k6, '_nvidia', lambda: False)
+    monkeypatch.setattr(stages, 'keyframes', lambda *a: pytest.fail('keyframes made'))
+    monkeypatch.setattr(k6, 'clips', lambda *a, **k: pytest.fail('clips made'))
+    spec = _spec(gen_env.tmp, [_shot('s1'), _shot('s2', lipsync=dict(line='Hi')), _shot('s3', engine='fastwan')])
+    with pytest.raises(ValueError, match=r'shot s2: gen.lipsync needs an NVIDIA GPU'):
+        stages.generate(spec, ['short'], log=lambda *a: None)
+    stages._check_lipsync_gpu(spec, [_shot('s4', lipsync=dict(line='Hi'), still=True),   # no clip: no lip-sync
+                                     dict(id='s5', gen=dict(lipsync=dict(line='Hi'), profile='fast'))])
+    monkeypatch.setattr(k6, '_nvidia', lambda: True)
+    stages._check_lipsync_gpu(spec, spec['shots'])
+
+
+def test_judge_worker_without_cuda_does_not_load(monkeypatch, tmp_path):
+    from vf.gen import judge
+    monkeypatch.setattr(judge, '_cuda', lambda: False)
+    monkeypatch.setattr(judge, '_load', lambda *a, **k: pytest.fail('model loaded'))
+    out = judge.run_jobs([dict(clip=str(tmp_path / 'a.mp4'), checklist=True)], emit=lambda r: None)
+    assert out[0]['ok'] is False and 'no CUDA GPU' in out[0]['error']
 
 
 def test_judge_exception_all_unjudged(monkeypatch):

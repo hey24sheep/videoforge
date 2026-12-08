@@ -305,9 +305,9 @@ def test_k6_clips_waits_for_the_other_build_and_reuses_its_clip(vfc, monkeypatch
 def test_finish_waits_for_the_other_build(vfc, monkeypatch):
     from vf import k6
     raw = _write(vfc / 'k6' / 'raw.mp4', b'raw', mtime=1_690_000_000)
-    k = k6._fin_key(raw, 24, 60.0, True, None, 0.36, None)
-    out = os.path.join(fhash.cache_dir('k6fin'), k + '.mp4')
     monkeypatch.setattr(k6, '_finish_make', lambda *a, **kw: (_ for _ in ()).throw(AssertionError('finished twice')))
+    k = k6._fin_key(raw, 24, 60.0, True, None, 0.36, None)   # after the patch: _finish_make is part of the key
+    out = os.path.join(fhash.cache_dir('k6fin'), k + '.mp4')
     held = threading.Event()
 
     def other_build():

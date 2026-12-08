@@ -68,7 +68,8 @@ Put your own rules (house style, private series, machine paths) in `CLAUDE.local
   - `fast` / `quality` (vf/gen/video.py): Wan2.2 TI2V-5B Turbo / A14B GGUF.
   - `fastwan`: FastWan2.2-TI2V-5B, 3-step DMD (vf/gen/fastwan_batch.py), the CPU engine (bf16, no GPU needed),
     480x832, ~2 min per 2 s clip on 4 AMX threads (tiny TAEHV decode; `VF_FASTWAN_VAE=bf16` full VAE, +6.5 min). Naming an engine implies `profile: k6` (stages.profile_of).
-- K6 finishing (`k6.finish`, cached steps, one process each): optional lip-sync (MuseTalk / LatentSync), RTX VSR 1x
+- K6 finishing (`k6.finish`, cached; the NVIDIA steps of a clip run in one gen-venv process, `vf/gen/finish_run.py`,
+  falling back to one process per step on any failure, `VF_FINISH_ONE=0` forces that): optional lip-sync (MuseTalk / LatentSync), RTX VSR 1x
   DENOISE_MEDIUM, exposure match, optional grade, NVIDIA frame generation, RTX VSR upscale (`VF_UP`, default 2x;
   quality `VF_UPQ`, default HIGH). Without an NVIDIA GPU (k6.py `_nvidia`: no nvidia-smi) it keeps exposure and grade,
   holds frames to the output rate and skips denoise, frame generation, the upscale and a `late: true` lip-sync.

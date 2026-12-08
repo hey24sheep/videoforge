@@ -10,8 +10,10 @@ line per clip: {"i", "ok", "out", "seconds", "frames"} or {"i", "ok": false, "er
 Frames are rounded up to 4k+1; width and height are snapped down to multiples of 32.
 Settings (part of the clip key, vf/engines.py): VF_FASTWAN_DEVICE cpu (default) | cuda (needs ~12 GB VRAM: the 5B
 model is not offloaded), VF_FASTWAN_VAE tiny (default: the TAEHV taew2_2 decoder, vf/gen/taehv.py) | bf16 | fp32 (the
-full Wan VAE: a little sharper, 75x slower on the CPU). VF_FASTWAN_THREADS sets the CPU threads (default all).
-The first run downloads the model (~23 GB) into VF_HF_HOME.
+full Wan VAE: a little sharper, 75x slower on the CPU). VF_FASTWAN_THREADS sets the CPU threads (default
+OMP_NUM_THREADS, the thermal guard's core cap under jobwatch, else all).
+The first run downloads the model (~23 GB) into VF_HF_HOME. Prompt encodings are cached (memo global tier, keyed by
+prompt, model and device): the 11 GB text encoder loads only for prompts not encoded before.
 Measured 2026-12-08 (Xeon, 4 threads with AMX, 15 GB RAM, no GPU): 480x832, 49 frames: 3 steps ~40 s each; decode
 5.2 s tiny, 388 s full VAE in bf16 (660 s in fp32; tiny vs full 27 dB PSNR, slightly softer, same clip QC); peak RSS
 ~3.6 GB (the weights are memory-mapped). Image-to-video keeps the keyframe as
@@ -21,10 +23,58 @@ match_first() pulls them back to the keyframe's colour with one transform per cl
 import gc, json, math, os, subprocess, sys, time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from vf.memo import memo
+
 REPO = 'FastVideo/FastWan2.2-TI2V-5B-FullAttn-Diffusers'
 SIGMAS = (1.0, 0.757, 0.522)      # the model's DMD denoising steps (timesteps 1000, 757, 522)
 DEVICE = os.environ.get('VF_FASTWAN_DEVICE', 'cpu')
 VAE_DTYPE = os.environ.get('VF_FASTWAN_VAE', 'tiny')
+
+
+def threads():
+    """CPU threads: VF_FASTWAN_THREADS, else OMP_NUM_THREADS (jobwatch sets it to the thermal guard's core cap), else
+    every core."""
+    for v in ('VF_FASTWAN_THREADS', 'OMP_NUM_THREADS'):
+        try:
+            n = int(os.environ.get(v) or 0)
+        except ValueError:
+            n = 0
+        if n > 0:
+            return n
+    return os.cpu_count() or 4
+
+
+_PRE = {}   # prompt -> encoding made by embeddings() in this run, stored by fastwan_prompt_emb
+
+
+@memo('global', version=lambda: f'fastwan-umt5|{REPO}|{DEVICE}|v1')
+def fastwan_prompt_emb(prompt):
+    """UMT5 last hidden state of one prompt up to its length (the rest is zeros): float32 [L, 4096]. Filled by
+    embeddings(); a cache hit never gets here."""
+    return _PRE.pop(prompt)
+
+
+def _emb_cached(prompt):
+    from vf.memo import key_for, tier_dir
+    fn = fastwan_prompt_emb.__wrapped__
+    p = os.path.join(tier_dir('global'), fn.__qualname__, key_for(fn, (prompt,), {}) + '.npy')
+    return os.path.exists(p) and os.environ.get('VF_NO_CACHE') != '1'
+
+
+def embeddings(prompts, encode):
+    """{prompt: float32 [L, 4096]} for every prompt. encode(prompts) -> one array each is called once, with the
+    prompts not in the cache only, and not at all when every prompt is cached (the encoder never loads). Returns
+    (encodings, number encoded now)."""
+    import numpy as np
+    want = list(dict.fromkeys(prompts))
+    miss = [p for p in want if not _emb_cached(p)]
+    try:
+        if miss:
+            _PRE.update(zip(miss, encode(miss)))
+        return {p: np.array(fastwan_prompt_emb(p), np.float32) for p in want}, len(miss)
+    finally:
+        _PRE.clear()
 
 
 def frames_4k1(n):
@@ -82,11 +132,10 @@ def _write_mp4(frames, out, fps=24):
 
 def main():
     jobs = json.load(open(sys.argv[1]))
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     from vf import thermal
     import numpy as np
     import torch
-    torch.set_num_threads(int(os.environ.get('VF_FASTWAN_THREADS') or os.cpu_count() or 4))
+    torch.set_num_threads(threads())
     from huggingface_hub import snapshot_download
     from diffusers import AutoencoderKLWan, WanTransformer3DModel
     from transformers import AutoTokenizer, UMT5EncoderModel
@@ -94,20 +143,30 @@ def main():
     vdt = torch.float32 if VAE_DTYPE == 'fp32' else torch.bfloat16   # the full VAE also encodes the keyframe
     M = snapshot_download(REPO)
 
-    # 1. every prompt through the text encoder (~11 GB in bf16), then free it before the DiT loads
+    # 1. every prompt not encoded before through the text encoder (~11 GB in bf16), then free it before the DiT loads
     t = time.time()
-    tok = AutoTokenizer.from_pretrained(M, subfolder='tokenizer')
-    te = UMT5EncoderModel.from_pretrained(M, subfolder='text_encoder', torch_dtype=torch.bfloat16).to(dev)
+
+    def encode(prompts):
+        tok = AutoTokenizer.from_pretrained(M, subfolder='tokenizer')
+        te = UMT5EncoderModel.from_pretrained(M, subfolder='text_encoder', torch_dtype=torch.bfloat16).to(dev)
+        out = []
+        with torch.no_grad():
+            for p in prompts:
+                ids = tok([p], padding='max_length', max_length=512, truncation=True, return_tensors='pt')
+                e = te(ids.input_ids.to(dev), attention_mask=ids.attention_mask.to(dev)).last_hidden_state
+                out.append(e[0, :int(ids.attention_mask.sum())].float().cpu().numpy())   # bf16 -> f32: exact
+        del te
+        gc.collect()
+        return out
+    enc, n_new = embeddings([j['prompt'] for j in jobs], encode)
     embs = []
-    with torch.no_grad():
-        for j in jobs:
-            ids = tok([j['prompt']], padding='max_length', max_length=512, truncation=True, return_tensors='pt')
-            e = te(ids.input_ids.to(dev), attention_mask=ids.attention_mask.to(dev)).last_hidden_state
-            e[:, int(ids.attention_mask.sum()):] = 0
-            embs.append(e.to(torch.bfloat16))
-    del te
-    gc.collect()
-    _log(f'[fastwan] {len(jobs)} prompt(s) encoded in {time.time() - t:.0f}s on {DEVICE}')
+    for j in jobs:   # zero-padded to 512 tokens in bf16, as the encoder's output was
+        a = enc[j['prompt']]
+        e = torch.zeros(1, 512, a.shape[1], dtype=torch.bfloat16)
+        e[0, :len(a)] = torch.from_numpy(a).to(torch.bfloat16)
+        embs.append(e.to(dev))
+    _log(f'[fastwan] {len(enc)} prompt(s): {n_new} encoded, {len(enc) - n_new} cached, {time.time() - t:.0f}s '
+         f'on {DEVICE}')
 
     vae = AutoencoderKLWan.from_pretrained(M, subfolder='vae', torch_dtype=vdt).to(dev)
     mean = torch.tensor(vae.config.latents_mean).view(1, -1, 1, 1, 1).to(dev)

@@ -4,7 +4,7 @@ each model's RAM is returned before the next starts - running them together can 
   generate:  Kandinsky 6.0 Lite distill (MIT), fp8 DiT resident + SageAttention, 6 steps, TAEHV decode
              384x672 (~1.3 min / 5 s clip) or `gen: {hires: true}` 480x864 (~4.3 min) for close-ups of faces
   finish:    [lip-sync] -> denoise (RTX VSR 1x DENOISE_MEDIUM) -> exposure match -> NVIDIA frame generation to
-             fps/speed -> RTX VSR 4x ULTRA (1536x2688: camera push-ins then DOWN-sample, staying sharp)
+             fps/speed -> RTX VSR upscale (VF_UP, default 2x HIGH: camera push-ins then DOWN-sample, staying sharp)
 
 Both stages are content-cached (global tier, cache/k6 and cache/k6fin): a shot regenerates only when its first frame,
 prompt, seed, size, frames, steps or finishing options change.
@@ -55,8 +55,10 @@ UPQ = os.environ.get('VF_UPQ', 'HIGH')  # RTX VSR quality for that pass
 FIN_VERSION = f'fin|denoise-med|expo-{EXPO_MODE}|vfg-high|vsr{UP}-{UPQ.lower()}|v3'
 
 
-# Finish keys hash the finishing code itself: these files, the _expo/_grade helpers and, for a lip-synced clip, its
-# lip-sync script (only clips that use it), so an edit re-finishes exactly the clips it affects.
+# Finish keys hash the finishing code itself: these files, the k6 finishing functions (_fin_fns) and, for a lip-synced
+# clip, its lip-sync script (only clips that use it), so an edit re-finishes exactly the clips it affects.
+# vf/gen/finish_run.py is NOT part of it: it only runs the same rtx_vsr / framegen functions with the same arguments in
+# one process, and the per-step fallback (_gen) must make the same key.
 _FIN_SRC = ('vf/gen/rtx_vsr.py', 'vf/gen/framegen.py')
 _LS_SRC = {'musetalk': 'vf/gen/lipsync.py', 'latentsync': 'vf/gen/latentsync_run.py'}
 
@@ -77,10 +79,16 @@ def _src_hash(files, fns=()):
 
 
 def _fin_code(engine=None):
-    core = (_src_hash(_FIN_SRC, (_expo, _grade, _mid_frame, _stream_lossless)),)
+    core = (_src_hash(_FIN_SRC, _fin_fns()),)
     if engine not in _LS_SRC:
         return core
     return core + (_src_hash([_LS_SRC[engine]]),)
+
+
+def _fin_fns():
+    """The k6 functions whose code decides a finished clip's pixels (tests/test_fastwan.py checks that every k6
+    function they call is here or named harmless there)."""
+    return (_expo, _grade, _mid_frame, _stream_lossless, _lab_stats, _finish_make)
 
 
 def _fhash(p):
@@ -163,6 +171,10 @@ def _nvidia():
     return bool(shutil.which('nvidia-smi'))
 
 
+LIPSYNC_NEEDS_GPU = ('gen.lipsync needs an NVIDIA GPU (MuseTalk / LatentSync run on CUDA); this machine has none. '
+                     'Remove `lipsync:` from the shot or build on a machine with an NVIDIA GPU.')
+
+
 def _hold_fps(src, fps_out, out):
     """Clip -> fps_out by repeating frames (no interpolation without the GPU)."""
     subprocess.run(['ffmpeg', '-y', '-v', 'error', '-i', src, '-vf', f'fps={fps_out}', '-c:v', 'libx264', '-crf', '12',
@@ -188,6 +200,85 @@ def _gen(args, timeout=1800, **env):
     e = dict(os.environ, **{k: str(v) for k, v in env.items()})
     with gpu_lock('vf finish ' + args[0]):
         run([GEN_PY, '-m'] + args, timeout=timeout, cwd=ROOT, env=e)
+
+
+class _Finisher:
+    """Runs the NVIDIA finishing steps of one clip (RTX VSR denoise, frame generation, RTX VSR upscale) in ONE gen-venv
+    process (vf/gen/finish_run.py) instead of one process each: torch, CUDA and the NVIDIA SDK start once. Called
+    with the same argument list as _gen. The process holds the GPU lock from its start until close() (the expo/grade
+    steps between denoise and frame generation run here meanwhile, a few seconds), and each step has _gen's
+    timeout. If the runner fails in any way, it is stopped, one line says why, and this step and the rest run as
+    separate processes (_gen) as before. VF_FINISH_ONE=0 always uses separate processes."""
+    MODULE, TAG = 'vf.gen.finish_run', 'FINISH '
+
+    def __init__(self, log, timeout=1800):
+        self.log, self.timeout = log, timeout
+        self.on = os.environ.get('VF_FINISH_ONE', '1') != '0'
+        self.p = self.lock = self.q = None
+
+    def __call__(self, args):
+        if self.on:
+            try:
+                return self._run(args)
+            except Exception as e:
+                self.on = False
+                self.close()
+                self.log(f'    finish: one-process runner failed ({type(e).__name__}: {e}); '
+                         'running the steps as separate processes')
+        _gen(args, timeout=self.timeout)
+
+    def _start(self):
+        import queue, sys, threading
+        from .gpulock import gpu_lock
+        self.lock = gpu_lock('vf finish')
+        self.lock.__enter__()
+        self.q = queue.Queue()
+        self.p = subprocess.Popen([GEN_PY, '-m', self.MODULE], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  text=True, cwd=ROOT, env=dict(os.environ))
+
+        def read(f, q):
+            for line in f:
+                if line.startswith(self.TAG):
+                    q.put(line[len(self.TAG):])
+                else:
+                    sys.stdout.write(line)
+            q.put(None)   # end of output: the runner exited
+        threading.Thread(target=read, args=(self.p.stdout, self.q), daemon=True).start()
+
+    def _run(self, args):
+        import queue
+        if self.p is None:
+            self._start()
+        self.p.stdin.write(json.dumps([str(a) for a in args]) + '\n')
+        self.p.stdin.flush()
+        try:
+            line = self.q.get(timeout=self.timeout)
+        except queue.Empty:
+            raise TimeoutError(f'{args[0]}: no answer in {self.timeout} s') from None
+        if line is None:
+            raise RuntimeError(f'runner exited ({self.p.poll()})')
+        r = json.loads(line)
+        if not r.get('ok'):
+            raise RuntimeError(r.get('error') or 'step failed')
+        print(r.get('msg', ''), flush=True)   # the line `python -m <step>` printed
+
+    def close(self):
+        p, lock, self.p, self.lock = self.p, self.lock, None, None
+        if p is not None:
+            try:
+                p.stdin.close()
+                p.wait(timeout=30)
+            except Exception:
+                from .proc import _kill_tree
+                _kill_tree(p)
+        if lock is not None:
+            lock.__exit__(None, None, None)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
 
 
 def _engine_clips(E, jobs, log, errors):
@@ -503,9 +594,11 @@ def _grade(src, out, ref, strength=0.35):
 
 
 def finish(raw, fps_in, fps_out, portrait=True, lipsync=None, expo=0.36, grade=None, log=print):
-    """raw clip -> [lipsync] -> deblur -> exposure -> frame generation (fps_out) -> 4x upscale [-> lipsync]. Cached.
+    """raw clip -> [lipsync] -> denoise -> exposure -> frame generation (fps_out) -> upscale [-> lipsync]. Cached.
     lipsync `late: true` (MuseTalk only) runs it LAST, on the upscaled fps_out clip: frame generation otherwise blends
     two mouth shapes into a doubled "ghost" mouth, and the 4x upscale magnifies a mouth drawn at 480p."""
+    if lipsync and not _nvidia():   # MuseTalk / LatentSync need CUDA; never cache a mouthless clip as lip-synced
+        raise RuntimeError(LIPSYNC_NEEDS_GPU)
     from .fhash import cache_dir
     d = cache_dir('k6fin')
     os.makedirs(d, exist_ok=True)
@@ -545,34 +638,33 @@ def _finish_make(raw, out, fps_in, fps_out, lipsync, expo, grade, log):
         w, h = int(c.get(3)), int(c.get(4))
         c.release()
         gpu = _nvidia()
-        p = os.path.join(work, 'deblur.mp4')
-        # DENOISE_MEDIUM, not DEBLUR: measured on 3 clips, deblur + exposure gain doubled the
-        # high-frequency energy (Laplacian 3.7 -> 7.3) = crunchy, posterised "pixelated" faces; denoise kept detail
-        if gpu:
-            _gen(['vf.gen.rtx_vsr', src, p, str(w), str(h), 'DENOISE_MEDIUM'])
-            src = p
-        if expo:
-            p = os.path.join(work, 'expo.mp4')
-            cur, gain = _expo(src, p, target_l=float(expo))
-            src = p
-        if grade:
-            p = os.path.join(work, 'grade.mp4')
-            _grade(src, p, grade['ref'], float(grade.get('strength', 0.35)))
-            src = p
-        if not gpu:
-            _hold_fps(src, fps_out, out + '.part.mp4')
-        else:
-            p = os.path.join(work, 'fg.mp4')
-            _gen(['vf.gen.framegen', src, str(fps_in), str(fps_out), p, 'HIGH'])
-            src = p
-            if late:
-                p = os.path.join(work, 'up.mp4')
-                _gen(['vf.gen.rtx_vsr', src, p, str(w * UP), str(h * UP), UPQ])
-                _gen(['vf.gen.lipsync', p, lipsync['wav'], str(lipsync.get('offset', 0)), out + '.part.mp4',
-                      str(lipsync.get('rate', 1.0))],
-                     LS_MASK=lipsync.get('mask', ''))
+        with _Finisher(log) as step:   # denoise, frame generation and upscale: one process (or _gen per step)
+            p = os.path.join(work, 'deblur.mp4')
+            # DENOISE_MEDIUM, not DEBLUR: measured on 3 clips, deblur + exposure gain doubled the
+            # high-frequency energy (Laplacian 3.7 -> 7.3) = crunchy, posterised "pixelated" faces; denoise kept detail
+            if gpu:
+                step(['vf.gen.rtx_vsr', src, p, str(w), str(h), 'DENOISE_MEDIUM'])
+                src = p
+            if expo:
+                p = os.path.join(work, 'expo.mp4')
+                cur, gain = _expo(src, p, target_l=float(expo))
+                src = p
+            if grade:
+                p = os.path.join(work, 'grade.mp4')
+                _grade(src, p, grade['ref'], float(grade.get('strength', 0.35)))
+                src = p
+            if not gpu:
+                _hold_fps(src, fps_out, out + '.part.mp4')
             else:
-                _gen(['vf.gen.rtx_vsr', src, out + '.part.mp4', str(w * UP), str(h * UP), UPQ])
+                p = os.path.join(work, 'fg.mp4')
+                step(['vf.gen.framegen', src, str(fps_in), str(fps_out), p, 'HIGH'])
+                src = p
+                p = os.path.join(work, 'up.mp4') if late else out + '.part.mp4'
+                step(['vf.gen.rtx_vsr', src, p, str(w * UP), str(h * UP), UPQ])
+        if gpu and late:   # after the runner is closed: MuseTalk loads next
+            _gen(['vf.gen.lipsync', p, lipsync['wav'], str(lipsync.get('offset', 0)), out + '.part.mp4',
+                  str(lipsync.get('rate', 1.0))],
+                 LS_MASK=lipsync.get('mask', ''))
         os.replace(out + '.part.mp4', out)
         log(f'    finished {os.path.basename(raw)[:10]} in {time.time() - t:.0f}s'
             + (f' (exposure x{gain:.2f})' if expo else '')

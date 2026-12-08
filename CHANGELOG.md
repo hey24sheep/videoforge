@@ -15,6 +15,21 @@
 - Segments composited on the CPU (NumPy) and on the GPU (CuPy) get their own cache keys, so their different grain
   never mixes in one video. Segments re-render once.
 - A build in a folder whose path holds a single quote (`O'Brien`) no longer fails when the segments are joined.
+- Lip-sync without an NVIDIA GPU stops the build before keyframes and clips, naming the shots; k6 finishing also
+  refuses it. Before, `late: true` lip-sync was skipped without a word and the mouthless clip cached under the
+  lip-synced key, and other lip-sync failed after every clip was generated.
+- Finish keys also hash `_lab_stats` (the grade's statistics) and `_finish_make` (step order), so an edit there
+  re-finishes clips instead of serving stale ones. One-time cost: every finished clip re-finishes once.
+- fastwan follows the thermal guard's core cap (OMP_NUM_THREADS under jobwatch) instead of using every core;
+  `VF_FASTWAN_THREADS` still overrides.
+- Without an NVIDIA GPU the Qwen3-VL clip judge is skipped with one line per build and takes are marked unjudged;
+  before, each attempt loaded the model and then failed on CUDA. The gen worker's judge also refuses (no load) on a
+  machine without CUDA unless the verdict is cached.
+- fastwan caches its UMT5 prompt encodings (global cache, keyed by prompt, model and device): the 11 GB text encoder
+  loads only for new prompts. Measured on the CPU: encode stage 140 s -> 0 s on a re-run, same clip bit for bit.
+- k6 finishing runs RTX VSR denoise, NVIDIA frame generation and the RTX VSR upscale of a clip in one gen-venv process
+  (vf/gen/finish_run.py) instead of three, calling the same functions with the same arguments. If that process fails
+  the steps run as separate processes as before (one log line); `VF_FINISH_ONE=0` always does. Not yet run on a GPU.
 - AI clips finish on a machine without an NVIDIA GPU: k6 finishing keeps the exposure and grade steps, holds frames
   to the output rate and leaves scaling to the compositor (before, it called RTX VSR and NVIDIA frame generation and
   failed). Its lossless working encode falls back to libx264; that edit changes the finish key, so clips already
