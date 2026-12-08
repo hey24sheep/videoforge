@@ -31,6 +31,8 @@ shots:
   gen:
     engine: fastwan
     seed: 11
+    zoom: 1.3              # the model put fingers at the bottom-left edge: frame them out
+    focus: [0.63, 0.42]
     motion: >-
       a still life on an empty dark walnut desk: a typed film script page lies flat, tiny paper houses, trees and street
       lamps fold up out of the page into a little town, warm desk-lamp light, soft pink and violet rim light, crisp
