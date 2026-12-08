@@ -11,7 +11,7 @@ prompt, seed, size, frames, steps or finishing options change.
 shot gen options: hires, steps, lipsync: {engine: musetalk|latentsync, mask: lips|face}, expo: false | target L.
 """
 import hashlib, json, os, shutil, subprocess, tempfile, time
-_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (README: Configuration)
+_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (docs/setup.md: Configuration)
 import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -19,7 +19,7 @@ GEN_PY = os.path.join(_AI, 'tools', 'envs', 'gen', 'Scripts', 'python.exe')
 K6_VERSION = 'k6lite-distill|fp8|sage1|vae-tiled-cap6.5|prelift2|v3'  # full VAE decode (TAEHV gave blocky skin)
 # Precision of the DiT (part of the clip key). bf16 (default), block-offloaded, is faster than the fp8-stored resident
 # DiT (13.3 vs 16.9 s/step: layerwise fp8 casting costs more than streaming) and is the model's own precision
-# (docs/model_optimization_plan.md). VF_K6_PREC=fp8store | int8 select the quantised paths.
+# (docs/lab-notes/model_optimization_plan.md). VF_K6_PREC=fp8store | int8 select the quantised paths.
 K6_PREC = os.environ.get('VF_K6_PREC', 'bf16')
 EXPO_MODE = os.environ.get('VF_EXPO', 'filmic')  # filmic | linear (v9)
 SIZE = {False: (384, 672), True: (480, 864)}  # portrait (W, H); landscape swaps
@@ -37,7 +37,7 @@ TALK_PY = os.path.join(_AI, 'tools', 'envs', 'talk', 'Scripts', 'python.exe')
 # high + low experts, fused int8 kernels, SageAttention 2, profile-4 weight streaming, one model load per batch, and the
 # lightx2v Lightning Seko-V1 4-step LoRAs (high on phase 1, low on phase 2, guidance 1, shift 5, switch at 900 = the
 # diffusers `quality` profile's settings). 16 fps native; finishing does frame generation to the output rate.
-# A/B against the diffusers GGUF Q4 path (vf/gen/video.py `quality`): docs/model_research.md.
+# A/B against the diffusers GGUF Q4 path (vf/gen/video.py `quality`): docs/lab-notes/model_research.md.
 WAN22_SIZE = tuple(int(x) for x in os.environ.get('VF_WAN22_SIZE', '480x832').split('x'))
 WAN22_VERSION = 'wan22-i2v-a14b|wgp-int8|lightning-seko-v1|4step|v1'
 _WAN22_WGP = dict(num_inference_steps=4, guidance_phases=2, switch_threshold=900, guidance_scale=1,

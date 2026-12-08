@@ -183,3 +183,56 @@ def test_stray_temp_files_go_after_an_hour(gcenv):
     os.utime(p, (now - 7200, now - 7200))
     _f(os.path.join(d, 'fresh.mp4.99t1r000000.tmp'), 0, now)
     assert _junk(now) == {'abc.mp4.1234t5678rabcdef.tmp'}
+
+
+def test_project_manifest_survives_a_moved_repo(gcenv, tmp_path, monkeypatch):
+    """build.project_manifest writes '@cache/' / '@ep/' entries: after the repo (and its cache) moved, gc still knows
+    which files the build used instead of refusing forever on absolute paths."""
+    import shutil
+    from vf import build
+    now = time.time()
+    ep = _episode(gcenv, 'series/s/ep01')
+    clip = _f(os.path.join(fhash.cache_dir('k6'), 'used.mp4'), 90, now)
+    _f(os.path.join(fhash.cache_dir('k6'), 'unused.mp4'), 90, now)
+    seg = _f(os.path.join(ep, '.vfcache', 'seg', 'a.mp4'), 90, now)
+    monkeypatch.setattr(memo, 'TOUCHED', {clip})
+    m, made = build.project_manifest(ep, {'short': {'parts': [seg]}}, None)
+    assert m['_v'] == manifests.VERSION and '@cache/k6/used.mp4' in m['short'] and '@ep/.vfcache/seg/a.mp4' in m['short']
+    assert clip in made['short'] and made['audio'] == []
+    mp = os.path.join(ep, '.vfcache', 'manifest.json')
+    os.utime(mp, (now - 80 * DAY, now - 80 * DAY))
+    moved = tmp_path / 'moved'
+    shutil.move(str(gcenv), str(moved))
+    fhash.set_cache_root(str(moved / 'cache'))
+    monkeypatch.setattr(gc, 'ROOT', str(moved))
+    assert _junk(now) == {'unused.mp4'}
+
+
+def test_project_manifest_upgrades_a_v2_one(gcenv, monkeypatch):
+    from vf import build
+    now = time.time()
+    ep = _episode(gcenv, 'series/s/ep01')
+    yt = _f(os.path.join(fhash.cache_dir('k6'), 'yt.mp4'), 1, now)
+    os.makedirs(os.path.join(ep, '.vfcache'))
+    gone = os.path.join(os.path.dirname(str(gcenv)), 'elsewhere', 'x.mp4')
+    json.dump({'_v': 2, 'yt': [yt], 'gone': [gone]}, open(os.path.join(ep, '.vfcache', 'manifest.json'), 'w'))
+    monkeypatch.setattr(memo, 'TOUCHED', set())
+    m, _ = build.project_manifest(ep, {'short': {'parts': []}}, None)
+    assert m['yt'] == ['@cache/k6/yt.mp4'] and 'gone' not in m and m['short'] == []
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='the non-Windows move to _trash')
+def test_apply_off_windows_says_where_files_went(gcenv):
+    now = time.time()
+    ep = _episode(gcenv, 'series/s/ep01')
+    _manifest(ep, [], now - 40 * DAY)
+    old = _f(os.path.join(fhash.cache_dir('k6'), 'old.mp4'), 90, now)
+    logs = []
+    gc.collect(log=logs.append)
+    assert any(os.path.join(str(gcenv), '_trash') in m for m in logs) and os.path.exists(old)
+    logs.clear()
+    assert gc.collect(apply=True, log=logs.append) > 0
+    assert not os.path.exists(old)
+    msg = logs[-1]
+    assert 'Recycle Bin has no room' not in msg and 'no Recycle Bin on this system' in msg
+    assert os.path.join(str(gcenv), '_trash') in msg and 'moved 1 unused file(s)' in msg

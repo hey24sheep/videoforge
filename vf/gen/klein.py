@@ -8,7 +8,7 @@ crop of the character from the series' canonical keyframe, so the redraw keeps t
 used for the prompt). 4 steps, guidance 1.0 (distilled). ~5-10 s per 576x1024 frame after a ~16 s load.
 """
 import json, os, sys, time
-_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (README: Configuration)
+_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (docs/setup.md: Configuration)
 
 THREADS = int(os.environ.get('K6_THREADS', 4))
 for _v in ('OMP_NUM_THREADS', 'MKL_NUM_THREADS'):

@@ -12,7 +12,7 @@ Resources (keeps CPU, RAM and GPU temperatures down):
     resume at VF_TEMP_RESUME; fails closed when no sensor reads). A background reader keeps the step check cheap.
 """
 import gc, hashlib, json, os, subprocess, sys, time
-_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (README: Configuration)
+_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (docs/setup.md: Configuration)
 
 THREADS = int(os.environ.get('K6_THREADS', 4))
 for _v in ('OMP_NUM_THREADS', 'MKL_NUM_THREADS', 'OPENBLAS_NUM_THREADS'):

@@ -63,8 +63,56 @@ def _engine_rules(spec, s, g):
     return out
 
 
-def lint(spec):
-    """[(level, where, message)]; level in ('error', 'warn')."""
+def _voice_refs(cfg):
+    """Every reference string of one `voices:` entry (ref, direct.anchor/ref, each direct take's ref/xvec_ref)."""
+    if isinstance(cfg, str):
+        return [cfg]
+    cfg = cfg or {}
+    dv = cfg.get('direct') or {}
+    refs = [cfg.get('ref'), dv.get('anchor'), dv.get('ref')]
+    for t in dv.get('takes') or []:
+        if isinstance(t, dict):
+            refs += [t.get('ref'), t.get('xvec_ref')]
+    return [r for r in refs if isinstance(r, str)]
+
+
+def _kokoro_refs(spec):
+    """`kokoro:<voice>` must name a US (a*) or UK (b*) English Kokoro voice: other languages need extra packages."""
+    from .spec import KOKORO_VOICE, is_kokoro
+    out = []
+    for who, cfg in (spec.get('voices') or {}).items():
+        for r in _voice_refs(cfg):
+            if is_kokoro(r) and not re.match(KOKORO_VOICE, r.split(':', 1)[1]):
+                out.append(('error', f'voices.{who}', f'{r!r} is not a Kokoro English voice: write kokoro:<a|b><f|m>_<name> '
+                                                      '(e.g. kokoro:af_heart, kokoro:bm_george)'))
+    return out
+
+
+LAYOUT_FORMATS = ('yt', 'short')   # yt4k has yt's safe area and proportions: the same result
+
+
+def layout(spec, formats=LAYOUT_FORMATS):
+    """The safe-area check `vf build` runs before rendering (vf/qc.py QC.layout: every text layer and caption at its
+    real rendered size), here so a text box outside the short safe area shows up at lint, not at build time."""
+    from . import captions
+    from .qc import QC, SAFE
+    out = []
+    try:
+        sp = dict(spec, _captions=captions.build(spec))   # captions timed from the voice files there are, else estimated
+        for fmt in formats:
+            if fmt not in SAFE:
+                continue
+            q = QC(sp, fmt)
+            q.layout()
+            out += [(i['severity'], i['where'], i['msg']) for i in q.items]
+    except Exception as e:   # a font or layer lint cannot draw: say so, the build still checks
+        out.append(('warn', 'layout', f'safe-area check not run: {type(e).__name__}: {e}'))
+    return out
+
+
+def lint(spec, formats=LAYOUT_FORMATS):
+    """[(level, where, message)]; level in ('error', 'warn'). `formats`: the formats whose text safe area is checked
+    (() = none: vf build checks its own formats right after)."""
     out = []
     chars = dict(((spec.get('series') or {}).get('cast') or {}), **((spec.get('series') or {}).get('characters') or {}))
     for s in spec['shots']:
@@ -156,6 +204,9 @@ def lint(spec):
     for who, ds in mute.items():
         out.append(('warn', 'dialogue', f'{len(ds)} line(s) of {who!r} have no voice (series.yaml voices) and no wav:, '
                                          'so they are captions without audio'))
+    out += _kokoro_refs(spec)
+    if formats and spec.get('shots'):
+        out += layout(spec, formats)
     # dialogue: lines must not overlap or start after the end
     ds = sorted(spec.get('dialogue', []), key=lambda d: float(d.get('at', 0)))
     for d in ds:
@@ -164,8 +215,8 @@ def lint(spec):
     return out
 
 
-def report(spec, log=print):
-    items = lint(spec)
+def report(spec, log=print, formats=LAYOUT_FORMATS):
+    items = lint(spec, formats)
     for lvl, where, msg in items:
         log(f'  [{lvl}] {where}: {msg}')
     return [i for i in items if i[0] == 'error']

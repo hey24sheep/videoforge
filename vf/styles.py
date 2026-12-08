@@ -71,27 +71,44 @@ def genre_of(ep=None, se=None, style=None):
 
 
 def genre_for(path):
-    """The genre for an episode.yaml, a series.yaml, or any file in a series folder (series.yaml next to it).
-    Never raises: a missing or broken file gives DEFAULT_GENRE."""
+    """The genre for an episode.yaml, a series.yaml, or any other file in an episode or series folder (walks up at
+    most two folders, an episode.yaml before a series.yaml in each). Never raises: a missing or broken file, or yaml
+    that is not a mapping, gives DEFAULT_GENRE."""
     def rd(f):
         try:
-            return (yaml.safe_load(open(f, encoding='utf-8')) or {}) if f and os.path.isfile(f) else {}
+            d = yaml.safe_load(open(f, encoding='utf-8')) if f and os.path.isfile(f) else {}
         except Exception:
             return {}
+        return d if isinstance(d, dict) else {}
+
+    def episode(p):
+        e = rd(p)
+        sp = e.get('series') if isinstance(e.get('series'), str) else None
+        dd = os.path.dirname(p)
+        return e, rd(os.path.normpath(os.path.join(dd, sp)) if sp else os.path.join(os.path.dirname(dd), 'series.yaml'))
     if not path:
         return DEFAULT_GENRE
-    path = os.path.abspath(path)
-    d = os.path.dirname(path)
+    try:
+        path = os.path.abspath(path)
+    except Exception:
+        return DEFAULT_GENRE
     ep, se = {}, {}
     if os.path.basename(path) == 'series.yaml':
         se = rd(path)
     elif path.endswith(('.yaml', '.yml')):
-        ep = rd(path)
-        sp = ep.get('series') if isinstance(ep.get('series'), str) else None
-        sp = os.path.normpath(os.path.join(d, sp)) if sp else os.path.join(os.path.dirname(d), 'series.yaml')
-        se = rd(sp)
+        ep, se = episode(path)
     else:
-        se = rd(os.path.join(d, 'series.yaml'))
+        d = os.path.dirname(path)
+        for _ in range(3):   # the file's own folder, then up to two parents
+            if os.path.isfile(os.path.join(d, 'episode.yaml')):
+                ep, se = episode(os.path.join(d, 'episode.yaml'))
+                break
+            if os.path.isfile(os.path.join(d, 'series.yaml')):
+                se = rd(os.path.join(d, 'series.yaml'))
+                break
+            if os.path.dirname(d) == d:
+                break
+            d = os.path.dirname(d)
     key = ep.get('style') or se.get('style')
     st = all_styles().get(key) if isinstance(key, str) and not key.startswith('_') else None
     return genre_of(ep, se, st)

@@ -4,7 +4,7 @@
 Prints one JSON line per file: {"wav", "keyscale", "bpm", "timesig", "caption"}. Runs each file `--votes` times
 (sampling) and reports every answer so a shaky read is visible."""
 import argparse, os, sys, json
-_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (README: Configuration)
+_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (docs/setup.md: Configuration)
 REPO = os.path.join(_AI, 'tools', 'ACE-Step-1.5')
 CKPT = os.path.join(_AI, 'models', 'hf', 'ace-step-1.5', 'checkpoints')
 os.environ["HF_HOME"] = os.path.join(_AI, 'models', 'hf')

@@ -12,7 +12,7 @@ positives, vf/gen/judge.py). A 1080x1920 frame shrunk to 640 px hides a smeared 
 resolution does not. Model loading (NF4 on the CPU, embedding/lm_head in RAM, 4.2 GB peak) is vf/gen/director.py's.
 """
 import copy, json, os, sys, time
-_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (README: Configuration)
+_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (docs/setup.md: Configuration)
 
 os.environ.setdefault('HF_HOME', os.path.join(_AI, 'models', 'hf'))
 import numpy as np

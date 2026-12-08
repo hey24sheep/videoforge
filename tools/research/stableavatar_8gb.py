@@ -1,4 +1,4 @@
-"""Research record (2026-11-14, REJECTED, see docs/model_research.md).
+"""Research record (2026-11-14, REJECTED, see docs/lab-notes/model_research.md).
 StableAvatar 1.3B (MIT) on one talk job, sized for an 8 GB card: the 11 GB T5 encoder runs once on the CPU and is
 dropped; the transformer sits on the GPU only while sampling; CLIP visits the GPU per call; the 3 guidance passes run
 one at a time; VRAM capped at 7.2 GB. Prints [sa] lines with timings. Measured ~100-140 s/step at 480x832x81.

@@ -16,7 +16,7 @@ import argparse
 import json
 import math
 import os
-_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (README: Configuration)
+_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (docs/setup.md: Configuration)
 _REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # the videoforge checkout (vf.thermal, vf.gpulock)
 import shutil
 import subprocess

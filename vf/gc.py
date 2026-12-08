@@ -160,7 +160,7 @@ def plan(log=print, now=None):
         except (OSError, ValueError):
             lm = None
         y = os.path.join(ep, 'episode.yaml')
-        if lm is not None and lm.get('_v') != 2 and _has_gen(y) and n not in eps:
+        if lm is not None and (lm.get('_v') or 0) < 2 and _has_gen(y) and n not in eps:
             # v1 manifests list only render segments: trusting one would recycle every AI clip of that episode
             return [], f'{_rel(ep)} has an old-format manifest: rebuild it once first'
         if lm is not None:
@@ -328,7 +328,8 @@ def collect(apply=False, log=print, quiet=False):
             by[k] = (by.get(k, (0, 0))[0] + 1, by.get(k, (0, 0))[1] + b)
         for k, (n, b) in sorted(by.items(), key=lambda x: -x[1][1]):
             log(f'  {k:40s} {n:5d} file(s) {b / 2**30:7.2f} GB')
-        log(f'gc: {len(junk)} unused file(s), {total / 2**30:.2f} GB (dry run; --apply moves them to the Recycle Bin)')
+        to = 'the Recycle Bin' if os.name == 'nt' else os.path.join(ROOT, '_trash')
+        log(f'gc: {len(junk)} unused file(s), {total / 2**30:.2f} GB (dry run; --apply moves them to {to})')
         return total
     room = _bin_room(os.path.splitdrive(ROOT)[0]) if os.name == 'nt' else None
     paths = [p for p, _ in junk]
@@ -338,14 +339,19 @@ def collect(apply=False, log=print, quiet=False):
             + (f' ({len(left)} in use, kept)' if left else ''))
         return total
     dst = os.path.join(ROOT, '_trash', time.strftime('%Y%m%d_%H%M%S'))
-    for p in paths:  # bin full / unknown: same-drive move, nothing deleted
+    moved = 0
+    for p in paths:  # bin full / unknown / not Windows: same-drive move, nothing deleted
         r = _rel(p)
         q = os.path.join(dst, r if not os.path.isabs(r) and not r.startswith('..') else
                          os.path.splitdrive(os.path.abspath(p))[1].lstrip('\\/'))
         os.makedirs(os.path.dirname(q), exist_ok=True)
         try:
             shutil.move(p, q)
+            moved += 1
         except OSError:
             pass
-    log(f'gc: Recycle Bin has no room for {total / 2**30:.2f} GB: moved to {dst} instead (delete it when sure)')
+    why = ('Recycle Bin has no room for' if os.name == 'nt' and room is not None and room <= total * 1.1 else
+           'could not use the Recycle Bin for' if os.name == 'nt' else 'no Recycle Bin on this system for')
+    log(f'gc: {why} {total / 2**30:.2f} GB: moved {moved} unused file(s) to {dst} instead '
+        f'(nothing deleted; delete that folder when sure)')
     return total

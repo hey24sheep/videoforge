@@ -28,6 +28,8 @@ capped at their defaults unless VF_TEMP_FORCE=1 (`vf config set ... --force`).
 gpu_lock (vf/gpulock.py) also waits for a cool machine (below VF_TEMP_SOFT) before a GPU step, so runs outside jobwatch
 are covered between steps.
 
+Sensors on Linux/macOS: gpu as below; cpu from psutil.sensors_temperatures() (core sensors as is, an ACPI zone + the
+margin), else /sys/class/thermal/thermal_zone*/temp. Nothing readable (e.g. macOS without a GPU) = fail closed.
 Sensors (Windows, no admin rights):
   gpu   nvidia-smi temperature.gpu (and the VRAM temperature when the card reports it)
   cpu   the ACPI thermal zone + VF_TEMP_CPU_OFFSET (default 8 C): the zone reads lower than the cores under load, so it
@@ -194,6 +196,58 @@ def _amd_cpu():
         return {}
 
 
+SYSFS_THERMAL = '/sys/class/thermal'
+# sensor (psutil) / zone type (sysfs) names that are the CPU; anything else is used only when none of these reads
+_CPU_NAMES = re.compile(r'coretemp|k10temp|zenpower|x86_pkg|cpu|soc|tctl|tdie|package|acpitz', re.I)
+_NOT_CPU = re.compile(r'nvme|drivetemp|iwlwifi|wifi|bat|amdgpu|nouveau|radeon|nvidia|pch|ambient|skin', re.I)
+
+
+def _posix_cpu(offset):
+    """Linux (and any POSIX with psutil sensors): CPU temperature from psutil.sensors_temperatures(), else from the
+    kernel's /sys/class/thermal/thermal_zone*/temp (millidegrees). A generic ACPI zone (acpitz) gets the same margin
+    as the Windows ACPI zone; core sensors are read as is. {} when nothing reads (the guard then fails closed)."""
+    if os.name == 'nt':
+        return {}
+    found = []   # (celsius, name, is_cpu)
+    try:
+        import psutil
+        st = psutil.sensors_temperatures() if hasattr(psutil, 'sensors_temperatures') else {}
+        for name, rows in (st or {}).items():
+            for r in rows or []:
+                v = getattr(r, 'current', None)
+                label = f"{name} {getattr(r, 'label', '') or ''}".strip()
+                if isinstance(v, (int, float)) and 0 < v < 150 and not _NOT_CPU.search(name):
+                    found.append((float(v), label, bool(_CPU_NAMES.search(label)), 'psutil'))
+    except Exception:
+        found = []
+    if not found:
+        try:
+            zones = sorted(os.listdir(SYSFS_THERMAL))
+        except OSError:
+            zones = []
+        for z in zones:
+            if not z.startswith('thermal_zone'):
+                continue
+            d = os.path.join(SYSFS_THERMAL, z)
+            try:
+                v = int(open(os.path.join(d, 'temp')).read().strip()) / 1000.0
+            except (OSError, ValueError):
+                continue
+            try:
+                kind = open(os.path.join(d, 'type')).read().strip()
+            except OSError:
+                kind = z
+            if 0 < v < 150 and not _NOT_CPU.search(kind):
+                found.append((v, kind, bool(_CPU_NAMES.search(kind)), 'thermal zone'))
+    if not found:
+        return {}
+    cpu = [f for f in found if f[2]] or found
+    v, label, _, src = max(cpu)
+    if re.search(r'acpitz', label, re.I):
+        return {'cpu': (round(v + offset, 1), f'{src} {label} {v:.0f} C + {offset:g} C margin')}
+    return {'cpu': (round(v, 1), f'{src} {label}')}
+
+
 def _lhm():
     """LibreHardwareMonitor web server: exact CPU core + DIMM temperatures when it runs."""
     url = os.environ.get('VF_TEMP_LHM', 'http://localhost:8085/data.json')
@@ -232,6 +286,8 @@ def read():
             z = _acpi_cpu(0).get('cpu')
             if z and limits()['zone'] != 'watch':   # `watch` (ignore the zone) only with VF_TEMP_FORCE=1
                 t['zone'] = (z[0], z[1].replace(' + 0 C margin', ''))
+        elif os.name != 'nt':   # Linux / macOS: psutil sensors, else the kernel's thermal zones
+            t.update(_posix_cpu(limits()['cpu_offset']))
         else:
             t.update(_acpi_cpu(limits()['cpu_offset']))
     t.update(lhm)

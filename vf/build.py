@@ -27,7 +27,7 @@ def voice_of(spec, d):
 def _tts_job(spec, d, v):
     ref = v.get('ref', 'default')
     job = dict(text=d.get('say', d['text']),  # `say:` = spoken wording when it differs from the caption
-               voice=ref if ref == 'default' or str(ref).startswith('kokoro:') else os.path.abspath(S.resolve(spec, ref)))
+               voice=S.voice_ref(spec, ref))
     for k in ('exaggeration', 'cfg_weight', 'temperature', 'seed'):
         val = d.get(k, v.get(k))
         if val is not None:  # only pass what's set: the cache keys on the arguments actually given
@@ -57,7 +57,8 @@ def dialogue_files(spec):
         for d, r in zip(todo, res):
             d['_wav'] = r['out']
             if not r.get('checked', True):
-                print(f"  QC warning: line at {d['at']}s still mis-heard after retakes: \"{r.get('heard')}\"")
+                why = r.get('why') or f"mis-heard: \"{r.get('heard')}\""
+                print(f"  QC warning: line at {d['at']}s still fails after retakes: {why}")
     # a line that runs into the next one is a script/timing error
     lines = sorted(captions.line_timings(spec))
     for (a0, a1, ta, _), (b0, _, tb, _) in zip(lines, lines[1:]):
@@ -88,22 +89,46 @@ def _record_manifest(spec, results, wav, preview=False):
     """Remember every cache file the latest build of each format read or wrote (vf/gc.py keeps exactly these).
     Keyed per format AND preview/full (a preview build used to overwrite the full build's entry, so `vf clean` then
     deleted the full-resolution segments)."""
-    import json
-    p = os.path.join(spec['root'], '.vfcache', 'manifest.json')
-    m = json.load(open(p)) if os.path.exists(p) else {}
-    used = set(memo.TOUCHED)
-    for fmt, r in results.items():
-        m[fmt + ('_preview' if preview else '')] = sorted(
-            used | {os.path.abspath(x) for x in r['parts']} | {os.path.abspath(x) + '.qc.json' for x in r['parts']})
-    m['audio'] = [os.path.abspath(wav)] if wav else []
-    m['_v'] = 2  # lists every touched cache path (v1 manifests listed only render segments: gc must not trust them)
-    from .fhash import atomic_write_json
-    atomic_write_json(p, m)
-    # usage manifests (vf/manifests.py): this run was written progressively; a successful build finalizes it per format
     from . import manifests
+    m, used = project_manifest(spec['root'], results, wav, preview)
+    # usage manifests (vf/manifests.py): this run was written progressively; a successful build finalizes it per format
     for fmt in results:
-        manifests.finalize(spec['root'], fmt + ('_preview' if preview else ''), m[fmt + ('_preview' if preview else '')]
-                           + m['audio'])
+        manifests.finalize(spec['root'], fmt + ('_preview' if preview else ''), used[fmt] + used['audio'])
+
+
+def project_manifest(root, results, wav, preview=False):
+    """Write <episode>/.vfcache/manifest.json: {label: [entry]} in the usage-manifest form (vf/manifests.py to_entry:
+    '@cache/...', '@ep/...'), so it still names the right files after the repo or the cache moved (absolute v2 paths
+    made gc refuse forever). -> (manifest, {format: [absolute paths]} of this build, plus 'audio')."""
+    import json
+    from . import manifests
+    from .fhash import atomic_write_json
+    p = os.path.join(root, '.vfcache', 'manifest.json')
+    try:
+        old = json.load(open(p, encoding='utf-8')) if os.path.exists(p) else {}
+    except (OSError, ValueError):
+        old = {}
+    old = old if isinstance(old, dict) else {}
+    m = {}
+    if (old.get('_v') or 0) >= manifests.VERSION:
+        m = {k: v for k, v in old.items() if isinstance(v, list)}
+    elif old.get('_v') == 2:   # absolute paths: keep another format's list only if every path is still under a root
+        for k, v in old.items():
+            if isinstance(v, list):
+                e = [manifests.to_entry(x, root) for x in v if isinstance(x, str)]
+                if all(x.startswith('@') for x in e):
+                    m[k] = e
+    used = set(memo.TOUCHED)
+    made = {}
+    for fmt, r in results.items():
+        made[fmt] = sorted(used | {os.path.abspath(x) for x in r['parts']}
+                           | {os.path.abspath(x) + '.qc.json' for x in r['parts']})
+        m[fmt + ('_preview' if preview else '')] = sorted({manifests.to_entry(x, root) for x in made[fmt]})
+    made['audio'] = [os.path.abspath(wav)] if wav else []
+    m['audio'] = [manifests.to_entry(x, root) for x in made['audio']]
+    m['_v'] = manifests.VERSION   # every touched cache path, as usage-manifest entries (v1 listed only segments)
+    atomic_write_json(p, m)
+    return m, made
 
 
 class _Tee:
@@ -298,7 +323,8 @@ def _build(path, formats, preview=False, force=False):
     fps = 30 if preview else spec['fps']
     scale = 0.5 if preview else 1.0
     from .lint import report as lint_report
-    lerrs = lint_report(spec)  # authoring mistakes that cause artifacts: stop before spending GPU time
+    lerrs = lint_report(spec, formats=())  # authoring mistakes that cause artifacts: stop before GPU time
+    # (the safe-area layout check runs below for the formats being built)
     if lerrs and not force:
         sys.exit(f'{len(lerrs)} lint error(s): fix the episode (or rebuild with --force)')
     _step(1, n_steps, 'voices' + ('' if any(d.get('wav') or voice_of(spec, d) for d in spec['dialogue'])

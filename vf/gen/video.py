@@ -5,7 +5,7 @@ From the main interpreter use vf.gen.bridge.run_gen('video', jobs) (persistent w
         profile=None) -> mp4 path            (None = the profile's default)
     run_jobs(jobs, emit=print)  /  i2v_batch(jobs)  /  python -m vf.gen.video jobs.json
 
-Profiles (PROFILES below; numbers on the RTX 4060 Laptop, see docs/video_model.md):
+Profiles (PROFILES below; numbers on the RTX 4060 Laptop, see docs/lab-notes/video_model.md):
   fast     (default) Wan2.2-TI2V-5B-Turbo (I2V step/CFG distill, UniPC 4 steps, shift 5), fp8-stored DiT resident in
            VRAM, tiny taew2_2 decoder. 24 fps: 121 frames = 5.04 s at 832x480. ~50 s/clip warm, ~65 s first clip.
   fast_vae same with the full Wan2.2 VAE decode (+90 s; visually ~identical, kept for A/B).
@@ -19,7 +19,7 @@ global tier), encoded in batches (encode_prompts) and freed right after, so it i
 park() moves the 5B DiT to CPU RAM (~5 GB) so the renderer / TTS get the whole GPU; the next job moves it back in ~1 s.
 """
 import gc, json, os, sys, time
-_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (README: Configuration)
+_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (docs/setup.md: Configuration)
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _VF_ROOT = os.path.dirname(os.path.dirname(_HERE))
@@ -47,7 +47,7 @@ PROFILES = {
 }
 DEFAULT_PROFILE = 'fast'
 ATTN_BACKEND = '_native_cudnn'   # diffusers attention backend for the 5B DiT ('' = PyTorch default dispatch)
-FP8_COMPUTE = os.environ.get('VF_FP8_COMPUTE', '0') == '1'  # fp8 tensor-core matmuls instead of fp8-storage/bf16-compute (see docs/video_model.md)
+FP8_COMPUTE = os.environ.get('VF_FP8_COMPUTE', '0') == '1'  # fp8 tensor-core matmuls instead of fp8-storage/bf16-compute (see docs/lab-notes/video_model.md)
 PARK_GB = 5.0                    # RAM a parked 5B engine takes (DiT 4.8 GB + tiny decoder)
 _M = {}      # module-level model cache: 'te', 'tok', 'pipe', 'engine'
 LAST = {}    # stats of the last generated clip

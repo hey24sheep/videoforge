@@ -21,7 +21,7 @@ import math, os, subprocess, sys
 
 import cv2
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter
 
 FONT = 'bahnschrift.ttf'
 
@@ -36,8 +36,14 @@ def _ease(t):
     return t * t * (3 - 2 * t)
 
 
+def _tt(name, px, bold=None):
+    """A named font (Windows fonts by default), or an installed open font where it is missing (Linux, macOS)."""
+    from .spec import truetype
+    return truetype(name, int(px), bold=bold)
+
+
 def _font(px, var='Bold Condensed'):
-    f = ImageFont.truetype(FONT, int(px))
+    f = _tt(FONT, px, bold=True)
     try:
         f.set_variation_by_name(var)
     except Exception:
@@ -95,7 +101,7 @@ def _text_layer(W, H, title, t, accent):
         sp = f.size * 0.08 * track
         full = sum(ws) + sp * (len(text) - 1)
         if full > W * 0.86:                                             # never run off the frame: shrink to fit
-            f = ImageFont.truetype(FONT, int(f.size * W * 0.86 / full))
+            f = _tt(FONT, f.size * W * 0.86 / full, bold=True)
             try:
                 f.set_variation_by_name('Bold Condensed' if f is not rows[0][1] else 'SemiBold Condensed')
             except Exception:
@@ -143,20 +149,20 @@ def _house_layer(W, H, h, t):
         return tw
 
     if h.get('top'):
-        ft = ImageFont.truetype(h.get('font_small', 'BOD_I.TTF'), int(H * 0.022))
+        ft = _tt(h.get('font_small', 'BOD_I.TTF'), int(H * 0.022))
         spaced(h['top'], ft, y - H * 0.05, H * 0.006)
-    fb = ImageFont.truetype(h.get('font', 'BOD_R.TTF'), int(H * float(h.get('size', 0.075))))
+    fb = _tt(h.get('font', 'BOD_R.TTF'), int(H * float(h.get('size', 0.075))))
     settle = 1 - k_in
     tw = spaced(h['name'], fb, y, H * (0.012 + 0.02 * settle))
     asc, desc = fb.getmetrics()
     ly = y + asc + desc + H * 0.012
     sub = h.get('sub', 'PRODUCTIONS')
-    fs = ImageFont.truetype(h.get('font_small', 'BOD_I.TTF'), int(H * 0.024))
+    fs = _tt(h.get('font_small', 'BOD_I.TTF'), int(H * 0.024))
     sp = H * (0.010 + 0.006 * settle)
     full = sum(fs.getlength(ch) for ch in sub) + sp * (len(sub) - 1)
     if full > W * 0.8:                                                  # fit the spaced line inside the frame
         k = W * 0.8 / full
-        fs, sp = ImageFont.truetype(h.get('font_small', 'BOD_I.TTF'), int(H * 0.024 * k)), sp * k
+        fs, sp = _tt(h.get('font_small', 'BOD_I.TTF'), int(H * 0.024 * k)), sp * k
     sw = spaced(sub, fs, ly, sp)
     rule = max(tw, sw) * 0.5 * k_in
     for yy in (y - H * 0.014, ly + H * 0.042):

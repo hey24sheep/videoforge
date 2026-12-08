@@ -20,7 +20,7 @@ Never use a recording of a real person as ref_wav.
 import argparse
 import json
 import os
-_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (README: Configuration)
+_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (docs/setup.md: Configuration)
 import sys
 import time
 

@@ -18,7 +18,7 @@ Report: out/talk.json (window, cuts, worst open-and-silent run inside the shot, 
 Licences: InfiniteTalk + Wan2.1 Apache-2.0; Wan2GP runner = WanGP Community License 2.0 (free use, commercial outputs OK).
 """
 import hashlib, json, math, os, subprocess, time
-_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (README: Configuration)
+_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (docs/setup.md: Configuration)
 import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

@@ -60,3 +60,60 @@ def test_scriptjudge_personas_name_the_genre(tmp_path):
     # no --genre: series.yaml next to the premise, else the default
     jobs = scriptjudge.write_prompts(str(prem), [('A', str(prem))], str(tmp_path / 'o2'))
     assert 'prestige drama series' in open(jobs['showrunner']['prompt'], encoding='utf-8').read()
+
+
+def test_genre_for_walks_up_and_never_raises(tmp_path):
+    se = _w(str(tmp_path / 's' / 'series.yaml'), {'name': 'S', 'genre': 'sci-fi mystery'})
+    _w(str(tmp_path / 's' / 'ep01' / 'episode.yaml'), {'title': 'x', 'genre': 'western'})
+    note = tmp_path / 's' / 'ep01' / 'out' / 'review.md'
+    note.parent.mkdir()
+    note.write_text('n')
+    assert styles.genre_for(str(note)) == 'western'          # episode.yaml one folder up wins
+    deep = tmp_path / 's' / 'bible' / 'notes' / 'a.md'
+    deep.parent.mkdir(parents=True)
+    deep.write_text('n')
+    assert styles.genre_for(str(deep)) == 'sci-fi mystery'   # series.yaml two folders up
+    deeper = tmp_path / 's' / 'a' / 'b' / 'c' / 'x.md'
+    deeper.parent.mkdir(parents=True)
+    deeper.write_text('n')
+    assert styles.genre_for(str(deeper)) == 'drama'           # at most two folders up
+    # yaml that is not a mapping gives the default, never an exception
+    open(se, 'w').write('- a\n- b\n')
+    lst = tmp_path / 's' / 'ep02' / 'episode.yaml'
+    lst.parent.mkdir()
+    lst.write_text('just a string\n')
+    assert styles.genre_for(str(lst)) == 'drama'
+    assert styles.genre_for(se) == 'drama'
+    assert styles.genre_for(str(tmp_path / 's' / 'bible' / 'x.md')) == 'drama'
+
+
+def test_judge_script_without_context_uses_default_genre(monkeypatch):
+    import argparse
+    from vf import checks, judge
+    seen = {}
+    monkeypatch.setattr(checks, 'script_qa', lambda files, ctx, ref, out_json=None, genre=None: seen.update(genre=genre))
+    monkeypatch.setattr(styles, 'genre_for', lambda p: (_ for _ in ()).throw(AssertionError('genre from a temp file')))
+    judge.script(argparse.Namespace(files=['x.md'], context=None, ref=None, json=None, genre=None))
+    assert seen['genre'] == 'drama'
+    judge.script(argparse.Namespace(files=['x.md'], context=None, ref=None, json=None, genre='western'))
+    assert seen['genre'] == 'western'
+
+
+def test_qa_director_uses_the_given_genre(tmp_path, monkeypatch):
+    from vf import qa
+    import vf.gen.bridge as bridge
+    v = tmp_path / 'v.mp4'
+    v.write_bytes(b'x')
+    snap = _w(str(tmp_path / 'snap' / 'timeline.yaml'), {'shots': [{'id': 'a', 'gen': {'motion': 'm'}}]})
+    monkeypatch.setattr(qa, 'CACHE', str(tmp_path / 'qa'))
+    jobs = []
+    monkeypatch.setattr(bridge, 'run_gen', lambda m, js, **k: jobs.extend(js) or [dict(ok=False, error='x')] * len(js))
+    qa.run_director(str(v), [('a', 0, 1)], str(v), [('a', 0, 1)], ['a'], snap, log=lambda *a: None, genre='western')
+    assert jobs and all(j['genre'] == 'western' for j in jobs)
+
+
+def test_qa_run_passes_the_episode_genre_to_the_director():
+    import inspect
+    from vf import qa
+    assert "genre=spec.get('genre')" in inspect.getsource(qa.run)
+    assert qa.QA_VERSION == 'qa-12'

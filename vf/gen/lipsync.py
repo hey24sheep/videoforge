@@ -4,7 +4,7 @@ one-step latent inpainting and blended back through a soft jaw mask. Works best 
 Usage (gen venv): python -m vf.gen.lipsync clip.mp4 voice.wav offset_s out.mp4
   offset_s = when the line starts inside the clip; frames outside the line keep a closed mouth (silence)."""
 import os, subprocess, sys, tempfile, time
-_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (README: Configuration)
+_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (docs/setup.md: Configuration)
 import cv2, numpy as np, torch, soundfile as sf
 
 MT = os.path.join(_AI, 'tools', 'musetalk')

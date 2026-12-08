@@ -29,7 +29,7 @@ Model: Qwen3-VL-4B-Instruct (Apache-2.0, default) with fp8-stored / bf16-compute
 Never swap in a research/non-commercial licensed VLM (e.g. Qwen2.5-VL-3B): the output is monetised.
 """
 import gc, json, os, sys, time
-_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (README: Configuration)
+_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (docs/setup.md: Configuration)
 
 os.environ.setdefault('HF_HOME', os.path.join(_AI, 'models', 'hf'))
 import numpy as np

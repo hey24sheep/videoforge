@@ -16,7 +16,7 @@
   vf new <series> <ep> --no N --title "Title"   scaffolds series/<series>/<ep>/<ep>_gen.py on vf/autolayout.py
 """
 import os, re, shutil, subprocess, sys, time
-_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (README: Configuration)
+_AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (docs/setup.md: Configuration)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STAGES = ['gen', 'lint', 'voices', 'keyframes', 'cut', 'framecheck']
@@ -80,7 +80,7 @@ def run(target, until='keyframes', preview=False, detach=False, log=print, forma
 
     steps = [
         ('gen', regen),
-        ('lint', lambda: _lint(ep, log)),
+        ('lint', lambda: _lint(ep, log, fmts)),
         ('voices', lambda: _sh([_py(), '-m', 'vf', 'voices', ep], log) or regen()),
         ('keyframes', lambda: _sh([_py(), '-m', 'vf', 'keyframes', ep, '--formats', fmts], log)),
         ('cut', lambda: _sh([_py(), '-m', 'vf', 'build', ep, '--formats', fmts, '--preview'], log)
@@ -123,10 +123,10 @@ def _framecheck(ep, log):
     return 0
 
 
-def _lint(ep, log):
+def _lint(ep, log, fmts=''):
     from . import spec as S
-    from .lint import lint
-    items = lint(S.load(ep))
+    from .lint import LAYOUT_FORMATS, lint
+    items = lint(S.load(ep), [f for f in fmts.split(',') if f] or LAYOUT_FORMATS)   # safe area of the run's formats
     for lvl, where, msg in items:
         log(f'  [{lvl}] {where}: {msg}')
     errs = sum(i[0] == 'error' for i in items)
@@ -252,8 +252,8 @@ def doctor_rows(gpu_probe=True):
         item('jobs', ok_t, 'temperature sensors', ', '.join(f'{k} {v[0]:.0f} C' for k, v in t.items()) or
              'none readable: guarded jobs will PAUSE (fail closed)',
              ('run LibreHardwareMonitor with its web server on (port 8085), or vf config set VF_THERMAL 0 --force'
-              if os.name == 'nt' else 'no sensor reader on this OS yet: for CPU-only work, '
-              'vf config set VF_THERMAL 0 --force'))
+              if os.name == 'nt' else 'no CPU sensor in psutil or /sys/class/thermal (and no nvidia-smi): for '
+              'CPU-only work, vf config set VF_THERMAL 0 --force'))
     except Exception as e:
         item('jobs', False, 'temperature sensors', str(e)[:70], 'see vf thermal')
     from .status import busy
