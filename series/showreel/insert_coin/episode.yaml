@@ -30,7 +30,7 @@ shots:
     engine: fastwan
     seed: 51
     motion: >-
-      a pixel art arcade hall at night, rows of glowing arcade cabinets with blank screens, purple and cyan light,
+      a single pixel art arcade cabinet stands in an empty dark room, its blank screen glows, purple and cyan light,
       little coloured buttons glow on the cabinets
   layers:
   - {type: text, text: INSERT COIN, font: title, size: 0.07, y: 0.32, at: 0.2, until: 0.9, anim: fade, in: 0.0,
@@ -45,7 +45,7 @@ shots:
     engine: fastwan
     seed: 52
     motion: >-
-      a pixel art retro city at sunset, a giant sun with horizontal stripes sinks behind pixel skyscrapers, pixel
+      a small pixel art spaceship hovers above a retro city at sunset, a giant sun with horizontal stripes sinks behind pixel skyscrapers, pixel
       clouds drift across a pink and purple sky
   layers:
   - {type: text, text: "PLAYER 1  READY?", font: title, size: 0.06, y: 0.3, at: 0.4, until: 3.2, anim: type,

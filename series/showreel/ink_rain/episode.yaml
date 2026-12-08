@@ -42,7 +42,7 @@ shots:
     engine: fastwan
     seed: 62
     motion: >-
-      willow branches sway over dark river water in the rain, raindrops make spreading ripples, ink reflections
+      a lone grey heron stands still in the shallows while willow branches sway over dark river water in the rain, raindrops make spreading ripples, ink reflections
       tremble
   layers:
   - {type: rain, intensity: 0.35, opacity: 0.18, angle: 6, color: '#2a2a30', seed: 2}
@@ -54,7 +54,7 @@ shots:
     engine: fastwan
     seed: 63
     motion: >-
-      layered ink mountains fade into drifting mist, a single red sun glows low in the pale sky, rain falls softly
+      a red-crowned crane stands on a rock before layered ink mountains that fade into drifting mist, a single red sun glows low in the pale sky, rain falls softly
   layers:
   - {type: rain, intensity: 0.3, opacity: 0.15, angle: 6, color: '#2a2a30', seed: 3}
   - {type: text, text: Ink & Rain, font: title, size: 0.09, y: 0.16, at: 0.6, anim: fade, in: 1.2,
