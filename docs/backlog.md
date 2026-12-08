@@ -29,8 +29,10 @@ Newest decisions at the top of each section. Move an item to "Done" with its com
   (tests/test_heal.py). Still to confirm on the GPU PC: the demo build gives the same clip_qc.json and render hashes.
 - Smart harness P2 smart checks, report only: `clipqc.measure_extra` / `verdict_extra` (camera move, doubled move,
   colour vs keyframe, colour drift, luma dip/pump, no motion, frozen, wobble, identity drift) saved as
-  `_take.smart` notes; `vf check` WARNs `colour_jump` and `keyframe_colour` (tests/test_smartqc.py). Open: faces not
-  masked out of wobble; identity curve uses the cast gate's 4 frames; keyframe outliers only in `vf check`.
+  `_take.smart` notes in out/clip_qc.json and the build log; `vf check` WARNs `colour_jump` and `keyframe_colour`
+  (tests/test_smartqc.py). Open: faces not masked out of the wobble residual; the identity curve reuses the cast
+  gate's 4 sampled frames (cast-locked shots only; the design wants ~2/s); keyframe colour outliers only in
+  `vf check`, not yet at the `vf keyframes` stage.
 - Smart harness P1 shot doctor: `vf lint` rules and `vf lint --rewrite` (vf/lint.py, tests/test_lint_doctor.py).
 - Smart harness P3: hardware tiers + planner (`vf/hw.py tier()` used by `vf doctor`, `vf plan`, `vf setup
   --download [--bigger]`; `VF_TIER`, series/episode `tier:`). Advice only: builds do not read plan.yaml yet. The ETA
@@ -58,14 +60,6 @@ Newest decisions at the top of each section. Move an item to "Done" with its com
 - "The Guest" episode script awaits approval before any build.
 - Smart harness open defaults: learning data in committed `series/<s>/tuning.yaml`; planner only advises
   (writes plan.yaml); intended flicker must be declared (`allow_dip` / `light: flicker`); SyncNet weight licence.
-
-## Done
-
-- P2 smart checks, report mode: `clipqc.measure_extra` / `verdict_extra` notes per kept take in out/clip_qc.json
-  (`smart`) and the build log; `vf check` WARNs `colour_jump` and `keyframe_colour`. Synthetic suite in
-  tests/test_smartqc.py. Open follow-ups: faces are not masked out of the wobble residual yet; the identity curve
-  reuses the cast gate's 4 sampled frames (cast-locked shots only; the design wants ~2/s); the keyframe colour
-  outlier report runs in `vf check`, not yet at the `vf keyframes` stage.
 
 ## Ideas (not scheduled)
 

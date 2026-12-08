@@ -7,16 +7,20 @@ Stored next to episode.yaml in picks.yaml (a generated episode.yaml is rewritten
   keyframes:                 # shot id -> re-roll count: new stills, same best-of-N / cast gate (gen.keyframe_reroll)
     s03: 2
   clips:                     # shot id -> the clip take the build uses (out/clip_qc.json `candidates`); no QC re-rolls
-    s03: {seed: 2001, engine: k6, window: [4, 124]}     # engine and window are optional (window start = clip frame)
+    s03: {seed: 2001, engine: k6, window: [4, 124], fp: 9c1e0a2b77d4}   # all but seed optional; window: clip frames
   reject:                    # shot id -> takes you rejected: never kept while another take exists; vf tune learns
-    s03: [{seed: 1001, why: smear}]
+    s03: [{seed: 1001, why: smear, fp: 9c1e0a2b77d4}]
   heal:                      # shot id -> heal override: off, or {mode: report|act, deny: [lock, deflicker, R3, ...]}
     s05: off
 
-A pinned clip take gets no re-roll and no heal action; a pin made on another engine than the shot now uses is
-ignored. `vf cut` pins every released take (pin_takes).
+A pinned clip take gets no re-roll and no heal action. An explicit shot engine wins: a pin made on another engine
+than the shot now uses is ignored (logged). `fp` is the shot's clip-input fingerprint when the pick was made
+(stages._clip_fp: keyframe image content, motion prompt, engine): when one of them changed since, the pin or
+rejection is stale and the build ignores it (logged). A pick without `fp` (hand-written, or made before fingerprints)
+matches on shot id + seed only. `vf cut` pins every released take (pin_takes).
 
-An unknown or stale pick is ignored (the line's text changed -> new key; the take list changed -> no such file).
+An unknown or stale pick is ignored (the line's text changed -> new key; the take list changed -> no such file; the
+clip's inputs changed -> another fp). A section that is not a mapping (a list, a scalar) is ignored with a warning.
 `vf pick` sets and clears them; the GUI uses it. `vf tune <series>` learns from the clip pins and rejections.
 """
 import argparse, os
@@ -50,22 +54,36 @@ def _save(root, d):
     os.replace(p + '.tmp', p)
 
 
+def section(root, name, d=None):
+    """picks.yaml section `name` (d: the file as loaded) as a dict: {} when missing; a list or a scalar is ignored with
+    a warning (a hand edit never crashes a build or vf tune)."""
+    v = (load(root) if d is None else d).get(name) if (root or d is not None) else None
+    if v is None:
+        return {}
+    if not isinstance(v, dict):
+        from . import ui
+        ui.warn(f'{path(root or ".")}: `{name}:` is a {type(v).__name__}, not shot id -> pick: ignored')
+        return {}
+    return v
+
+
 def apply_keyframes(spec):
     """Re-roll counts onto the shots' gen (spec.load calls this; no picks file = nothing changes)."""
-    kf = load(spec['root']).get('keyframes') or {}
+    kf = section(spec['root'], 'keyframes')
     for s in spec['shots']:
         if s.get('gen') and kf.get(s['id']):
             s['gen']['keyframe_reroll'] = int(kf[s['id']])
 
 
 def clip_pins(root):
-    """{shot: dict(seed, engine, window)} from `clips:` (malformed entries are ignored)."""
+    """{shot: dict(seed, engine, window, fp)} from `clips:` (malformed entries are ignored)."""
     out = {}
-    for shot, v in ((load(root).get('clips') or {}) if root else {}).items():
+    for shot, v in section(root, 'clips').items():
         try:
             w = v.get('window')
             out[str(shot)] = dict(seed=int(v['seed']), engine=v.get('engine') or None,
-                                  window=[int(w[0]), int(w[1])] if w else None)
+                                  window=[int(w[0]), int(w[1])] if w else None,
+                                  fp=str(v['fp']) if v.get('fp') else None)
         except (AttributeError, KeyError, TypeError, ValueError, IndexError):
             continue
     return out
@@ -80,11 +98,11 @@ def pin_takes(root, log=print):
     except (OSError, ValueError):
         return []
     d = load(root)
-    clips = dict(d.get('clips') or {})
+    clips = dict(section(root, 'clips', d))
     new = []
     for sid, t in takes.items():
         if isinstance(t, dict) and isinstance(t.get('seed'), int) and t.get('window') and sid not in clips:
-            clips[sid] = {k: t[k] for k in ('seed', 'engine', 'window') if t.get(k) is not None}
+            clips[sid] = {k: t[k] for k in ('seed', 'engine', 'window', 'fp') if t.get(k) is not None}
             new.append(sid)
     if new:
         d['clips'] = clips
@@ -95,19 +113,21 @@ def pin_takes(root, log=print):
 
 
 def rejected(root):
-    """{shot: [dict(seed, why)]} from `reject:` (malformed entries are ignored)."""
+    """{shot: [dict(seed, why, fp)]} from `reject:` (malformed entries are ignored)."""
     out = {}
-    for shot, rows in ((load(root).get('reject') or {}) if root else {}).items():
+    for shot, rows in section(root, 'reject').items():
         for r in rows if isinstance(rows, list) else []:
             try:
-                out.setdefault(str(shot), []).append(dict(seed=int(r['seed']), why=str(r.get('why') or '')))
+                out.setdefault(str(shot), []).append(dict(seed=int(r['seed']), why=str(r.get('why') or ''),
+                                                          fp=str(r['fp']) if r.get('fp') else None))
             except (KeyError, TypeError, ValueError):
                 continue
     return out
 
 
 def candidates(root, shot):
-    """The take candidates the last build recorded for a shot (out/clip_qc.json), [] when none."""
+    """The take candidates recorded for a shot (out/clip_qc.json: the last build's takes plus the earlier builds' ones
+    with the same clip inputs), [] when none."""
     import json
     try:
         t = (json.load(open(os.path.join(root, 'out', 'clip_qc.json'), encoding='utf-8')) or {}).get(shot) or {}
@@ -118,7 +138,7 @@ def candidates(root, shot):
 
 def _take_of(root, shot, val):
     """A clip/reject pick value -> the candidate: a recorded seed first, else the n-th candidate (1-based), else a bare
-    seed (no build has recorded candidates yet)."""
+    seed (no build recorded it: the next build makes that seed; a warning lists the recorded candidates)."""
     from . import ui
     try:
         v = int(val)
@@ -131,8 +151,8 @@ def _take_of(root, shot, val):
     if 1 <= v <= len(cands):
         return cands[v - 1]
     if cands:
-        raise ui.UsageError(f'shot {shot} has no take with seed or number {v}: candidates are '
-                            + ', '.join(f"{n + 1} (seed {c.get('seed')})" for n, c in enumerate(cands)))
+        ui.warn(f'shot {shot}: {v} is not a recorded seed or candidate number (candidates: '
+                + ', '.join(f"{n + 1} (seed {c.get('seed')})" for n, c in enumerate(cands)) + '): used as a bare seed')
     return dict(seed=v)
 
 
@@ -200,10 +220,13 @@ def main(argv):
         c = _take_of(root, a.key, val)
         if a.kind == 'clip':
             val = dict(seed=int(c['seed']), **({'engine': c['engine']} if c.get('engine') else {}),
-                       **({'window': list(a.window)} if a.window else {}))
+                       **({'window': list(a.window)} if a.window else {}), **({'fp': c['fp']} if c.get('fp') else {}))
         else:
-            rows = [r for r in ((load(root).get('reject') or {}).get(a.key) or []) if r.get('seed') != c['seed']]
-            val = rows + [dict(seed=int(c['seed']), **({'why': a.why} if a.why else {}))]
+            rows = section(root, 'reject').get(a.key)
+            rows = [r for r in (rows if isinstance(rows, list) else [])
+                    if isinstance(r, dict) and r.get('seed') != c['seed']]
+            val = rows + [dict(seed=int(c['seed']), **({'why': a.why} if a.why else {}),
+                               **({'fp': c['fp']} if c.get('fp') else {}))]
     if a.kind == 'keyframe' and val is not None:
         try:
             val = int(val)
@@ -213,7 +236,7 @@ def main(argv):
     if a.kind == 'take' and val is not None and (os.path.basename(val) != val or not val.startswith(a.key + '_')):
         raise ui.UsageError(f'{val!r} is not a take of line {a.key}: use a take file name from out/voices.json')
     d = load(root)
-    m = dict(d.get(sect) or {})
+    m = dict(section(root, sect, d))
     if a.clear:
         m.pop(a.key, None)
     else:

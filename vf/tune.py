@@ -5,8 +5,10 @@ data file series/<s>/tuning.yaml; builds read that file and nothing machine-loca
 built-in defaults exactly. `--reset` deletes it.
 
 Inputs, per episode of the series: picks.yaml `clips:` pins and `reject:` entries (vf pick clip|reject) and the take
-candidates the last build recorded in out/clip_qc.json (`candidates` per shot). A pin or a rejection whose take is
-not among the recorded candidates does not count.
+candidates recorded in out/clip_qc.json (`candidates` per shot: every build keeps the earlier builds' takes while the
+shot's keyframe, motion prompt and engine stay the same, so a pin -> rebuild keeps the evidence). A pin or a
+rejection whose take is not among the recorded candidates, or whose `fp` names other clip inputs, does not count.
+A candidate's `score` is its QC score with the judge / unjudged / cast terms, without the reject penalty.
 
 Rules (deterministic: same files, same tuning.yaml):
 - No change before MIN_PICKS usable picks.
@@ -114,11 +116,22 @@ def _candidates(root):
     return {s: list(t.get('candidates') or []) for s, t in takes.items() if isinstance(t, dict)}
 
 
-def _find(cands, seed, engine=None):
+def _find(cands, seed, engine=None, fp=None):
     for c in cands:
-        if c.get('seed') == seed and (engine is None or c.get('engine') in (None, engine)):
+        if c.get('seed') == seed and (engine is None or c.get('engine') in (None, engine)) and \
+                (fp is None or c.get('fp') in (None, fp)):
             return c
     return None
+
+
+def _score(c):
+    """A candidate's QC score. Records written before candidates carried `fp` added the reject penalty to a rejected
+    take's score: taken off here."""
+    from .stages import REJECTED_PENALTY
+    s = float(c.get('score') or 0)
+    if c.get('rejected') and 'fp' not in c and s >= REJECTED_PENALTY:
+        s -= REJECTED_PENALTY
+    return s
 
 
 def history(series_dir):
@@ -132,11 +145,11 @@ def history(series_dir):
         for shot in sorted(set(pins) | set(rej)):
             cs = cands.get(shot) or []
             p = pins.get(shot)
-            c = _find(cs, p['seed'], p.get('engine')) if p else None
+            c = _find(cs, p['seed'], p.get('engine'), p.get('fp')) if p else None
             if c:
                 out.append((ep, shot, 'pin', c, [o for o in cs if o is not c], ''))
             for r in rej.get(shot, []):
-                c = _find(cs, r['seed'])
+                c = _find(cs, r['seed'], fp=r.get('fp'))
                 if c and not (p and p['seed'] == r['seed']):
                     out.append((ep, shot, 'reject', c, [o for o in cs if o is not c and o.get('seed') not in
                                                         {x['seed'] for x in rej.get(shot, [])}], r.get('why') or ''))
@@ -171,7 +184,7 @@ def learn(series_dir):
     votes = {k: [0, 0, 0] for k in WEIGHTS}   # up, down, agree
     for p, q in _pairs(hist):
         tp, tq = _terms(p), _terms(q)
-        wrong = float(p.get('score') or 0) > float(q.get('score') or 0)
+        wrong = _score(p) > _score(q)
         for k in WEIGHTS:
             if tp[k] == tq[k]:
                 continue

@@ -573,10 +573,27 @@ def _take_engine(job):
     return (job.get('engine') or engines.DEFAULT) if job.get('profile') == 'k6' else None
 
 
-def _candidates(spec, s, cands, best, notes):
+def _clip_fp(job):
+    """Short fingerprint of a shot's clip inputs: keyframe image content, motion prompt (as sent), engine (or profile).
+    A pick (picks.yaml `fp`) or a recorded candidate with another fp was made for other inputs: stale. Records only,
+    never a cache key."""
+    import hashlib
+    from .fhash import file_hash
+    try:
+        img = file_hash(job['image'])
+    except OSError:
+        img = 'path:' + str(job['image'])
+    eng = _take_engine(job) or job.get('profile')
+    return hashlib.blake2b(f"{img}\0{job.get('prompt')}\0{eng}".encode(), digest_size=6).hexdigest()
+
+
+def _candidates(spec, s, cands, best, notes, fp=None, prev=()):
     """clip_qc.json `candidates` of a shot: every take in the order it was made, with its smart-check classes (the
     kept take's own notes; the others are measured quietly, report only) and `kept`. Records only: the kept take,
-    its window and every cache key stay as they were."""
+    its window and every cache key stay as they were.
+    History: prev (the earlier build's candidates) stay listed first when their `fp` equals this build's (same
+    keyframe, motion prompt and engine; a record without fp, or with another, is dropped); a take made again (same
+    seed and engine) keeps its place with this build's record; `n` is renumbered 1, 2, ... in that order."""
     out = []
     for c in cands:
         rec = dict(c['rec'], kept=c['take'] is best)
@@ -584,6 +601,16 @@ def _candidates(spec, s, cands, best, notes):
         if nn is not None:
             rec['smart'] = sorted({n['cls'] for n in nn})
         out.append(rec)
+    key = lambda c: (c.get('seed'), c.get('engine'))
+    now = {key(c): c for c in out}
+    old, seen = [], set()
+    for c in prev:
+        if isinstance(c, dict) and fp and c.get('fp') == fp and key(c) not in seen:
+            seen.add(key(c))
+            old.append(now.pop(key(c), None) or dict(c, kept=False))
+    out = old + [c for c in out if key(c) in now]
+    for n, c in enumerate(out):
+        c['n'] = n + 1
     return out
 
 
@@ -630,6 +657,16 @@ def generate(spec, formats, log=print, retries=None):
             engines.get(s['gen'].get('engine'))
         except ValueError as e:
             raise ValueError(f"shot {s['id']}: {e}") from None
+    from . import picks, tune
+    # picks.yaml `clips:` pins (vf pick clip): the pinned take is made (same job = same cache key) and kept, no QC
+    # re-rolls; `reject:` takes are never kept while another take exists. tuning.yaml (vf tune) sets the score terms.
+    pins, rej, w = picks.clip_pins(spec.get('root')), picks.rejected(spec.get('root')), tune.weights(spec)
+    for sid, p in sorted(pins.items()):   # a hand-edited pin's engine is checked here too, before keyframes run
+        try:
+            if p['engine']:
+                engines.get(p['engine'])
+        except ValueError as e:
+            raise ValueError(f"picks.yaml clips: {sid}: {e}") from None
     _check_lipsync_gpu(spec, shots)   # before keyframes and clips spend time
     motion = spec.get('motion') or {}
     keyframes(spec, formats, log)
@@ -661,22 +698,29 @@ def generate(spec, formats, log=print, retries=None):
         _cast_report(spec, log)
         return len(stills) + len(talked)
     retries = int((spec.get('gen') or {}).get('retries', 2) if retries is None else retries)
-    from . import picks, tune
-    # picks.yaml `clips:` pins (vf pick clip): the pinned take is made (same job = same cache key) and kept, no QC
-    # re-rolls; `reject:` takes are never kept while another take exists. tuning.yaml (vf tune) sets the score terms.
-    pins, rej, w = picks.clip_pins(spec.get('root')), picks.rejected(spec.get('root')), tune.weights(spec)
     jobs = _video_jobs(spec, shots, formats)
+    base = [j['seed'] for j in jobs]          # the shot's own seed: a take made from another one was a re-roll
+    cfp = [_clip_fp(j) for j in jobs]         # clip-input fingerprints: stale picks, candidate history
     for i, s in enumerate(shots):
         p = pins.get(s['id'])
+        stale = [r for r in rej.get(s['id'], []) if r['fp'] and r['fp'] != cfp[i]]
+        if stale:
+            log(f"    {s['id']}: {len(stale)} rejection(s) ignored "
+                "(made for another keyframe, motion prompt or engine)")
+            rej[s['id']] = [r for r in rej[s['id']] if r not in stale]
         if p and p['engine'] and p['engine'] != _take_engine(jobs[i]):   # stale: an explicit shot key wins
             log(f"    {s['id']}: clip pin ignored (made with {p['engine']}, the shot now uses "
                 f"{_take_engine(jobs[i]) or profile_of(spec, s['gen'])})")
+            pins.pop(s['id'])
+        elif p and p['fp'] and p['fp'] != cfp[i]:
+            log(f"    {s['id']}: clip pin ignored (made for another keyframe, motion prompt or engine; "
+                f"vf pick <episode> clip {s['id']} <seed|n> pins a new take)")
             pins.pop(s['id'])
         elif p:
             jobs[i]['seed'] = p['seed']
             log(f"    {s['id']}: pinned take (picks.yaml clips: seed {p['seed']}): no re-rolls or heal actions")
     cands = [[] for _ in shots]       # every take of each shot -> clip_qc.json `candidates` (vf pick, vf tune)
-    hover = (picks.load(spec['root']).get('heal') or {}) if spec.get('root') else {}   # picks.yaml `heal:`
+    hover = picks.section(spec.get('root'), 'heal')   # picks.yaml `heal:`
     hset = [heal.settings(spec, s, hover.get(s['id'])) for s in shots]
     bud = None   # the build's heal budget, made when the first shot acts
     log(f'  clips: {len(jobs)} (QC re-rolls up to {retries} per shot)')
@@ -748,6 +792,7 @@ def generate(spec, formats, log=print, retries=None):
                     if cfail:
                         rep['reasons'] = list(rep.get('reasons', [])) + [f'cast identity {cmed} < {cthr} + {cmargin}']
                 seed = batch[pending.index(i)]['seed']
+                sc = rep.get('score')   # recorded without the reject term: vf tune compares QC scores
                 no = s['id'] not in pins and seed in {x['seed'] for x in rej.get(s['id'], [])}
                 if no:   # vf pick reject: kept only when no other take exists; the ladder treats it as a fail
                     rep = dict(rep, fail=True, score=rep.get('score', 0) + REJECTED_PENALTY,
@@ -756,10 +801,10 @@ def generate(spec, formats, log=print, retries=None):
                 fixed = clip != r['out']   # _qc_clip kept its repaired copy
                 cands[i].append(dict(take=take, rec=dict(
                     n=len(cands[i]) + 1, attempt=attempt, seed=seed, engine=_take_engine(jobs[i]),
-                    score=rep.get('score'), qc_score=qc_score, fail=bool(rep.get('fail')),
+                    score=sc, qc_score=qc_score, fail=bool(rep.get('fail')),
                     judge='fail' if v['fail'] else 'unjudged' if v['unjudged'] else 'pass', cast=cmed,
-                    cast_fail=cfail, repaired=fixed, rejected=no,
-                    rungs=(['reroll'] if attempt else []) + (['repair'] if fixed else []))))
+                    cast_fail=cfail, repaired=fixed, rejected=no, fp=cfp[i],
+                    rungs=(['reroll'] if seed != base[i] else []) + (['repair'] if fixed else []))))
                 if best[i] is None or rep.get('score', 0) < best[i]['qc'].get('score', 0):
                     best[i] = take
                 # the same judge question failing on two takes (different seeds) points at the keyframe, not the
@@ -809,7 +854,8 @@ def generate(spec, formats, log=print, retries=None):
         notes = _smart_notes(spec, s, b, log, act=act)
         if s['id'] in pins:
             g['_take']['pinned'] = True
-        g['_take']['candidates'] = _candidates(spec, s, cands[i], b, notes)   # the takes as made (before heal)
+        g['_take']['candidates'] = _candidates(spec, s, cands[i], b, notes, cfp[i],   # the takes as made (before
+                                               picks.candidates(spec.get('root'), s['id']))   # heal) + earlier ones
         need = int(math.ceil(s['dur'] * float(g.get('speed', 1.0)) * fps)) + 1
         grade, terms = None, None
         if act and notes is not None:
@@ -828,7 +874,7 @@ def generate(spec, formats, log=print, retries=None):
         if notes is not None:
             g['_take']['smart'] = notes
         a = _window(b['qc'], need, jobs[i], terms, pins.get(s['id']))
-        g['_take'].update(window=[a, a + need], engine=_take_engine(jobs[i]))   # vf cut pins these (picks.yaml clips)
+        g['_take'].update(window=[a, a + need], engine=_take_engine(jobs[i]), fp=cfp[i])   # vf cut pins these
         n_clip = b['qc'].get('frames') or 0
         span = (n_clip - a if n_clip else 0) / fps
         sp = float(g.get('speed', 1.0))
@@ -836,6 +882,7 @@ def generate(spec, formats, log=print, retries=None):
             sp_new = max(0.6, span / s['dur'])
             log(f"    {s['id']}: clip covers {span:.2f}s of a {s['dur']:.2f}s shot -> speed {sp:.2f} -> {sp_new:.2f}")
             g['speed'] = sp = sp_new
+        g['_take'].update(fps=fps, speed=sp)   # the clip's own fps and the speed it plays at (vf plan finish probe)
         if jobs[i].get('profile') == 'k6':  # lip-sync -> denoise -> exposure -> NVIDIA frame gen -> RTX VSR upscale (VF_UP)
             from . import k6
             from .interp import target_fps

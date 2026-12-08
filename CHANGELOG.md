@@ -1,6 +1,19 @@
 # videoforge changelog
 
 ## Unreleased
+- `vf tune` keeps its evidence after the pick -> rebuild flow: `out/clip_qc.json` keeps the earlier builds' takes of
+  a shot until its keyframe, motion prompt or engine changes, and a rejected take's recorded score no longer carries
+  the reject penalty (older files are read as before minus the penalty). A pinned rebuild still lists the other takes
+  and the `reroll` rung of the pinned one.
+- `vf pick <ep> clip|reject <shot> <seed>` works for a take seen in an earlier build, and any other number is used as
+  a bare seed with a warning (it stopped with exit 2 after a pinned rebuild).
+- Clip pins and rejections remember the shot's clip inputs (`fp`): after a new keyframe, motion prompt or engine the
+  build ignores them and says so. Picks written before keep matching on shot and seed.
+- A picks.yaml pin with an unknown engine stops the build before keyframes; a shot's own engine always wins over a
+  pin. A picks.yaml section written as a list or a single value is ignored with a warning instead of crashing a
+  build, `vf pick` or `vf tune`.
+- The kept take records its clip fps and final speed, so `vf plan` finds the finished clip of a 16 fps or slowed
+  take in the cache.
 - `vf setup` reports a bad `VF_TIER` instead of failing (`--download` makes it a usage error); `vf plan` notes a
   missing `gen.image` and an unknown engine by name, and probes the finish cache with the take's own fps and speed.
 - An older build's `out/heal.json` is removed when a build's clip stage starts.

@@ -317,9 +317,16 @@ Built in P3 (vf/hw.py, `vf plan`, `vf doctor`, `vf setup --download [--bigger]`)
 
 ## Built in P6 (vf/tune.py, picks.yaml `clips:` / `reject:`)
 - Every take is a `candidates` row in out/clip_qc.json (seed, engine, attempt, score, qc_score, judge, cast,
-  cast_fail, repaired, rungs, rejected, kept, smart classes). Records only: the kept take and every key are unchanged.
+  cast_fail, repaired, rungs, rejected, kept, smart classes, fp). Records only: the kept take and every key are
+  unchanged. `score` has no reject penalty. `fp` fingerprints the clip inputs (keyframe image content, motion prompt
+  as sent, engine; stages._clip_fp). A build lists the earlier build's candidates with the same `fp` first (a take
+  made again keeps its place with the new record; `n` renumbered), so pin -> rebuild keeps the tune evidence; a new
+  keyframe, prompt or engine starts the list again.
 - A `clips:` pin sets the job seed (same job = same clip key), stops QC and cast re-rolls for the shot and uses the
   pinned window start. A rejected take scores +100 and counts as a fail, so it is kept only when nothing else exists.
+  Pins and rejections carry the `fp` of the take they were made from: another `fp` = stale, ignored and logged. An
+  explicit shot engine wins over a pin (a pin for another engine is ignored); a pin's unknown engine stops the build
+  before keyframes. A `clips:`, `reject:`, `heal:` or `keyframes:` section that is not a mapping is ignored (warning).
 - `vf tune`: weights from pairwise preferences where the QC ranking disagreed, thresholds from false alarms (pinned
   take with the note) against misses (`--why` names the class, no note), ladder by a Beta mean shrunk toward the
   default order. Bounded +-25 %, nothing before 8 picks, deterministic, `--reset` deletes the file.
