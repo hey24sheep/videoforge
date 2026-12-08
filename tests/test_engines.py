@@ -149,11 +149,13 @@ def test_unknown_engine_runtime_error():
 def test_unknown_engine_lint_error():
     spec = _spec([_shot('bad1', 2.0, motion='waves', profile='k6', engine='ltx2'),
                   _shot('ok1', 2.0, motion='waves', profile='k6', engine='wan22'),
-                  _shot('fast1', 2.0, motion='waves', engine='ltx')], duration=10, dialogue=[])
+                  _shot('fast1', 2.0, motion='waves', profile='fast', engine='ltx'),
+                  _shot('implied', 2.0, motion='waves', engine='ltx')], duration=10, dialogue=[])
     items = lint.lint(spec)
     assert any(l == 'error' and w == 'bad1' and 'ltx2' in m for l, w, m in items)
     assert not any(w == 'ok1' for _, w, _ in items)
     assert any(l == 'warn' and w == 'fast1' and 'profile: k6' in m for l, w, m in items)
+    assert not any(w == 'implied' for _, w, _ in items)   # an engine implies profile k6
     # episode-level gen defaults count too
     spec2 = _spec([_shot('a', 2.0, motion='waves', profile='k6')], duration=10, dialogue=[], gen={'engine': 'wan23'})
     assert any(l == 'error' and w == 'a' for l, w, _ in lint.lint(spec2))

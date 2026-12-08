@@ -103,19 +103,30 @@ vf build series/demo/ep01 --formats short --preview
 The 60 s demo preview takes about 11-12 minutes on 4 CPU threads (about 10 s on an 8 GB laptop GPU). The demo uses
 bundled media only, so it needs no AI models.
 
-**No temperature sensor?** The thermal guard fails closed: a job waits until a sensor reads. Off Windows the guard
-reads only nvidia-smi and LibreHardwareMonitor, so a CPU-only Linux or macOS machine usually has none and the build
-waits for ever. Turn the guard off for that machine with `vf config set VF_THERMAL 0 --force` (or for one run:
-`VF_THERMAL=0 vf build ...`), and keep an eye on the temperatures yourself.
+**No temperature sensor?** The thermal guard fails closed: a job waits until a sensor reads. On Linux it reads the
+CPU temperature (psutil, else `/sys/class/thermal`); macOS without nvidia-smi has no reader, and many cloud VMs expose
+no sensor at all, so the build waits for ever. Turn the guard off for that machine with
+`vf config set VF_THERMAL 0 --force` (or for one run: `VF_THERMAL=0 vf build ...`), and keep an eye on the
+temperatures yourself. `VF_RENDER_JOBS=4` renders four shots at once (the CPU compositor keeps about one thread busy
+per shot).
 
 | Works on the CPU | Needs an NVIDIA GPU |
 |---|---|
-| `vf lint`, script tools, `vf gui`, title sequences (`vf.mograph`) | key frames (Z-Image, FLUX.2 Klein), AI clips, talking shots, lip-sync |
+| `vf lint`, script tools, `vf gui`, title sequences (`vf.mograph`) | key frames (Z-Image, FLUX.2 Klein), talking shots, lip-sync |
+| AI clips with `gen: {engine: fastwan}` (FastWan2.2-TI2V-5B, image- or text-to-video, ~2 min + ~6.5 min decode per 2 s clip at 480x832 on 4 threads with AMX) | the other clip engines (K6, LTX, Wan A14B) |
 | compositing, captions, audio mix, `vf build`, `vf cut`, `vf check --no-sync` (slow) | music (ACE-Step), the Qwen3-VL judge |
 | voices (Chatterbox, Kokoro refs) in the `tts` venv, slowly (Linux; on macOS the pinned CUDA torch wheels do not install) | |
 
-For voices, create the `tts` venv as in [docs/setup.md](docs/setup.md#3-create-the-ai-environments) and point
-`VF_TTS_PYTHON` at its `bin/python` (`vf config set VF_TTS_PYTHON <AI_ROOT>/tools/envs/tts/bin/python`).
+For voices, create the `tts` venv as in [docs/setup.md](docs/setup.md#3-create-the-ai-environments); vf finds
+`<AI_ROOT>/tools/envs/<name>/bin/python` on Linux and macOS (`VF_TTS_PYTHON` and `VF_GEN_PYTHON` override it).
+For `fastwan` clips, a CPU `gen` venv (the model, ~23 GB, downloads on first use):
+```bash
+python3.12 -m venv <AI_ROOT>/tools/envs/gen
+<AI_ROOT>/tools/envs/gen/bin/pip install --index-url https://download.pytorch.org/whl/cpu torch
+<AI_ROOT>/tools/envs/gen/bin/pip install diffusers transformers accelerate sentencepiece ftfy pillow psutil
+```
+Key frames still need the GPU: on a CPU machine give each AI shot its own still (`gen: {image: my_still.png,
+engine: fastwan, motion: ...}`) and `fastwan` animates it.
 
 ---
 

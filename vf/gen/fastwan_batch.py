@@ -11,8 +11,9 @@ Frames are rounded up to 4k+1; width and height are snapped down to multiples of
 Settings (part of the clip key, vf/engines.py): VF_FASTWAN_DEVICE cpu (default) | cuda (needs ~12 GB VRAM: the 5B
 model is not offloaded), VF_FASTWAN_VAE bf16 (default) | fp32. VF_FASTWAN_THREADS sets the CPU threads (default all).
 The first run downloads the model (~23 GB) into VF_HF_HOME.
-Measured 2026-12-07 (Xeon, 4 threads with AMX, 15 GB RAM, no GPU): 480x832, 49 frames: 3 steps ~40 s each, VAE decode
-fp32 660 s; peak RSS ~3.6 GB (the weights are memory-mapped).
+Measured 2026-12-07 (Xeon, 4 threads with AMX, 15 GB RAM, no GPU): 480x832, 49 frames: 3 steps ~40 s each; VAE decode
+388 s in bf16 (660 s in fp32); peak RSS ~3.6 GB (the weights are memory-mapped). Image-to-video keeps the keyframe as
+frame 0; the following frames can come out slightly more saturated.
 """
 import gc, json, math, os, subprocess, sys, time
 from pathlib import Path

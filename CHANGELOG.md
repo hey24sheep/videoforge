@@ -1,6 +1,24 @@
 # videoforge changelog
 
 ## Unreleased
+- CPU AI video: `gen: {engine: fastwan}` animates a shot's still with FastWan2.2-TI2V-5B (FastVideo, Apache-2.0, 3-step
+  DMD) on the CPU in bf16, no NVIDIA GPU needed: ~2 min of denoising plus ~6.5 min of VAE decode per 2 s clip at
+  480x832 on 4 Xeon threads with AMX (`VF_FASTWAN_DEVICE`, `VF_FASTWAN_VAE`; both part of the clip key). Measurements
+  in docs/benchmarks.md.
+- A shot that names a clip engine (`gen: {engine: ltx}`) now runs on it without also writing `profile: k6`; before,
+  the engine was ignored (with a lint warning) and the shot ran the `fast` profile. An explicit other `profile:` still
+  wins and still warns.
+- Linux / macOS: vf finds the AI venvs' `bin/python` (vf/venvs.py; `VF_<NAME>_PYTHON` overrides), the thermal guard
+  reads the CPU temperature on Linux (psutil, else /sys/class/thermal), ink notes and `vf.mograph` titles fall back to
+  an installed font when a Windows font is missing, and `vf gc` off Windows says it moved files to `<repo>/_trash`.
+- `VF_RENDER_JOBS=N` renders N shots at once: the CPU compositor keeps about one thread busy per shot.
+- Voices: `kokoro:<voice>` refs also work in directed voices (`direct:`), `vf archive` records them, and `vf lint`
+  rejects a Kokoro name that is not a US/UK English voice. A take that fails only on speaking rate is reported as
+  "speaking rate too fast/slow: N w/s" instead of "mis-heard".
+- `vf lint` (and `vf run`'s lint stage) runs the Shorts safe-area text check that `vf build` runs.
+- `vf gc` keeps working after the repo or cache folder is moved (the project manifest stores relative paths).
+- `vf qa`: the director gets the episode's genre also for a timeline snapshot; QA_VERSION qa-12 (rubric changed, the
+  "worse" band is not yet re-calibrated). `VF_ZIMAGE_PREC` typos stop with a clear error.
 - Cache: the compatibility layer for cache entries made by earlier versions (path+mtime keys, adoption under new names,
   old cache roots, alias logs) is gone; keys hash file content only. One-time cost: these entries from before this
   release are not found any more and are made once again on the next build that needs them: K6 finishes, Z-Image

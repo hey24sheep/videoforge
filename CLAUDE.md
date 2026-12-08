@@ -34,7 +34,8 @@ Put your own rules (house style, private series, machine paths) in `CLAUDE.local
 - AI root: env `VF_AI_ROOT` (default `C:\videoforge-ai`, set with `vf config set VF_AI_ROOT <folder>`; `vf setup`
   finds it) holds the AI venvs (gen, tts, talk, ...), tools and models. The main interpreter (CuPy, OpenCV, PyYAML)
   renders; torch work runs in the venvs through `vf.gen.bridge.run_gen`.
-- In a cloud session (no GPU, no models): scripts, specs, docs, tests and `python -m vf.mograph` only.
+- In a cloud session (no GPU): scripts, specs, docs, tests, CPU renders (`VF_THERMAL=0`, `VF_RENDER_JOBS`), voices
+  in a CPU tts venv and `fastwan` clips in a CPU gen venv (slow; ask before long runs).
 
 ## Cache keys (vf/fhash.py, vf/memo.py)
 - Files are keyed by CONTENT (sqlite stat cache `cache/_fhash.sqlite3`, rebuildable), so moving or copying the repo or
@@ -62,6 +63,8 @@ Put your own rules (house style, private series, machine paths) in `CLAUDE.local
   - `ltx`: LTX-2.5 distilled INT8 through Wan2GP (vf/gen/ltx_batch.py), ~47 s/clip, sizes multiples of 64 (384x704).
   - `wan22`: Wan2.2-I2V-A14B through WanGP, 4-step LoRAs, 480x832, `last_image` pins the end frame, ~5 min/clip.
   - `fast` / `quality` (vf/gen/video.py): Wan2.2 TI2V-5B Turbo / A14B GGUF.
+  - `fastwan`: FastWan2.2-TI2V-5B, 3-step DMD (vf/gen/fastwan_batch.py), the CPU engine (bf16, no GPU needed),
+    480x832, ~8.5 min per 2 s clip on 4 AMX threads. Naming an engine implies `profile: k6` (stages.profile_of).
 - K6 finishing (`k6.finish`, cached steps, one process each): optional lip-sync (MuseTalk / LatentSync), RTX VSR 1x
   deblur, exposure match, NVIDIA frame generation, RTX VSR 4x.
 - Keyframes: Z-Image-Turbo (`vf keyframes <ep> --formats short` -> out/keyframes_sheet.jpg; re-roll with

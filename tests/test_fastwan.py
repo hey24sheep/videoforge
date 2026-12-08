@@ -61,3 +61,21 @@ def test_module_imports_without_torch():
     # the main interpreter imports engines; the runner itself loads torch only inside main()
     src = open(fw.__file__, encoding='utf-8').read().split('def main')[0]
     assert 'import torch' not in src and 'import diffusers' not in src
+
+
+def test_engine_implies_the_k6_profile():
+    from vf.stages import profile_of
+    assert profile_of({}, {'engine': 'fastwan'}) == 'k6'
+    assert profile_of({'models': {'video_profile': 'fast'}}, {'engine': 'ltx'}) == 'k6'
+    assert profile_of({}, {'engine': 'ltx', 'profile': 'fast'}) == 'fast'   # an explicit profile wins
+    assert profile_of({}, {}) == 'fast'
+    assert profile_of({}, {'_last': 'b.png'}) == 'quality'
+    assert profile_of({'models': {'video_profile': 'k6'}}, {}) == 'k6'
+
+
+def test_lint_warns_only_for_an_explicit_other_profile():
+    from vf import lint
+    spec = {'gen': {}, 'models': {}, 'dialogue': []}
+    rules = lambda g: lint._engine_rules(spec, {'id': 's1', 'gen': g}, g)
+    assert not [w for w in rules({'engine': 'fastwan'}) if 'only acts' in w[2]]
+    assert [w for w in rules({'engine': 'fastwan', 'profile': 'fast'}) if 'only acts' in w[2]]

@@ -227,7 +227,7 @@ def qc_hints(spec, s):
     h = dict(locked=True, people=bool(re.search(_HINT_WORDS['people'], text)),
              smoke=bool(re.search(_HINT_WORDS['smoke'], text)), water=bool(re.search(_HINT_WORDS['water'], text)),
              faces_speaking=bool(g.get('lip_sync')))
-    if (g.get('profile') or (spec.get('gen') or {}).get('profile')) == 'k6':
+    if profile_of(spec, dict((spec.get('gen') or {}), **g)) == 'k6':
         h['skip_start'] = K6_SKIP  # these frames are cut from the edit, so QC must not re-roll for them
     h.update(g.get('qc') or {})
     return h
@@ -239,6 +239,14 @@ def _clip_frames(s, fps):
     need = float(g.get('seconds', s['dur'] * float(g.get('speed', 1.0))))
     n = int(round(min(MAX_CLIP_S, need + TAIL_S) * fps))
     return max(5, n - (n - 1) % 4)  # Wan needs 4k+1 frames
+
+
+def profile_of(spec, g):
+    """The video profile of a gen block: `profile:`, else k6 when the shot names a clip engine (the engines are the K6
+    path's raw-clip makers, vf/engines.py), else the episode's `models: {video_profile}`, else quality (with an end
+    frame) or fast."""
+    return (g.get('profile') or ('k6' if g.get('engine') else None) or
+            (spec.get('models') or {}).get('video_profile') or ('quality' if g.get('_last') or g.get('last_image') else 'fast'))
 
 
 def _engine(s):
@@ -255,8 +263,7 @@ def _video_jobs(spec, shots, formats):
         g = s['gen']
         if not g.get('_image'):
             raise ValueError(f"shot {s['id']}: gen needs `image:` or `keyframe:`")
-        prof = g.get('profile') or (spec.get('models') or {}).get('video_profile') or \
-            ('quality' if g.get('_last') else 'fast')
+        prof = profile_of(spec, g)
         fps = PROFILE_FPS.get(prof, 24)
         eng = _engine(s)
         if prof == 'k6':  # vf/k6.py + vf/engines.py: K6 384x672 (480x864 with hires), or the engine's own size;

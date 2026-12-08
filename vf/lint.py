@@ -51,9 +51,10 @@ def _engine_rules(spec, s, g):
         except ValueError as e:
             out.append(('error', sid, str(e)))
         else:
-            prof = m.get('profile') or (spec.get('models') or {}).get('video_profile') or 'fast'
+            from .stages import profile_of
+            prof = profile_of(spec, m)   # an engine implies profile k6 unless `profile:` says otherwise
             if prof != 'k6' and m['engine'] != engines.DEFAULT:
-                out.append(('warn', sid, f"engine {m['engine']!r} only acts with `profile: k6`; this shot uses "
+                out.append(('warn', sid, f"engine {m['engine']!r} only acts with `profile: k6`; this shot sets "
                                          f"profile {prof!r}, so it is ignored"))
     ls = g.get('lipsync')
     if isinstance(ls, dict):
