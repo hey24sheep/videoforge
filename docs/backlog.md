@@ -9,6 +9,10 @@ Newest decisions at the top of each section. Move an item to "Done" with its com
 - **Smart harness** ([design](design/smart-harness.md)). P0-P4 and P6 done (see Done). Next: P5 expensive fixes +
   post-render loop (re-roll with fixed prompt suffixes, engine escalation opt-in per series AND asked before each
   switch, lip-sync redo, `vf check --fix`, `vf cut --heal N`, `vf build --heal MODE`), P7 GPU model checks.
+- **Caching + lessons** ([design](design/caching-lessons.md)), plan being scored: C1 `vf gc` keeps every take that
+  clip_qc.json `candidates` lists; C2 FastWan keyframe-latent cache (CPU re-rolls skip the VAE encode); L lessons
+  ledger `series/<s>/lessons.yaml` (`vf lessons`, from out/heal_history.jsonl) feeding the heal rung order per
+  class, `vf lint` warnings on prompt words that keep failing, and `vf plan` re-roll rates.
 - **Review loop**: independent adversarial rescore until every area scores above 9, then fast-forward `main`.
 
 ## Done
@@ -63,6 +67,8 @@ Newest decisions at the top of each section. Move an item to "Done" with its com
 
 ## Ideas (not scheduled)
 
+- Partial regeneration (caching C3): re-make only the bad window of a take from the last good frame (Wan2.2
+  `last_image`); prototype on the GPU PC first, no vf/ code until the seam is invisible.
 - Park the gen worker between jobs instead of stopping it (saves model reloads; needs a RAM-safety measurement).
 - Profile FastWan attention on CPU; torch.compile cache dir.
 - DINOv2 drift check (licence check first).
