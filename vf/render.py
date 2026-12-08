@@ -240,10 +240,10 @@ def graded(spec, i, u, fmt, ctx, look):
     if typ == 'fade':
         return gpu.grade(compose(spec, prev, prev['dur'] + u, fmt, ctx), plook) * (1 - k) + \
             gpu.grade(compose(spec, shot, u, fmt, ctx), look) * k
-    a = 1 - abs(2 * k - 1)
-    img = gpu.grade(compose(spec, prev, prev['dur'] + u, fmt, ctx), plook) if k < 0.5 else \
-        gpu.grade(compose(spec, shot, u, fmt, ctx), look)
-    return img * (1 - a) + (1.0 if typ == 'dip_white' else 0.0) * a
+    a = 1 - abs(2 * k - 1)   # mixed before the grade, as frame() does: the dip passes through this look's black
+    src, lk = (compose(spec, prev, prev['dur'] + u, fmt, ctx), plook) if k < 0.5 else \
+        (compose(spec, shot, u, fmt, ctx), look)
+    return gpu.grade(src * (1 - a) + (1.0 if typ == 'dip_white' else 0.0) * a, lk)
 
 
 def overlay(img, spec, i, u, fmt, ctx):

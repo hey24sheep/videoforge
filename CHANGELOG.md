@@ -11,6 +11,14 @@
   to the outgoing shot). `vf check` ignores a brightness dip smaller than 6 levels (a title swap on a near-black card
   blocked it). `vf lint` checks `color` / `tint` / `top` / `bottom` of every layer as `#rrggbb`; `vf cut` rebases a
   `%04d` frame pattern. AI clips, voices and keyframes are kept.
+- Review 31n (thirteenth scoring round). `vf lint` now stops, before voices and clips, on: a gen `image:` /
+  `last_image:` that does not exist, an `image_from:` that names no gen shot with an image or keyframe, a shot with no
+  first frame on an engine that cannot make video from text (or a `still: true` shot without one), and `synth:`
+  sources with an unknown parameter or a value they cannot render (`synth:rain?intensty=`, `notes=A4` without `@t`).
+  A dip between shots with different looks passes through each look's own graded black (it went to pure black). A
+  text-to-video shot's stand-in keyframe is the kept take's first frame. The final join writes its file list as
+  UTF-8 (a non-ASCII path failed on Windows). Patterns under a folder named with `[` (`intro [v2]/frames/*.png`)
+  resolve. Every render segment re-renders once (with the round 31m change).
 - Review 31l (eleventh scoring round). A text layer YAML reads as something else is fixed at load: `text: 11:45`
   stays "11:45" (YAML 1.1 read it as the number 705; episode and series files now load without base-60 numbers),
   `text: 2026-01-01` stays the date as written, and `text: NO` / `YES` / `ON` / `OFF` is an error that says to quote

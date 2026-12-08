@@ -265,6 +265,36 @@ def render(kind, params, out=None):
     wavfile.write(out, SR, (x.T * 32767).astype(np.int16))
 
 
+def problem(src):
+    """Why a `synth:` source cannot render (unknown kind, unknown parameter, bad value), else None: a tiny dry run,
+    so the mix (after voices and clips) never meets it first."""
+    import inspect
+    body = str(src)[6:]
+    kind, _, q = body.partition('?')
+    if kind not in KINDS:
+        return f"unknown synth kind {kind!r} ({', '.join(KINDS)})"
+    names = set(inspect.signature(KINDS[kind]).parameters) - {'dur', 'rng'}
+    p = {}
+    for k, v in parse_qsl(q):
+        if k in ('dur', 'seed'):
+            try:
+                float(v)
+            except ValueError:
+                return f'{k}={v!r} is not a number'
+            continue
+        if k not in names:
+            return f"synth:{kind} has no parameter {k!r} ({', '.join(sorted(names | {'dur', 'seed'}))})"
+        try:
+            p[k] = float(v)
+        except ValueError:
+            p[k] = v
+    try:
+        KINDS[kind](0.05, np.random.default_rng(1), **p)
+    except Exception as e:
+        return f'synth:{kind} cannot render {q!r} ({type(e).__name__}: {e})'
+    return None
+
+
 def resolve(src):
     """'synth:rain?dur=60' -> cached wav path; anything else passes through."""
     if not (isinstance(src, str) and src.startswith('synth:')):

@@ -1141,3 +1141,52 @@ def test_lint_checks_solid_colour_and_cut_rebases_frame_patterns(tmp_path):
     assert cut._rebase_path('frames/*.png', str(src), str(dst)) == '../../intro_src/frames/*.png'
     assert cut._rebase_path('frames/f%03d.png', str(src), str(dst)) == '../../intro_src/frames/f%03d.png'
     assert cut._rebase_path('nothing/*.png', str(src), str(dst)) == 'nothing/*.png'
+
+
+def test_lint_catches_gen_inputs_and_synth_params_before_the_build(tmp_path):
+    """Round 31m: a missing gen image, a bad image_from, a non-t2v shot without a first frame and bad synth
+    parameters crashed after voices / clips; lint names each."""
+    from vf import lint, spec
+    shots = [dict(id='a', dur=2, gen=dict(image='kf/missing.png', motion='waves')),
+             dict(id='b', dur=2, gen=dict(image_from='nosuch', motion='waves')),
+             dict(id='c', dur=2, gen=dict(motion='waves')),                       # default k6: needs a frame
+             dict(id='d', dur=2, gen=dict(engine='fastwan', motion='waves')),     # text-to-video: fine
+             dict(id='e', dur=2, gen=dict(still=True, engine='fastwan', motion='waves')),
+             dict(id='f', dur=2, gen=dict(keyframe='a harbour', motion='waves')),
+             dict(id='g', dur=2, gen=dict(image_from='f', motion='waves'))]
+    audio = dict(sfx=[dict(src='synth:rain?intensty=0.5'), dict(src='synth:piano?notes=A4'),
+                      dict(src='synth:piano?notes=H4@0'), dict(src='synth:piano?dur=3&notes=A4@0;E5@0.5'),
+                      dict(src='synth:ring?pattern=2,4')])
+    sp = spec.load(_ep2(tmp_path, shots=shots, audio=audio))
+    errs = [(w, m) for lvl, w, m in lint.lint(sp, formats=()) if lvl == 'error']
+    by = lambda w: [m for x, m in errs if x == w]
+    assert any('missing file kf/missing.png' in m for m in by('a'))
+    assert any('image_from' in m for m in by('b'))
+    assert any('needs `image:`' in m for m in by('c')) and any('still shot' in m for m in by('e'))
+    assert not by('d') and not by('f') and not by('g')
+    au = [m for m in by('audio')]
+    assert any("sfx[0]" in m and 'intensty' in m for m in au)
+    assert any("sfx[1]" in m for m in au) and any("sfx[2]" in m for m in au)
+    assert not any("sfx[3]" in m or "sfx[4]" in m for m in au)
+
+
+def test_t2v_keeps_the_chosen_takes_frame_dip_goes_through_graded_black_and_bracket_folders(tmp_path, monkeypatch):
+    import inspect
+    import numpy as np
+    from vf import cut, render, stages, build
+    src = inspect.getsource(stages.generate)
+    assert "_first_frame(best[i]['raw'])" in src   # the kept take, not the last one made
+    seen = []
+    monkeypatch.setattr(render, 'compose', lambda spec, shot, u, fmt, ctx: np.full((2, 2, 3), 0.5, np.float32))
+    monkeypatch.setattr(render.gpu, 'grade', lambda img, look: seen.append(float(img.mean())) or img + look['lift'])
+    spec = dict(look=dict(lift=0.1), shots=[dict(id='a', dur=2.0, look=dict(lift=0.05)),
+                                            dict(id='b', dur=2.0, transition=dict(type='dip', dur=1.0))])
+    out = render.graded(spec, 1, 0.5, 'yt', {}, dict(lift=0.1))   # the dip's middle: this look's black, not 0
+    assert abs(float(out.mean()) - 0.1) < 1e-6
+    folder = tmp_path / 'intro [v2]'
+    (folder / 'frames').mkdir(parents=True)
+    (folder / 'frames' / 'f001.png').write_bytes(b'x')
+    dst = tmp_path / 'ep'
+    dst.mkdir()
+    assert cut._rebase_path('frames/*.png', str(folder), str(dst)) == '../intro [v2]/frames/*.png'
+    assert "encoding='utf-8'" in inspect.getsource(build.concat)

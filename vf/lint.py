@@ -92,6 +92,7 @@ def _engine_rules(spec, s, g):
             if prof != 'k6' and m['engine'] != engines.DEFAULT:
                 out.append(('warn', sid, f"engine {m['engine']!r} only acts with `profile: k6`; this shot sets "
                                          f"profile {prof!r}, so it is ignored"))
+    out += _gen_input_rules(spec, s, g, m)
     from .spec import line_for
     ls = g.get('lipsync')
     if isinstance(ls, dict):
@@ -112,6 +113,38 @@ def _engine_rules(spec, s, g):
         for pre in (want if isinstance(want, list) else [want]):
             if pre is None or line_for(spec, s, pre) is None:
                 out.append(('error', sid, f'gen.talk.line {pre!r} is not the start of any dialogue line'))
+    return out
+
+
+def _gen_input_rules(spec, s, g, m):
+    """What a gen shot starts from: an `image:` / `last_image:` that exists, an `image_from:` naming a gen shot with a
+    keyframe or image, and some first frame at all unless the engine makes video from text (fastwan). Each failed
+    only after voices and keyframes (and talk shots) had run."""
+    from . import engines
+    from .spec import resolve
+    from .stages import profile_of
+    out, sid = [], s['id']
+    if g.get('talk'):
+        return out
+    for k in ('image', 'last_image'):
+        v = g.get(k)
+        if isinstance(v, str) and v != 'same' and spec.get('root') and not os.path.exists(resolve(spec, v)):
+            out.append(('error', sid, f'gen.{k}: missing file {v}'))
+    src = g.get('image_from')
+    if src is not None:
+        other = next((x for x in spec['shots'] if str(x['id']) == str(src) and x is not s), None)
+        og = (other or {}).get('gen') or {}
+        if not (og.get('image') or og.get('keyframe')):
+            out.append(('error', sid, f'gen.image_from: {src!r} is not a gen shot with an `image:` or `keyframe:`'))
+    elif not (g.get('image') or g.get('keyframe')):
+        try:
+            t2v = profile_of(spec, m) == 'k6' and engines.get(m.get('engine')).t2v
+        except ValueError:
+            t2v = True   # an unknown engine is reported above
+        if g.get('still') or not t2v:
+            what = 'a still shot' if g.get('still') else f"engine {m.get('engine') or engines.DEFAULT!r}"
+            out.append(('error', sid, f'{what} needs `image:` or `keyframe:` (only fastwan makes a clip from '
+                                      'the motion prompt alone)'))
     return out
 
 
@@ -503,10 +536,10 @@ def lint(spec, formats=LAYOUT_FORMATS):
             [(f'audio.{k}[{i}]', x) for k in ('sfx', 'beds') for i, x in enumerate(a.get(k) or [])]:
         p = x.get('src') if isinstance(x, dict) else None
         if p and str(p).startswith('synth:'):
-            from .synth import KINDS as _SK
-            kind = str(p)[6:].partition('?')[0]
-            if kind not in _SK:
-                out.append(('error', 'audio', f"{name}: unknown synth kind {kind!r} ({', '.join(_SK)})"))
+            from .synth import problem as _synth_problem
+            why = _synth_problem(p)
+            if why:
+                out.append(('error', 'audio', f'{name}: {why}'))
         elif p and spec.get('root') and not os.path.exists(resolve(spec, p)):
             out.append(('error', 'audio', f'{name}: missing file {p}'))
     for i, d in enumerate(spec.get('dialogue') or []):   # a recorded line: the mix failed with a bare ffmpeg error

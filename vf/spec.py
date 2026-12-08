@@ -227,7 +227,7 @@ def load(episode_path):
         for j, L in enumerate(s.get('layers', [])):
             for v in [L] + [L.get(f) or {} for f in FORMATS]:
                 p = v.get('src')
-                if p and not (glob.glob(resolve(spec, p)) if any(c in p for c in '*?') else os.path.exists(resolve(spec, p))):
+                if p and not (_glob(spec, p) if any(c in p for c in '*?') else os.path.exists(resolve(spec, p))):
                     problems.append(f"shot {s['id']} layer {j + 1} ({L.get('type')}): missing file {p}"
                                     + (' (the pattern matches no file)' if any(c in p for c in '*?') else ''))
     for fmt, cs in spec['captions'].items():   # an unknown style rendered as subtitles without a word
@@ -335,9 +335,19 @@ def resolve(spec, p):
     pat = any(c in p for c in '*%')
     for base in (spec['root'], spec['series_dir']):
         q = os.path.normpath(os.path.join(base, p))
-        if os.path.exists(q) or (pat and glob.glob(re.sub(r'%0?\d*d', '*', q))):
+        if os.path.exists(q) or (pat and _glob_in(base, re.sub(r'%0?\d*d', '*', p))):
             return q
     return os.path.normpath(os.path.join(spec['root'], p))
+
+
+def _glob_in(base, pat):
+    """Files matching a relative pattern under base: the folder's own `[` / `*` are literal (glob.escape)."""
+    return glob.glob(os.path.normpath(os.path.join(glob.escape(base), pat)))
+
+
+def _glob(spec, p):
+    """Files a layer pattern (`frames/*.png`) matches, looked up like resolve()."""
+    return next((g for base in (spec['root'], spec['series_dir']) for g in [_glob_in(base, p)] if g), [])
 
 
 KOKORO_VOICE = r'^[ab][fm]_\w+$'   # Kokoro US (a) / UK (b) English voices; other languages need extra packages

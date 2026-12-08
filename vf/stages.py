@@ -912,6 +912,7 @@ def generate(spec, formats, log=print, retries=None):
         return len(stills) + len(talked)
     retries = int((spec.get('gen') or {}).get('retries', 2) if retries is None else retries)
     jobs = _video_jobs(spec, shots, formats)
+    t2v = {i for i, j in enumerate(jobs) if not j['image']}   # text-to-video shots: no keyframe of their own
     base = [j['seed'] for j in jobs]          # the shot's own seed: a take made from another one was a re-roll
     cfp = [_clip_fp(j) for j in jobs]         # clip-input fingerprints: stale picks, candidate history
     for i, s in enumerate(shots):
@@ -1001,8 +1002,8 @@ def generate(spec, formats, log=print, retries=None):
                     nxt.append(i)
                 hlog.add(s['id'], attempt, batch[pending.index(i)]['seed'], heal.classes(made=False), d,
                          dict(error=missing[i]))
-            for i, r in made:   # text-to-video: the clip's first frame stands in for the keyframe (QC, heal, archive)
-                if not shots[i]['gen'].get('_image'):
+            for i, r in made:   # text-to-video: each take's own first frame stands in for the keyframe in its QC
+                if i in t2v:
                     shots[i]['gen']['_image'] = _first_frame(r['out'])
             checked = [(i, r) + (_pinned_qc(spec, shots[i], pins.get(str(shots[i]['id'])), r['out'], log)
                                  if str(shots[i]['id']) in pins else _qc_clip(r['out'], qc_hints(spec, shots[i])))
@@ -1070,6 +1071,9 @@ def generate(spec, formats, log=print, retries=None):
         # the model worker holds 5-7 GB of VRAM: hand it back before the GPU renders (park keeps it in RAM)
         getattr(bridge, 'park_gen', bridge.stop_gen)()
         hlog.write()
+    for i in t2v:   # the kept take's first frame (not the last take's) for heal, ink, keyframes.json and archive
+        if best[i] is not None:
+            shots[i]['gen']['_image'] = _first_frame(best[i]['raw'])
     lost = [i for i in range(len(shots)) if best[i] is None]
     if lost:
         raise RuntimeError('no clip could be made for ' + '; '.join(

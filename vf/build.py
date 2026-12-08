@@ -72,7 +72,7 @@ def dialogue_files(spec):
 
 
 def concat(parts, wav, out):
-    lst = tempfile.NamedTemporaryFile('w', suffix='.txt', delete=False)
+    lst = tempfile.NamedTemporaryFile('w', suffix='.txt', delete=False, encoding='utf-8')   # ffmpeg reads UTF-8
     try:
         for p in parts:
             q = p.replace("'", "'\\''")   # ffmpeg concat list: end the quote, an escaped ', reopen it
