@@ -1309,3 +1309,25 @@ def test_round_31r_judge_yes_k6_only_features_still_ink_voiceless_lines_image_se
     assert not by('f') and not by('ok')
     src = inspect.getsource(stages)
     assert "{True: 'yes', False: 'no'}" in src and "img = ink(g['_image'], g['ink'])[0]" in src
+
+
+def test_round_31s_baked_ink_any_profile_edit_paths_profile_info_judge_mapping_still_lock(tmp_path):
+    import os
+    from vf import lint, spec, stages
+    shots = [
+        dict(id='b', dur=2, gen=dict(profile='fast', image='img.png', motion='w',
+                                     ink=dict(text='NO 7', center=[.5, .5], bake=True))),
+        dict(id='e', dur=2, gen=dict(engine='k6', image='img.png', motion='w', stamp=dict(img='nope.png', key='img.png',
+                                                                                          box=[0, 0, 1, 1]))),
+        dict(id='q', dur=2, gen=dict(engine='k6', image='img.png', motion='w', judge=dict(q='Lit?', expect='yes'))),
+        dict(id='l', dur=2, gen=dict(still=True, image='img.png', lock=dict(keep=[0, 0, 1, 1]))),
+        dict(id='d', dur=2, gen=dict(image='img.png', motion='w'))]
+    ep = _ep2(tmp_path / 'x', shots=shots)
+    items = lint.lint(spec.load(ep), formats=())
+    by = lambda w, lvl='error': ' | '.join(m for l, x, m in items if l == lvl and (str(x) == w or str(x).startswith(w + ' ')))
+    assert not by('b')
+    assert 'gen.stamp.img: missing file nope.png' in by('e') and 'judge` must be a list' in by('q')
+    assert '`lock`' in by('l') and "runs profile 'fast'" in by('d', 'info')
+    sp = spec.load(ep)
+    got = stages._edit_paths(sp, dict(img='img.png', key='img.png', box=[0, 0, 1, 1]))
+    assert got['img'] == os.path.join(os.path.dirname(ep), 'img.png') and got['box'] == [0, 0, 1, 1]

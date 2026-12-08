@@ -232,7 +232,7 @@ so a crash in one model never takes the build down.
 | Step | Time |
 |---|---|
 | key frame, Z-Image-Turbo INT8 (576x1024) | ~11-13 s |
-| AI clip, Kandinsky 6 Lite, 5 s at 384x672 (default `k6`) | ~1.3 min (`hires: true` 480x864: ~4.3 min) |
+| AI clip, Kandinsky 6 Lite, 5 s at 384x672 (`profile: k6`, as `vf new` writes it) | ~1.3 min (`hires: true` 480x864: ~4.3 min) |
 | AI clip, LTX-2.5 distilled, 4 s at 384x704 (`gen: {engine: ltx}`) | ~50 s (first run downloads ~30 GB) |
 | AI clip, Wan2.2-I2V-A14B, 480x832 (`gen: {engine: wan22}`) | ~5 min |
 | AI clip, FastWan2.2-TI2V-5B, 2 s at 480x832, **CPU** (`gen: {engine: fastwan}`, 4 threads with AMX) | ~2.5 min |

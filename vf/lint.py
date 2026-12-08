@@ -81,6 +81,11 @@ def _engine_rules(spec, s, g):
     from . import engines
     out, sid = [], s['id']
     m = dict(spec.get('gen') or {}, **g)  # episode/series gen defaults apply to every shot (stages._apply_defaults)
+    if not (m.get('profile') or m.get('engine') or (spec.get('models') or {}).get('video_profile') or g.get('talk')
+            or g.get('still')):
+        from .stages import profile_of
+        out.append(('info', sid, f"no `profile:` / `engine:`: this shot runs profile {profile_of(spec, m)!r} "
+                                 "(Wan2.2); `engine: k6` puts it on the K6 path (finishing, lip-sync, ink stamps)"))
     if m.get('engine'):
         try:
             engines.get(m['engine'])
@@ -94,9 +99,11 @@ def _engine_rules(spec, s, g):
                                          f"profile {prof!r}, so it is ignored"))
     out += _gen_input_rules(spec, s, g, m)
     from .stages import profile_of
-    k6only = [k for k in ('lipsync', 'ink', 'stamp', 'erase', 'retex', 'face_tone') if g.get(k)]
+    from .inktext import baked
+    k6only = [k for k in ('lipsync', 'ink', 'stamp', 'erase', 'retex', 'face_tone') if g.get(k)
+              and not (k == 'ink' and isinstance(g[k], (dict, list)) and baked(g[k]))]   # baked ink: every profile
     if g.get('still'):   # stills get no clip and no finishing: only ink is drawn into the still
-        for k in [k for k in k6only if k != 'ink']:
+        for k in [k for k in k6only if k != 'ink'] + (['lock'] if g.get('lock') else []):
             out.append(('error', sid, f'`{k}` acts on a generated clip; a `still: true` shot has none'))
     elif k6only and not g.get('talk') and profile_of(spec, m) != 'k6':
         out.append(('error', sid, f"{', '.join('`%s`' % k for k in k6only)} only act on K6-path shots; this shot "
@@ -460,6 +467,15 @@ def _value_problems(spec):
                 nums(where + ' ink', n, ('size', 'angle', 'opacity', 'spacing', 'depth', 'light'))
                 if n.get('style', 'ink') not in ('ink', 'engrave', 'emboss'):
                     out.append((where, f"ink style {n.get('style')!r}: use ink, engrave or emboss"))
+            if g.get('judge') not in (None, False) and not isinstance(g['judge'], list):
+                out.append((where, '`judge` must be a list of questions: `judge: [{q: "...", expect: yes}]`'))
+            for k in ('stamp', 'retex', 'erase', 'lock'):   # their files, as the build resolves them
+                for e in (g[k] if isinstance(g.get(k), list) else [g[k]] if isinstance(g.get(k), dict) else []):
+                    from .stages import EDIT_FILES
+                    for f in EDIT_FILES:
+                        p = e.get(f) if isinstance(e, dict) else None
+                        if isinstance(p, str) and spec.get('root') and not os.path.exists(resolve(spec, p)):
+                            out.append((where, f'gen.{k}.{f}: missing file {p}'))
             for q in (g.get('judge') or []) if isinstance(g.get('judge'), list) else []:
                 e = q.get('expect') if isinstance(q, dict) else None
                 if e is not None and not isinstance(e, bool) and str(e).strip().lower() not in ('yes', 'no'):

@@ -38,6 +38,11 @@
   a `talk` / `lipsync` line whose speaker has no voice, bad `ink:` values, and an image layer given a frame folder or
   pattern; `lipsync: false` / `talk: false` are off, not errors. `gen.ink` on a still is drawn into the still, and
   per-format `gen: {short: {...}}` overrides reach still, K6 and talk layers too.
+- Review 31s. Baked `ink` (`bake: true`) is allowed on every profile again (31r blocked it outside K6).
+  `stamp` / `retex` / `erase` / `lock` files (img, key, plate, mask, matte) resolve from the episode folder like
+  every other path (they were read from the current folder) and lint checks they exist. A gen shot with no
+  `profile:` / `engine:` gets a lint info naming the profile it runs (`fast`, Wan2.2; the docs called K6 the
+  default, which only `vf new` episodes get). `judge:` as a single mapping and `lock` on a still are lint errors.
 - Review 31l (eleventh scoring round). A text layer YAML reads as something else is fixed at load: `text: 11:45`
   stays "11:45" (YAML 1.1 read it as the number 705; episode and series files now load without base-60 numbers),
   `text: 2026-01-01` stays the date as written, and `text: NO` / `YES` / `ON` / `OFF` is an error that says to quote

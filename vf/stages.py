@@ -819,6 +819,15 @@ def _candidates(spec, s, cands, best, notes, fp=None, prev=()):
     return out
 
 
+EDIT_FILES = ('img', 'key', 'plate', 'mask', 'matte')   # file arguments of the platelock edits
+
+
+def _edit_paths(spec, d):
+    """A `stamp` / `retex` / `erase` / `lock` block with its files resolved like every other episode path (relative to
+    the episode, then the series folder): platelock read them from the current folder."""
+    return {k: resolve(spec, v) if k in EDIT_FILES and isinstance(v, str) else v for k, v in d.items()}
+
+
 def _first_frame(clip):
     """<clip>.kf.png: the first frame of a text-to-video clip (made once, next to the cached clip)."""
     import cv2
@@ -1182,10 +1191,10 @@ def generate(spec, formats, log=print, retries=None):
             fin = k6.finish(clip, fps, ft, lipsync=ls, log=log, **opts)
             if g.get('lock'):  # freeze all but one region (the model sways the whole set): vf/platelock.py
                 from .platelock import lock
-                fin = lock(fin, start=a / fps, **g['lock'])
+                fin = lock(fin, start=a / fps, **_edit_paths(spec, g['lock']))
             if g.get('erase'):  # paint a stray static object out of a blurred background: vf/platelock.py
                 from .platelock import erase
-                fin = erase(fin, start=a / fps, **g['erase'])
+                fin = erase(fin, start=a / fps, **_edit_paths(spec, g['erase']))
             if g.get('face_tone'):  # match a face's tone/lip colour to a neighbour shot of the same character
                 from .facetone import face_tone
                 fin = face_tone(fin, **g['face_tone'])
@@ -1197,10 +1206,10 @@ def generate(spec, formats, log=print, retries=None):
             if stamps:  # keyframe edit warped onto the clip, clip's own light: vf/platelock.py
                 from .platelock import stamp
                 for st in stamps:  # several edits in order
-                    fin = stamp(fin, start=a / fps, **st)
+                    fin = stamp(fin, start=a / fps, **_edit_paths(spec, st))
             if g.get('retex'):  # carry a keyframe edit (stamped lettering) onto the finished clip: vf/platelock.py
                 from .platelock import retex
-                fin = retex(fin, start=a / fps, **g['retex'])
+                fin = retex(fin, start=a / fps, **_edit_paths(spec, g['retex']))
             layer = dict(type='video', src=fin, fps=ft, fit=g.get('fit', 'cover'), start=a / fps, speed=sp,
                          sharpen=float(g.get('sharpen', 0.0)))
             for k in ('focus', 'zoom', 'tint', 'tint_amount'):
@@ -1213,7 +1222,7 @@ def generate(spec, formats, log=print, retries=None):
             continue
         if g.get('lock'):  # plate lock for the Wan path too (was K6 only): free Wan clips read as too shaky
             from .platelock import lock
-            clip = lock(clip, start=a / fps, **g['lock'])
+            clip = lock(clip, start=a / fps, **_edit_paths(spec, g['lock']))
         up = int(g.get('upscale', 0))  # the only fast upscaler is anime-tuned: opt in per style/series (anime: 2)
         if up > 1:
             from .upscale import upscale_clip
