@@ -114,7 +114,10 @@ def _candidates(root):
         takes = json.load(open(os.path.join(root, 'out', 'clip_qc.json'), encoding='utf-8')) or {}
     except (OSError, ValueError):
         return {}
-    return {s: list(t.get('candidates') or []) for s, t in takes.items() if isinstance(t, dict)}
+    if not isinstance(takes, dict):   # malformed: no evidence
+        return {}
+    return {s: [c for c in (t.get('candidates') or []) if isinstance(c, dict)] for s, t in takes.items()
+            if isinstance(t, dict) and isinstance(t.get('candidates') or [], list)}
 
 
 def _find(cands, seed, engine=None, fp=None):

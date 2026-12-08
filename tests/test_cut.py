@@ -116,3 +116,32 @@ def test_join_gives_a_part_without_audio_silence(tmp_path):
     C._join([str(title), str(talk), (str(talk), ['-ss', '0.2'])], 160, 90, str(out), log=lambda m: None)
     assert C._has_audio(str(out))
     assert abs(C._dur(str(out)) - 1.3) < 0.15
+
+
+@pytest.mark.parametrize('flags', [dict(no_check=True), dict(skip_build=True)])
+def test_unchecked_or_skip_build_release_pins_nothing(tmp_path, monkeypatch, flags):
+    """pins come only from a checked release of a build made by this cut (review 9)"""
+    from vf import picks
+    monkeypatch.setenv('VF_ENCODER', 'cpu')
+    monkeypatch.setenv('VF_ARCHIVE', '0')
+    monkeypatch.setattr(enc, 'join', lambda: ['-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '30'])
+    monkeypatch.setattr(enc, 'phone', lambda kbps: ['-c:v', 'libx264', '-preset', 'ultrafast', '-b:v', f'{kbps}k'])
+    root = tmp_path / 'demo' / 'ep01'
+    (root / 'out').mkdir(parents=True)
+    (tmp_path / 'demo' / 'series.yaml').write_text('{}')
+    ep = root / 'episode.yaml'
+    ep.write_text(yaml.safe_dump({'title': 'E'}))
+    _clip(root / 'out' / 'e_yt.mp4', ['red'])
+    calls, logs = [], []
+    monkeypatch.setattr(picks, 'pin_takes', lambda *a, **k: calls.append(a))
+    monkeypatch.setattr(C, '_build', lambda y, formats, log: {f: str(root / 'out' / 'e_yt.mp4') for f in formats})
+    monkeypatch.setattr(C.subprocess, 'run', _ok_check(C.subprocess.run))
+    r = C.cut(str(ep), formats=('yt',), log=logs.append, **flags)
+    assert r['ok'] and calls == [] and any('takes not pinned' in x for x in logs)
+
+
+def _ok_check(run):
+    """subprocess.run that passes `vf check` without running it and runs ffmpeg as usual"""
+    class R:
+        returncode = 0
+    return lambda cmd, *a, **k: R() if 'check' in cmd else run(cmd, *a, **k)

@@ -350,3 +350,12 @@ def test_auto_pins_are_not_picks(tmp_path):
     root = os.path.join(sd, 'ep00')
     assert picks.main([root, 'clip', 's1', '1001']) == 0
     assert [(x[1], x[3]['seed']) for x in tune.history(sd)] == [('s1', 1001)]
+
+
+@pytest.mark.parametrize('body', [[1, 2], dict(s1=dict(candidates=[1, 'x', dict(seed=1)])), dict(s1=dict(candidates=3)),
+                                  'text'])
+def test_malformed_clip_qc_json_is_no_evidence(tmp_path, body):
+    (tmp_path / 'out').mkdir()
+    (tmp_path / 'out' / 'clip_qc.json').write_text(json.dumps(body))
+    got = tune._candidates(str(tmp_path))
+    assert all(isinstance(c, dict) for v in got.values() for c in v)

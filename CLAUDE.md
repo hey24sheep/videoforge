@@ -116,7 +116,9 @@ Put your own rules (house style, private series, machine paths) in `CLAUDE.local
 - `vf gui` runs the CLI commands, never its own pipeline code. MCP (`vf/mcp_server.py`): `formats` required,
   `allow_encode` off, one GPU job at a time.
 - `vf config set` refuses unknown names, bad values and looser thermal limits without `--force`.
-- `<episode>/picks.yaml` (`vf pick`) pins voice takes and keyframe re-rolls; commit it with the episode.
+- `<episode>/picks.yaml` (`vf pick`) pins voice takes, keyframe re-rolls, clip takes (`clips:`; `vf cut` writes
+  `auto: true` pins after a checked release), rejected takes (`reject:`) and `heal:` overrides; commit it with the
+  episode. Heal act mode (`gen.heal.mode: act`, docs/workflow.md) and `vf tune` (series/<s>/tuning.yaml) learn from it.
 
 ## Repository hygiene
 - Tests: `python -m pytest -q` (CPU only; CI runs them). Add a test with every fix.

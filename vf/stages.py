@@ -316,7 +316,8 @@ def _smart_hints(spec, s):
     cam = settings(spec, s) or {}
     return dict(qc_hints(spec, s), cam_move=(cam.get('move') or 'none') != 'none' or 'zoom' in cam,
                 motion=bool(str(g.get('motion') or '').strip()),
-                allow_dip=bool(s.get('allow_dip') or s.get('flash') or g.get('light') == 'flicker'))
+                allow_dip=bool(s.get('allow_dip') or s.get('allow_black') or s.get('flash') or
+                               g.get('light') == 'flicker'))
 
 
 def _smart_notes(spec, s, take, log, act=False):
@@ -368,6 +369,15 @@ def _window(qc, need, job, bad=None, pin=None):
     return a
 
 
+def _heal_fr(extra, h):
+    """clipqc.heal_frames of a take; a declared dip (allow_dip, allow_black, flash, light: flicker) is no window term."""
+    from .clipqc import heal_frames
+    fr = heal_frames(extra)
+    if h.get('allow_dip'):
+        fr.pop('luma_dip', None)
+    return fr
+
+
 def _heal_terms(frames, n):
     """per_frame_bad terms for the R0 window from clipqc.heal_frames: a dip frame +3, a frozen frame +1."""
     bad = [0.0] * n
@@ -389,7 +399,7 @@ def _heal_take(spec, s, take, notes, job, need, cfg, bud, hlog):
     h = _smart_hints(spec, s)
     k0 = int(h.get('skip_start') or 0)
     n = len(take['qc'].get('per_frame_bad') or [])
-    fr = clipqc.heal_frames(clipqc.measure_extra(take['out'], g.get('_image')))
+    fr = _heal_fr(clipqc.measure_extra(take['out'], g.get('_image')), h)
     terms = _heal_terms(fr, n)
     a = _window(take['qc'], need, job, terms)
     trimmed = {c for c, f in fr.items() if not any(a <= x < a + need for x in f)}
@@ -432,7 +442,7 @@ def _heal_take(spec, s, take, notes, job, need, cfg, bud, hlog):
                                if k in take['qc']})
             applied.update(repair=sorted({x['action'] for x in rep_acts}), k0=k0)
             take, notes = dict(take, out=fixed, qc=qc), notes2
-            fr = clipqc.heal_frames(clipqc.measure_extra(fixed, g.get('_image')))
+            fr = _heal_fr(clipqc.measure_extra(fixed, g.get('_image')), h)
             terms = _heal_terms(fr, len(qc.get('per_frame_bad') or []))
     grade = None
     for x in acts:

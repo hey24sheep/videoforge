@@ -445,3 +445,28 @@ def test_cut_replaces_stale_and_auto_pins(tmp_path):
     assert c['s0'] == dict(take(1001, 'new'), auto=True) and c['s1'] == dict(take(2001, 'b'), auto=True)
     assert c['s2'] == dict(seed=5, fp='c') and c['s3'] == dict(take(1, 'd'), auto=True)
     assert picks.pin_takes(str(tmp_path), log=lambda *a: None) == []   # the same release again: nothing new
+
+
+# ---------------------------------------------------------------- review 9: declared dips in act mode
+def test_declared_dip_is_no_window_term():
+    n = 60
+    luma = [50.0] * n
+    luma[30:36] = [20.0] * 6        # an intended dip
+    energy = [1.0] * n
+    energy[8:16] = [0.0] * 8        # a frozen run
+    extra = dict(ok=True, frames=n, luma=luma, energy=energy)
+    assert 'luma_dip' in stages._heal_fr(extra, dict(allow_dip=False))
+    fr = stages._heal_fr(extra, dict(allow_dip=True))
+    assert 'luma_dip' not in fr and fr.get('frozen')
+    assert not any(stages._heal_terms(fr, n)[30:36])
+
+
+@pytest.mark.parametrize('shot', [dict(allow_black=True), dict(allow_dip=True), dict(flash=True),
+                                  dict(gen=dict(light='flicker'))])
+def test_every_declared_dip_counts_for_heal(monkeypatch, shot):
+    monkeypatch.setattr(stages, 'qc_hints', lambda spec, s: {})
+    import vf.camera as cam
+    monkeypatch.setattr(cam, 'settings', lambda spec, s: {})
+    s = dict(id='s', **{k: v for k, v in shot.items() if k != 'gen'}, gen=dict(motion='x', **shot.get('gen', {})))
+    assert stages._smart_hints({}, s)['allow_dip']
+    assert not stages._smart_hints({}, dict(id='s', gen=dict(motion='x')))['allow_dip']

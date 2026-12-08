@@ -1,6 +1,10 @@
 # videoforge changelog
 
 ## Unreleased
+- Heal act mode: a declared dip (`allow_dip`, `allow_black`, `flash`, `light: flicker`) is never trimmed away or
+  deflickered (`allow_black` was not counted, and a frozen-run trim also pushed the window past an `allow_dip` dip).
+- `vf cut --no-check` and `--skip-build` no longer pin takes (pins come only from a checked release of its own build).
+- `vf tune` ignores a malformed out/clip_qc.json instead of stopping.
 - Heal: a series or episode `gen.heal.mode` now wins over `VF_HEAL`, which is only the machine-wide default.
 - Heal act mode: a released take that act mode healed rebuilds the same. `vf cut` stores the applied repair and
   grade in the pin (`heal:`) and the build replays exactly that (it used to finish the raw clip without the grade).

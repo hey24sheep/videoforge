@@ -83,8 +83,9 @@ writes `series/<s>/tuning.yaml` (commit it; builds read nothing else), `--reset`
 Heal (vf/heal.py, every decision in `out/heal.json` with its rung, estimated cost and reason). The default is report:
 the smart-check notes (section 6) are written and nothing else changes. A series, episode or shot that sets
 `gen: {heal: {mode: act}}` (or a run with `VF_HEAL=act`) lets the cheap fixes act on the kept take:
-- R0 trim: the clip window moves past a brightness dip or a frozen run when the clip is long enough (only then does
-  the window differ from report mode).
+- R0 trim: the clip window moves past a brightness dip or a frozen run when the clip is long enough. A declared dip
+  (`allow_dip`, `allow_black`, `flash`, `light: flicker`) is never trimmed away. A kept R1 repair can also move the
+  window, since it is chosen on the repaired clip's per-frame scores.
 - R1 CPU repairs, all in one cached repair: `lock` (an unrequested AI camera move is warped back to the first kept
   frame, at most 5 % zoom; more than that is left for a re-roll), `colour_hold` (colour drift held to the first
   frames: a and b only, brightness is never touched), `deflicker` (dips and pumping pulled to the rolling median).
