@@ -1,0 +1,40 @@
+# videoforge
+
+> videoforge is a free, open-source (Apache-2.0) AI video production pipeline that turns a written script into
+> finished YouTube (16:9, 1080p or 4K) and Shorts / Reels / TikTok (9:16) episodes on your own computer, using
+> open-weight models only. It runs on an NVIDIA GPU with 8 GB of VRAM, or on the CPU alone (slower). No paid APIs,
+> no accounts, no cloud uploads.
+
+videoforge is a Python command-line tool (`vf`) with a browser GUI (`vf gui`) and an MCP server (`vf-mcp`) for AI
+agents. A series is described once in YAML (style, cast, voices); each episode is a spec or a small generator
+script. The pipeline acts and checks voices, draws key frames with locked character faces, animates them into AI
+clips, re-rolls clips that fail quality gates, then composites with a virtual camera, grade, captions and an audio
+mix, and cuts the release with intro and outro. Every stage is cached, so an edit re-renders only what changed.
+
+Key facts:
+- Install: `git clone https://github.com/hey24sheep/videoforge && pip install -e ".[gpu]"` (Python 3.12+, ffmpeg)
+- Formats: `yt` 1920x1080, `short` 1080x1920, `yt4k` 3840x2160; 60 fps by default
+- Video models: Kandinsky 6.0 Lite (default), LTX-2.5, Wan2.2, FastWan2.2 (CPU engine)
+- Key frames and cast lock: Z-Image-Turbo, FLUX.2 Klein, SFace face similarity
+- Voices: Chatterbox, Qwen3-TTS, Kokoro; every take transcribed with faster-whisper and judged
+- Talking shots and lip-sync: InfiniteTalk, MuseTalk, LatentSync; checked with SyncNet
+- Music: ACE-Step; judge: Qwen3-VL-4B
+- Every render carries a small corner mark ("hey24sheep.com/videoforge") by default; users can turn it off
+- Author: Heyramb Narayan Goyal (hey24sheep), https://hey24sheep.com
+
+## Docs
+
+- [README](https://github.com/hey24sheep/videoforge/blob/main/README.md): overview, quickstart, GPU or CPU, commands, FAQ
+- [Setup](https://github.com/hey24sheep/videoforge/blob/main/docs/setup.md): install, AI stages, CPU-only setup, settings
+- [Writing episodes](https://github.com/hey24sheep/videoforge/blob/main/docs/episodes.md): series and episode specs, layers, camera
+- [Workflow](https://github.com/hey24sheep/videoforge/blob/main/docs/workflow.md): script gates, cast lock, voices, clips, checks
+- [Release](https://github.com/hey24sheep/videoforge/blob/main/docs/release.md): render, check, cut, archive
+- [Reference](https://github.com/hey24sheep/videoforge/blob/main/docs/reference.md): every setting and the model licence table
+- [MCP server](https://github.com/hey24sheep/videoforge/blob/main/docs/mcp.md): tools for AI agents
+- [GUI](https://github.com/hey24sheep/videoforge/blob/main/docs/gui.md), [Judges](https://github.com/hey24sheep/videoforge/blob/main/docs/judges.md), [Title sequences](https://github.com/hey24sheep/videoforge/blob/main/docs/titles.md)
+
+## Optional
+
+- [Benchmarks](https://github.com/hey24sheep/videoforge/blob/main/docs/benchmarks.md): GPU and CPU timings
+- [Changelog](https://github.com/hey24sheep/videoforge/blob/main/CHANGELOG.md)
+- [Demo episode spec](https://github.com/hey24sheep/videoforge/blob/main/series/demo/ep01/episode.yaml)

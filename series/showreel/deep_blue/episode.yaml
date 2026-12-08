@@ -1,0 +1,57 @@
+# Sample 4/6 - "Deep blue": a photoreal descent into the deep ocean. Every frame comes out of videoforge: text-to-video footage (`gen: {engine:
+# fastwan}`, runs on a CPU) in the `realistic` style profile, plus the compositor's camera moves, grade, titles,
+# voice, captions, synth score and mix.
+#   vf build series/showreel/deep_blue --formats yt
+title: Deep blue
+fps: 30
+style: realistic
+gen: {retries: 0}
+look: {exposure: 1.0, bloom: 0.7, bloom_threshold: 0.7, vignette: 0.45, grain: 0.016, split: 0.08,
+       shadows: '#001a2e', highlights: '#c9fff4', saturation: 0.95}
+fonts: {title: InterDisplay-Medium.otf, caption: InterDisplay-Bold.otf, body: InterDisplay-Medium.otf}
+voices:
+  narrator: {ref: "kokoro:bm_george"}
+dialogue:
+- {who: narrator, at: 0.7, text: Two hundred metres down, the light gives up., fx: null}
+- {who: narrator, at: 5.0, text: Life does not., fx: null}
+- {who: narrator, at: 7.2, text: It makes its own., fx: null}
+audio:
+  lufs: -16
+  music: {src: "synth:drone?dur=10.5&root=D2&dark=0.55", gain_db: -3, duck_db: -5, fade_in: 0.8, fade_out: 1.2}
+  beds:
+  - {src: "synth:heartbeat?dur=10&bpm=48", at: 0, gain_db: -20}
+  sfx:
+  - {src: "synth:piano?dur=4&notes=A4@0;E5@0.7;A5@1.4&vel=0.4&room=0.8", at: 6.6, gain_db: -10}
+shots:
+- id: shallows
+  dur: 3.4
+  camera: {move: tilt_down, amount: 0.05, ease: lin, handheld: 0.04}
+  gen:
+    engine: fastwan
+    seed: 41
+    motion: >-
+      underwater in the open ocean, sunbeams shimmer down through deep blue water, a school of silver fish turns
+      together, tiny particles drift
+- id: dark
+  dur: 3.3
+  transition: {type: fade, dur: 0.5}
+  camera: {move: push_in, amount: 0.05, ease: io, handheld: 0.04}
+  gen:
+    engine: fastwan
+    seed: 42
+    motion: >-
+      the deep dark ocean, a glowing bioluminescent jellyfish pulses softly in cyan and violet, its long tentacles
+      trail, marine snow drifts down through the black water
+- id: glow
+  dur: 3.3
+  transition: {type: fade, dur: 0.4}
+  camera: {move: push_in, amount: 0.04, ease: io}
+  gen:
+    engine: fastwan
+    seed: 43
+    motion: >-
+      many small bioluminescent jellyfish glow blue and cyan in the black deep sea, they pulse slowly, sparks of
+      plankton light drift
+  layers:
+  - {type: text, text: DEEP BLUE, font: title, size: 0.11, y: 0.42, at: 0.9, anim: fade, in: 1.0, color: '#c9fff4',
+     style: fog}

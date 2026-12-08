@@ -9,6 +9,9 @@ description = "Cached local GPU pipeline for AI series episodes (YouTube 16:9 / 
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.12"
+keywords = ["ai-video", "video-generation", "text-to-video", "image-to-video", "youtube", "youtube-shorts", "reels",
+            "tiktok", "tts", "lip-sync", "open-source-ai", "local-ai", "video-pipeline", "mcp"]
+authors = [{name = "Heyramb Narayan Goyal (hey24sheep)"}]
 dependencies = ["numpy", "scipy", "pillow", "pyyaml", "opencv-python-headless", "rich>=15.0", "rich-argparse>=1.8",
                 "psutil"]   # temperature sensors on Linux (hwmon), process trees for job control
 
@@ -16,6 +19,12 @@ dependencies = ["numpy", "scipy", "pillow", "pyyaml", "opencv-python-headless", 
 mcp = ["mcp>=2.3"]
 test = ["pytest>=8"]
 gpu = ["cupy-cuda12x[ctk]"]   # GPU compositor (NVIDIA + CUDA 12; ctk = NVRTC etc. as wheels, no CUDA toolkit install); without it renders run on NumPy, ~70x slower
+
+[project.urls]
+Homepage = "https://hey24sheep.com/videoforge"
+Repository = "https://github.com/hey24sheep/videoforge"
+Documentation = "https://github.com/hey24sheep/videoforge/tree/main/docs"
+Changelog = "https://github.com/hey24sheep/videoforge/blob/main/CHANGELOG.md"
 
 [project.scripts]
 vf = "vf.__main__:cli"

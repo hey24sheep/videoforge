@@ -1,0 +1,53 @@
+# Sample 3/6 - "The paper fox": a papercraft stop-motion fable. Every frame comes out of videoforge: text-to-video footage (`gen: {engine:
+# fastwan}`, runs on a CPU) in the `papercraft` style profile, plus the compositor's camera moves, grade, titles,
+# voice, captions, synth score and mix.
+#   vf build series/showreel/paper_fox --formats yt
+title: The paper fox
+fps: 30
+style: papercraft
+gen: {retries: 0}
+look: {exposure: 1.02, bloom: 0.45, bloom_threshold: 0.85, vignette: 0.36, grain: 0.022, split: 0.14,
+       shadows: '#20204a', highlights: '#ffe2c4', saturation: 1.0}
+fonts: {title: DejaVuSerif-Bold.ttf, caption: InterDisplay-Bold.otf, body: InterDisplay-Medium.otf}
+voices:
+  storyteller: {ref: "kokoro:bf_isabella"}
+dialogue:
+- {who: storyteller, at: 0.6, text: Once, a paper fox wanted the moon., fx: null}
+- {who: storyteller, at: 4.0, text: So every night she climbed a little higher., fx: null}
+- {who: storyteller, at: 7.6, text: Some stories you fold yourself., fx: null}
+audio:
+  lufs: -16
+  music: {src: "synth:piano?dur=10.5&notes=D4@0;A4@0.5;F#4@1;D5@1.6;B3@2.4;F#4@2.9;D4@3.4;A4@4;G3@4.8;D4@5.3;B4@5.8;A4@6.4;D4@7.2;F#4@7.7;A4@8.2;D5@8.8&vel=0.55&room=0.6",
+          gain_db: -2, duck_db: -5, fade_in: 0.1, fade_out: 1.2}
+  sfx:
+  - {src: "synth:riser?dur=1.2", at: 6.4, gain_db: -20}
+shots:
+- id: meadow
+  dur: 3.5
+  gen:
+    engine: fastwan
+    seed: 31
+    motion: >-
+      a small orange paper fox sits in a cut-paper meadow at night, layered paper grass sways, a big pale paper moon
+      hangs in a deep blue paper sky, tiny paper stars twinkle
+- id: hill
+  dur: 3.3
+  transition: {type: fade, dur: 0.4}
+  gen:
+    engine: fastwan
+    seed: 32
+    motion: >-
+      the orange paper fox sits on top of a tall paper hill, layered paper clouds drift slowly past, its paper tail
+      sways, the paper moon glows close above
+- id: moon
+  dur: 3.2
+  transition: {type: fade, dur: 0.4}
+  gen:
+    engine: fastwan
+    seed: 33
+    motion: >-
+      a huge glowing paper moon fills a deep blue paper sky above layered paper hills, paper clouds drift, paper
+      stars twinkle, warm light from behind the paper layers
+  layers:
+  - {type: text, text: The Paper Fox, font: title, size: 0.085, y: 0.2, at: 0.6, anim: fade, in: 0.8,
+     color: '#fff3e3', style: emboss}

@@ -1,0 +1,65 @@
+# Sample 5/6 - "Insert coin": a retro pixel-art arcade intro. Every frame comes out of videoforge: text-to-video footage (`gen: {engine:
+# fastwan}`, runs on a CPU) in the `pixel` style profile, plus the compositor's camera moves, grade, titles,
+# voice, captions, synth score and mix.
+#   vf build series/showreel/insert_coin --formats yt
+title: Insert coin
+fps: 30
+style: pixel
+gen: {retries: 0}
+look: {exposure: 1.06, bloom: 0.8, bloom_threshold: 0.6, vignette: 0.3, grain: 0.0, split: 0.0, saturation: 1.1}
+fonts: {title: JetBrainsMono-Bold.ttf, caption: JetBrainsMono-Bold.ttf, body: JetBrainsMono-Bold.ttf}
+captions: {yt: none, short: none}
+voices:
+  host: {ref: "kokoro:am_puck"}
+dialogue:
+- {who: host, at: 3.4, text: "Player one, ready?", fx: null}
+- {who: host, at: 7.2, text: "Let's make something legendary.", fx: null}
+audio:
+  lufs: -15
+  music: {src: "synth:piano?dur=10.5&notes=C4@0;E4@0.2;G4@0.4;C5@0.6;C4@1.0;E4@1.2;G4@1.4;C5@1.6;A3@2.0;C4@2.2;E4@2.4;A4@2.6;F3@3.0;A3@3.2;C4@3.4;F4@3.6;G3@4.0;B3@4.2;D4@4.4;G4@4.6;C4@5.0;E4@5.2;G4@5.4;C5@5.6;E5@5.8;G5@6.0;C5@7.0;G4@7.2;E5@7.4;C6@7.6&vel=0.6&room=0.3",
+          gain_db: -3, duck_db: -6, fade_in: 0.0, fade_out: 0.8}
+  beds:
+  - {src: "synth:tick?dur=10&bpm=150", at: 0, gain_db: -24}
+  sfx:
+  - {src: "synth:hit?dur=1.5", at: 7.0, gain_db: -10}
+shots:
+- id: attract
+  dur: 3.0
+  camera: {move: push_in, amount: 0.04, ease: io}
+  gen:
+    engine: fastwan
+    seed: 51
+    motion: >-
+      a pixel art arcade hall at night, rows of glowing arcade cabinets with blank screens, purple and cyan light,
+      little coloured buttons glow on the cabinets
+  layers:
+  - {type: text, text: INSERT COIN, font: title, size: 0.07, y: 0.32, at: 0.2, until: 0.9, anim: fade, in: 0.0,
+     out: 0.0, color: '#ffe45c'}
+  - {type: text, text: INSERT COIN, font: title, size: 0.07, y: 0.32, at: 1.4, until: 2.1, anim: fade, in: 0.0,
+     out: 0.0, color: '#ffe45c'}
+- id: play
+  dur: 4.0
+  flash: [[0.0, 0.9]]
+  camera: {move: truck_right, amount: 0.04, ease: io}
+  gen:
+    engine: fastwan
+    seed: 52
+    motion: >-
+      a pixel art retro city at sunset, a giant sun with horizontal stripes sinks behind pixel skyscrapers, pixel
+      clouds drift across a pink and purple sky
+  layers:
+  - {type: text, text: "PLAYER 1  READY?", font: title, size: 0.06, y: 0.3, at: 0.4, until: 3.2, anim: type,
+     type_time: 0.05, color: '#25e6ff', stroke: 0.08, stroke_color: '#12002b'}
+- id: legend
+  dur: 3.0
+  camera: {move: pull_out, amount: 0.05, ease: out}
+  gen:
+    engine: fastwan
+    seed: 53
+    motion: >-
+      a pixel art castle on a hill at night, colourful pixel fireworks burst and sparkle in the sky above it, a
+      purple sky full of pixel stars
+  layers:
+  - {type: text, text: GAME START, font: title, size: 0.1, y: 0.3, at: 0.1, anim: pop, color: '#ff2e88',
+     stroke: 0.08, stroke_color: '#12002b'}
+  - {type: text, text: made with videoforge, font: body, size: 0.03, y: 0.42, at: 0.8, anim: type, color: '#f6f1ff'}

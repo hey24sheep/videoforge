@@ -31,6 +31,12 @@ For creators who make AI video series. No paid APIs, no accounts, no uploads.
 
 ---
 
+**videoforge is a free, open-source AI video production pipeline.** It turns a written script into finished,
+platform-ready video episodes (YouTube 16:9 at 1080p or 4K, and Shorts / Reels / TikTok 9:16) on your own computer,
+with open-weight models for voices, key frames, AI video clips, lip-sync and music. It runs on an NVIDIA GPU with
+8 GB of VRAM, or on the CPU alone (slower). It is a command-line tool (`vf`) with a browser GUI and an MCP server for
+AI agents, written in Python and licensed Apache-2.0. No paid APIs, no accounts, no cloud uploads.
+
 ## ⚡ Quickstart
 
 > **About 5 minutes** to your first video on Windows with an NVIDIA GPU, **about 10 minutes** on a CPU-only machine.
@@ -308,6 +314,45 @@ Every render carries a small `hey24sheep.com/videoforge` mark in the bottom-righ
 Renders with and without the mark are cached separately.
 
 ---
+
+## ❓ FAQ
+
+**Can I make AI videos without a paid API or a subscription?**<br>
+Yes. Every model videoforge uses is open-weight and runs locally; weights download once, on first use. There are no
+credits, keys or accounts. The licence of each model is in the [model table](docs/reference.md#models).
+
+**Does it run on an 8 GB GPU? On a laptop? Without a GPU?**<br>
+It is built for an 8 GB NVIDIA card (the showreel above was made on an 8 GB laptop GPU). Without an NVIDIA GPU,
+compositing, captions, the audio mix, title sequences, voices and `fastwan` AI clips run on the CPU, more slowly;
+key frames, the other clip engines, lip-sync and music need the GPU. See [GPU or CPU](#gpu-or-cpu-what-runs-where).
+
+**Which formats does it make?**<br>
+YouTube 16:9 (1920x1080), YouTube 4K (3840x2160) and vertical 9:16 (1080x1920) for YouTube Shorts, Instagram Reels
+and TikTok, from one episode spec, with burned-in captions. Output is 60 fps by default.
+
+**Which AI models does it use?**<br>
+Kandinsky 6.0 Lite, LTX-2.5, Wan2.2 and FastWan2.2 for image-to-video; Z-Image-Turbo and FLUX.2 Klein for key frames
+and the cast lock; Chatterbox, Qwen3-TTS and Kokoro for voices; MuseTalk, LatentSync and InfiniteTalk for talking
+shots; ACE-Step for music; Qwen3-VL as the judge. Details: [docs/reference.md](docs/reference.md#models).
+
+**How does it keep a character's face the same across shots?**<br>
+A series `cast:` sheet holds reference images; each key frame is edited towards the face crops and checked with face
+similarity, and re-rolled when it does not match. [docs/workflow.md](docs/workflow.md).
+
+**Can an AI agent drive it?**<br>
+Yes: `vf-mcp` is an MCP server with about 30 tools (write an episode, lint, build, check, judge, release), usable
+from Claude Code, Claude Desktop or any MCP client. [docs/mcp.md](docs/mcp.md).
+
+**How is it different from a node-graph tool or a cloud video app?**<br>
+Node-graph tools generate single images or clips; cloud apps render on someone else's servers and charge per
+second. videoforge is a whole production line for a series: script checks, acted and transcribed voices, locked
+characters, clips with automatic quality gates and re-rolls, a virtual camera, grade, captions, mix, and a release cut
+with intro and outro, all cached so an edit re-renders in minutes, on your own machine.
+
+**Can I use the videos commercially?**<br>
+The code is Apache-2.0. What you may do with the output depends on the licences of the models you use; the
+[model table](docs/reference.md#models) lists each one. Every render carries a small corner mark by default
+([Watermark](#-watermark)).
 
 ## 📜 License and notice
 

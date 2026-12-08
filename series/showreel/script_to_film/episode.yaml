@@ -1,0 +1,62 @@
+# Sample 1/6 - "Script to film": an isometric tilt-shift miniature. Every frame comes out of videoforge: the footage
+# is text-to-video (`gen: {engine: fastwan}`, runs on a CPU), the camera moves, grade, titles, voice, captions,
+# score (synth:) and mix are the compositor's.
+#   vf build series/showreel/script_to_film --formats yt
+title: Script to film
+fps: 30
+style: isometric
+gen: {retries: 0}
+look: {exposure: 1.05, bloom: 0.55, bloom_threshold: 0.8, vignette: 0.28, grain: 0.012, split: 0.1,
+       shadows: '#1a0f3d', highlights: '#ffd9f0', saturation: 1.05}
+fonts: {title: InterDisplay-Black.otf, caption: InterDisplay-Bold.otf, body: InterDisplay-Medium.otf}
+voices:
+  narrator: {ref: "kokoro:bf_emma"}
+dialogue:
+- {who: narrator, at: 0.5, text: Every film begins as words on a page., fx: null}
+- {who: narrator, at: 4.5, text: Give videoforge the page., fx: null}
+- {who: narrator, at: 7.7, text: It builds the rest., fx: null}
+audio:
+  lufs: -16
+  beds:
+  - {src: "synth:drone?dur=10&root=D2&dark=0.4", at: 0, gain_db: -16}
+  - {src: "synth:piano?dur=10&notes=D4@0.2;A4@1.0;F4@1.8;E4@2.6;D4@4.4;A4@5.2;C5@6.0;D5@7.4;A4@8.2&vel=0.5&room=0.7",
+     at: 0, gain_db: -12}
+  sfx:
+  - {src: "synth:riser?dur=1.4", at: 2.8, gain_db: -16}
+  - {src: "synth:hit?dur=2.5", at: 7.4, gain_db: -12}
+shots:
+- id: page
+  dur: 4.2
+  camera: {move: push_in, amount: 0.08, ease: io}
+  gen:
+    engine: fastwan
+    seed: 11
+    motion: >-
+      a typed film script page lies on a dark walnut desk, tiny paper houses, trees and street lamps fold up out of
+      the page into a little town, warm desk-lamp light, soft pink and violet rim light, crisp paper texture
+- id: set
+  dur: 3.2
+  transition: {type: fade, dur: 0.35}
+  camera: {move: truck_right, amount: 0.05, ease: io}
+  gen:
+    engine: fastwan
+    seed: 12
+    motion: >-
+      a film studio backlot at night: a tiny street set with lighting rigs, glowing studio lamps and a film camera on a
+      tripod, blank neon shop fronts glow magenta and gold, strings of little light bulbs twinkle
+- id: title
+  dur: 2.6
+  transition: {type: fade, dur: 0.35}
+  camera: {move: pull_out, amount: 0.05, ease: out}
+  gen:
+    engine: fastwan
+    seed: 13
+    motion: >-
+      a tiny art-deco cinema at dusk with a glowing blank marquee, rows of marquee light bulbs twinkle, violet sky,
+      soft warm light spills onto the little street
+  layers:
+  - {type: solid, color: '#0c0620', opacity: [[0, 0.0], [0.6, 0.62]]}
+  - {type: sprite, src: ../../../branding/complete/videoforge-logo-dark.png, x: 0.5, y: 0.5, h: 0.13,
+     anchor: [0.5, 0.5], shadow: false, opacity: [[0.2, 0.0], [0.8, 1.0]]}
+  - {type: text, text: Script in. Finished episodes out., font: body, size: 0.034, y: 0.62, at: 0.9, anim: slide,
+     color: '#e9e2ff'}

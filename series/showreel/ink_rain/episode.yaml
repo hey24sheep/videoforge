@@ -1,0 +1,61 @@
+# Sample 6/6 - "Ink and rain": a sumi-e ink-wash poem in the rain. Every frame comes out of videoforge: text-to-video footage (`gen: {engine:
+# fastwan}`, runs on a CPU) in the `ink_wash` style profile, plus the compositor's camera moves, grade, rain, titles,
+# voice, captions, synth score and mix.
+#   vf build series/showreel/ink_rain --formats yt
+title: Ink and rain
+fps: 30
+style: ink_wash
+gen: {retries: 0}
+look: {exposure: 1.0, bloom: 0.2, bloom_threshold: 0.95, vignette: 0.3, grain: 0.02, split: 0.0, saturation: 0.9,
+       contrast: 0.04}
+fonts: {title: DejaVuSerif-Bold.ttf, caption: InterDisplay-Bold.otf, body: InterDisplay-Medium.otf}
+voices:
+  poet: {ref: "kokoro:af_sky"}
+dialogue:
+- {who: poet, at: 0.8, text: Rain writes on the river., fx: null}
+- {who: poet, at: 4.2, text: The river remembers nothing., fx: null}
+- {who: poet, at: 7.4, text: Only the ink does., fx: null}
+audio:
+  lufs: -17
+  music: {src: "synth:drone?dur=10.5&root=E2&dark=0.7", gain_db: -8, duck_db: -4, fade_in: 1.0, fade_out: 1.2}
+  beds:
+  - {src: "synth:rain?dur=10&intensity=0.45", at: 0, gain_db: -14}
+  sfx:
+  - {src: "synth:piano?dur=6&notes=E4@0;G4@0.9;A4@1.8;B4@2.7;D5@3.6;E5@4.5&vel=0.45&room=0.7", at: 2.0, gain_db: -9}
+shots:
+- id: river
+  dur: 3.6
+  camera: {move: push_in, amount: 0.05, ease: io}
+  gen:
+    engine: fastwan
+    seed: 61
+    motion: >-
+      rain falls on a wide misty river between tall ink-painted mountains, a lone small boat drifts on the water,
+      mist rolls slowly
+  layers:
+  - {type: rain, intensity: 0.35, opacity: 0.18, angle: 6, color: '#2a2a30'}
+- id: willow
+  dur: 3.2
+  transition: {type: fade, dur: 0.5}
+  camera: {move: truck_right, amount: 0.04, ease: io}
+  gen:
+    engine: fastwan
+    seed: 62
+    motion: >-
+      willow branches sway over dark river water in the rain, raindrops make spreading ripples, ink reflections
+      tremble
+  layers:
+  - {type: rain, intensity: 0.35, opacity: 0.18, angle: 6, color: '#2a2a30', seed: 2}
+- id: mountains
+  dur: 3.2
+  transition: {type: fade, dur: 0.5}
+  camera: {move: pull_out, amount: 0.05, ease: out}
+  gen:
+    engine: fastwan
+    seed: 63
+    motion: >-
+      layered ink mountains fade into drifting mist, a single red sun glows low in the pale sky, rain falls softly
+  layers:
+  - {type: rain, intensity: 0.3, opacity: 0.15, angle: 6, color: '#2a2a30', seed: 3}
+  - {type: text, text: Ink & Rain, font: title, size: 0.09, y: 0.16, at: 0.6, anim: fade, in: 1.2,
+     color: '#1c1a18', style: ink}

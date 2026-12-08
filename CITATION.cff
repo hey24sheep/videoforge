@@ -1,0 +1,24 @@
+cff-version: 1.2.0
+message: "If you use videoforge, please cite it as below."
+title: "videoforge: script to finished YouTube and Shorts episodes with open models on your own machine"
+type: software
+authors:
+  - name: "Heyramb Narayan Goyal (hey24sheep)"
+    website: "https://hey24sheep.com"
+repository-code: "https://github.com/hey24sheep/videoforge"
+url: "https://hey24sheep.com/videoforge"
+license: Apache-2.0
+version: "1.3.0"
+date-released: "2026-12-08"
+keywords:
+  - ai-video
+  - text-to-video
+  - image-to-video
+  - video-generation
+  - youtube-shorts
+  - open-source-ai
+  - local-ai
+abstract: >-
+  An open-source AI video production pipeline that turns a script into finished 16:9 and 9:16 episodes on a local
+  NVIDIA GPU or the CPU, with open-weight models for voices, key frames, video clips, lip-sync and music, automatic
+  quality gates, and a cached compositor with captions, grade and audio mix.

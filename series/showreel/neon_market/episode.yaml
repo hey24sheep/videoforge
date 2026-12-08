@@ -1,0 +1,66 @@
+# Sample 2/6 - "Neon night market": a rain-soaked cyberpunk night market. Every frame comes out of videoforge: text-to-video footage (`gen: {engine:
+# fastwan}`, runs on a CPU) in the `cyberpunk` style profile, plus the compositor's camera moves, grade, rain, glitch, titles,
+# voice, captions, synth score and mix.
+#   vf build series/showreel/neon_market --formats yt
+title: Neon night market
+fps: 30
+style: cyberpunk
+gen: {retries: 0}
+look: {exposure: 1.1, bloom: 0.9, bloom_threshold: 0.55, vignette: 0.42, grain: 0.02, split: 0.25,
+       shadows: '#0b1440', highlights: '#ff8fd0', saturation: 1.15, contrast: 0.08}
+fonts: {title: JetBrainsMono-Bold.ttf, caption: InterDisplay-Bold.otf, body: InterDisplay-Medium.otf}
+voices:
+  narrator: {ref: "kokoro:am_onyx"}
+dialogue:
+- {who: narrator, at: 0.6, text: Midnight. The market wakes up., fx: null}
+- {who: narrator, at: 4.4, text: Every light here is a story., fx: null}
+- {who: narrator, at: 7.7, text: "Tonight, it's yours.", fx: null}
+audio:
+  lufs: -16
+  beds:
+  - {src: "synth:drone?dur=10&root=C2&dark=0.5", at: 0, gain_db: -14}
+  - {src: "synth:rain?dur=10&intensity=0.6", at: 0, gain_db: -18}
+  sfx:
+  - {src: "synth:riser?dur=1.2", at: 2.9, gain_db: -16}
+  - {src: "synth:hit?dur=2", at: 7.3, gain_db: -9}
+shots:
+- id: street
+  dur: 4.0
+  camera: {move: push_in, amount: 0.07, ease: io, handheld: 0.04}
+  gen:
+    engine: fastwan
+    seed: 21
+    motion: >-
+      a narrow night market street in the rain, steam rises from noodle stalls, rows of blank paper lanterns sway in
+      the wind, puddles reflect magenta and cyan neon, raindrops splash
+  layers:
+  - {type: rain, intensity: 0.5, opacity: 0.25, angle: 12, color: '#b9c8ff'}
+- id: stall
+  dur: 3.3
+  transition: {type: cut}
+  camera: {move: truck_right, amount: 0.05, ease: io, handheld: 0.05}
+  gen:
+    engine: fastwan
+    seed: 22
+    motion: >-
+      a street food stall under a dripping awning at night, steam curls up from bowls of noodles, blank glowing
+      lanterns sway, rain streams off the awning edge, neon reflections ripple in puddles
+  layers:
+  - {type: rain, intensity: 0.6, opacity: 0.28, angle: 12, color: '#b9c8ff', seed: 2}
+  - {type: glitch, strength: [[0, 0.8], [0.25, 0.0]], seed: 4}
+- id: title
+  dur: 2.7
+  camera: {move: pull_out, amount: 0.06, ease: out}
+  gen:
+    engine: fastwan
+    seed: 23
+    motion: >-
+      rooftops of a neon megacity at night, haze drifts between towers, glowing neon tubes and lit windows, rain
+      falls through the light
+  layers:
+  - {type: rain, intensity: 0.6, opacity: 0.28, angle: 12, color: '#b9c8ff', seed: 3}
+  - {type: solid, color: '#05030f', opacity: [[0, 0.0], [0.5, 0.55]]}
+  - {type: text, text: NIGHT MARKET, font: title, size: 0.1, y: 0.46, at: 0.3, anim: pop, color: '#ff2e88',
+     stroke: 0.06, stroke_color: '#25e6ff'}
+  - {type: text, text: made with videoforge, font: body, size: 0.03, y: 0.6, at: 0.9, anim: fade, color: '#b9c8ff'}
+  - {type: glitch, strength: [[0.25, 0.0], [0.35, 0.9], [0.55, 0.0]], seed: 9}
