@@ -39,8 +39,8 @@ STRENGTH = 0.5                      # colour restore toward the keyframe (the k6
 
 
 def settings(spec, s, override=None):
-    """(mode, cfg) of one shot. Mode: picks.yaml `heal:` override > VF_HEAL (when set) > `gen.heal.mode` (shot over
-    episode/series) > report. cfg: the merged gen.heal dict (budget_s, deny). override: picks `heal: {shot: ...}`
+    """(mode, cfg) of one shot. Mode: picks.yaml `heal:` override > `gen.heal.mode` (shot over episode/series) >
+    VF_HEAL (the machine-wide default) > report. cfg: the merged gen.heal dict (budget_s, deny). override: picks `heal: {shot: ...}`
     (`off`, or {mode, deny})."""
     def as_dict(v):   # YAML reads a bare `off` as False
         d = dict(mode=v) if isinstance(v, (str, bool)) else dict(v) if isinstance(v, dict) else {}
@@ -59,7 +59,7 @@ def settings(spec, s, override=None):
     ov = as_dict(override)
     cfg['deny'] = deny(cfg.get('deny')) + deny(ov.get('deny'))
     env = (os.environ.get('VF_HEAL') or '').strip().lower()
-    for m in (ov.get('mode'), env if env in MODES else None, cfg.get('mode')):
+    for m in (ov.get('mode'), cfg.get('mode'), env if env in MODES else None):   # the series setting wins (owner)
         if isinstance(m, str) and m.strip().lower() in MODES:
             return m.strip().lower(), cfg
     return 'report', cfg

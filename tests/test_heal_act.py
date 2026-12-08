@@ -117,8 +117,12 @@ def test_settings_precedence(monkeypatch):
     assert heal.settings(ep, s, False)[0] == 'off'                               # picks `heal: {s1: off}`
     m, cfg = heal.settings(ep, s, dict(mode='report', deny=['R3']))
     assert m == 'report' and cfg['deny'] == ['lock', 'R3']
-    monkeypatch.setenv('VF_HEAL', 'off')                                         # an explicit env wins over yaml
-    assert heal.settings(ep, s)[0] == 'off' and heal.settings(ep, s, dict(mode='act'))[0] == 'act'
+    monkeypatch.setenv('VF_HEAL', 'off')                                         # the series setting wins (owner)
+    assert heal.settings(ep, s)[0] == 'act' and heal.settings(ep, s, dict(mode='report'))[0] == 'report'
+    assert heal.settings(dict(gen={}), s)[0] == 'off'                            # VF_HEAL: the default without one
+    monkeypatch.setenv('VF_HEAL', 'act')
+    assert heal.settings(dict(gen={}), s)[0] == 'act'
+    assert heal.settings(dict(gen={}), dict(id='s1', gen=dict(heal=False)))[0] == 'off'
 
 
 def test_budget_sources(monkeypatch):
@@ -233,7 +237,7 @@ def test_report_and_off_build_as_before(build, lab, monkeypatch, env):
     if env:
         monkeypatch.setenv('VF_HEAL', env)
     spec, h, fin, logs = build(['pan', 'dip', 'clean'], durs=dict(clean=0.5), keys=dict(clean=lab['off']),
-                               ep_gen=ACT if env == 'off' else None)
+                               ep_gen=None)
     assert [(e['shot'], e['attempt'], e['seed'], e['action']) for e in h['decisions']] == HEAD_ROWS
     for e in h['decisions']:
         assert set(e) == {'shot', 'attempt', 'seed', 'classes', 'action', 'why', 'scores'}

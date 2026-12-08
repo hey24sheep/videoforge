@@ -1,6 +1,7 @@
 # videoforge changelog
 
 ## Unreleased
+- Heal: a series or episode `gen.heal.mode` now wins over `VF_HEAL`, which is only the machine-wide default.
 - Heal act mode: a released take that act mode healed rebuilds the same. `vf cut` stores the applied repair and
   grade in the pin (`heal:`) and the build replays exactly that (it used to finish the raw clip without the grade).
 - Heal act mode: colour hold changes colour only (a, b), never brightness, and colour hold, deflicker and the frame

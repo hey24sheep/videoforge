@@ -92,7 +92,8 @@ SETTINGS = [
     ('VF_GEN_PARK_IDLE', '120', 'worker', 'seconds before an idle worker parks its weights in RAM'),
     ('VF_GEN_TIMEOUT', '3600', 'worker', 'seconds per gen child run / worker reply'),
     ('VF_ENGINE_IDLE', '2700', 'worker', 'seconds a video engine runner may print nothing before it counts as hung'),
-    ('VF_HEAL', 'report', 'models', 'clip heal decisions (vf/heal.py, out/heal.json): off, report or act'),
+    ('VF_HEAL', 'report', 'models', 'clip heal decisions (vf/heal.py, out/heal.json): off, report or act; a series '
+     '`gen.heal.mode` wins over it'),
     ('VF_HEAL_BUDGET_S', '0', 'models', 'seconds of estimated heal work per build in act mode (0 = 900 with an NVIDIA '
                                         'GPU, 600 without)'),
 ]

@@ -98,7 +98,7 @@ fail. The work is bounded by a fixed cost
 table: 900 s per build with an NVIDIA GPU, 600 s without (`gen.heal.budget_s`, `VF_HEAL_BUDGET_S`), at most 4
 actions per shot, in the order of the series' learned ladder (`vf tune`; default trim, repair, resynth, refinish).
 `gen.heal.deny: [lock, R3, ...]` (or one name, `deny: R3`) turns actions or rungs off. A shot with `retries: 0` or
-a pin gets no new heal decision. Precedence: picks.yaml `heal:` > `VF_HEAL` > `gen.heal`. picks.yaml:
+a pin gets no new heal decision. Precedence: picks.yaml `heal:` > `gen.heal` (shot, episode, series) > `VF_HEAL` (a machine-wide default). picks.yaml:
 ```yaml
 clips: {s03: {seed: 1001, engine: k6, window: [4, 53]}}   # pin: this seed and window, no re-roll, no new heal
 heal: {s05: off, s06: {mode: report, deny: [lock]}}
