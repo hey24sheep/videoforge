@@ -700,3 +700,73 @@ def test_talking_shots_stop_before_keyframes_without_nvidia(monkeypatch):
 def test_voice_qc_failed_take_has_the_summary_fields():
     p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tools', 'voice_qc.py')
     assert "t['heard'], t['wer'] = f'{type(e).__name__}: {e}', None, None, None" in open(p).read()
+
+
+def test_cut_rebases_the_intro_music_mapping(tmp_path):
+    from vf import cut
+    (tmp_path / 'assets').mkdir()
+    (tmp_path / 'assets' / 'pad.wav').write_bytes(b'x')
+    (tmp_path / 'intro').mkdir()
+    out = cut._rebase({'audio': {'music': {'src': '../assets/pad.wav'}}}, str(tmp_path / 'intro'),
+                      str(tmp_path / 'ep01' / 'intro'))
+    assert out['audio']['music']['src'] == '../../assets/pad.wav'
+
+
+def test_cut_join_makes_every_part_48k_stereo():
+    import inspect
+    from vf import cut
+    assert 'aformat=sample_fmts=fltp:channel_layouts=stereo' in inspect.getsource(cut._join)
+
+
+def test_cut_refuses_a_non_numeric_episode_number_before_building(tmp_path):
+    import pytest
+    from vf import cut, ui
+    s = tmp_path / 'series' / 'x'
+    (s / 'ep01').mkdir(parents=True)
+    (s / 'series.yaml').write_text('{}\n')
+    (s / 'ep01' / 'episode.yaml').write_text('episode: {no: 1b}\nshots:\n- {id: a, dur: 1}\n')
+    with pytest.raises(ui.UsageError, match='must be a number'):
+        cut.cut(str(s / 'ep01' / 'episode.yaml'), formats=('short',), log=lambda *a: None)
+
+
+def test_check_skips_a_render_older_than_the_current_timeline(tmp_path, monkeypatch, capsys):
+    import time
+    from vf import build, checks
+    ep = tmp_path / 'ep'
+    (ep / 'out').mkdir(parents=True)
+    (ep / 'episode.yaml').write_text('shots:\n- {id: a, dur: 1}\n')
+    old = ep / 'out' / 'x_yt_preview.mp4'
+    old.write_bytes(b'0')
+    t0 = time.time()
+    os.utime(old, (t0 - 100, t0 - 100))
+    (ep / 'out' / 'timeline.json').write_text('[]')
+    os.utime(ep / 'out' / 'timeline.json', (t0 - 50, t0 - 50))
+    new = ep / 'out' / 'x_short_preview.mp4'
+    new.write_bytes(b'0')
+    seen = []
+
+    def fake(yaml_path, video, sync, log=print):
+        seen.append(os.path.basename(video))
+        (ep / 'out' / 'check.json').write_text('{}')
+        return dict(video=video, pass_=True)
+    monkeypatch.setattr(checks, 'check', fake)
+    monkeypatch.setattr(build, 'gpu_slot', lambda *a, **k: None)
+    try:
+        build.main(['check', str(ep / 'episode.yaml'), '--no-sync'])
+    except SystemExit:
+        pass
+    assert seen == ['x_short_preview.mp4']
+
+
+def test_audio_numbers_and_synth_kinds_are_checked(tmp_path):
+    import pytest
+    from vf import lint, spec
+    ep = tmp_path / 'episode.yaml'
+    ep.write_text("audio: {sfx: [{src: 'synth:rain', at: 1.5s}]}\nshots:\n- {id: a, dur: 1}\n")
+    with pytest.raises(ValueError, match='must be a number'):
+        spec.load(str(ep))
+    ep.write_text("shots:\n- {id: a, dur: 1}\n- {id: b, dur: 1, transition: {type: fade, dur: 0.3s}}\n")
+    with pytest.raises(ValueError, match='transition dur'):
+        spec.load(str(ep))
+    ep.write_text("audio: {sfx: [{src: 'synth:nosuch', at: 0}]}\nshots:\n- {id: a, dur: 1}\n")
+    assert any('unknown synth kind' in m for _, _, m in lint.lint(spec.load(str(ep))))

@@ -34,12 +34,15 @@ from .ui import UsageError
 PY = sys.executable
 
 
+_PATH_KEYS = ('src', 'mask', 'depth', 'wav', 'image', 'last_image', 'ref', 'xvec_ref')
+
+
 def _rebase(x, src_dir, dst_dir):
     """The intro spec copied into <ep>/intro: a relative file path that exists next to the series intro (its own
     `../assets/...`) is rewritten relative to the copy; anything else (series-relative, synth:, missing) is kept."""
     if isinstance(x, dict):
-        return {k: (_rebase_path(v, src_dir, dst_dir) if k in ('src', 'music', 'mask', 'depth', 'wav', 'image', 'last_image', 'ref', 'xvec_ref') else
-                    _rebase(v, src_dir, dst_dir)) for k, v in x.items()}
+        return {k: (_rebase_path(v, src_dir, dst_dir) if k in _PATH_KEYS or (k == 'music' and isinstance(v, str)) else
+                    _rebase(v, src_dir, dst_dir)) for k, v in x.items()}   # `music: {src: ...}` recurses to its src
     if isinstance(x, list):
         return [_rebase(v, src_dir, dst_dir) for v in x]
     return x
@@ -139,8 +142,10 @@ def _join(parts, W, H, full, log=print):
     silent = [not _has_audio(p[0] if isinstance(p, tuple) else p) for p in parts]  # e.g. a title with no music
     fc = ';'.join(f'[{i}:v]{fit},fps=60,format=yuv420p[v{i}]' for i in range(n)) + ';' + ''.join(
         f'anullsrc=r=48000:cl=stereo,atrim=duration={_part_dur(parts[i]):.3f}[s{i}];' for i in range(n) if silent[i]) + \
-        ''.join(f'[v{i}][{"s" if silent[i] else ""}{i}{"" if silent[i] else ":a"}]' for i in range(n)) + \
-        f'concat=n={n}:v=1:a=1[v][a]'
+        ''.join(f'[{i}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[a{i}];'
+                for i in range(n) if not silent[i]) + \
+        ''.join(f'[v{i}][{"s" if silent[i] else "a"}{i}]' for i in range(n)) + \
+        f'concat=n={n}:v=1:a=1[v][a]'   # every part 48 kHz stereo: concat took the first part's format for all
     log(f'=== join {n} part(s) -> {full}')
     inputs = sum([(list(p[1]) + ['-i', p[0]]) if isinstance(p, tuple) else ['-i', p] for p in parts], [])
     subprocess.run(['ffmpeg', '-v', 'error', '-y'] + inputs +
@@ -164,6 +169,10 @@ def cut(episode_yaml, skip_build=False, no_check=False, phone_mb=28.0, log=print
     se = yaml.safe_load(open(os.path.join(sdir, 'series.yaml'), encoding='utf-8')) or {}
     ep = yaml.safe_load(open(episode_yaml, encoding='utf-8')) or {}
     label = _label(ep)
+    try:   # the release name needs a number: `no: 1b` failed only after every build
+        int(_ep_no(ep.get('episode') or {}) or 0)
+    except (TypeError, ValueError):
+        raise UsageError(f"episode.no must be a number, not {_ep_no(ep.get('episode') or {})!r} ({episode_yaml})")
     wrap = (ep.get('release') or {}).get('wrap', True)   # release: {wrap: false} = no series intro/outro (a trailer)
     if not wrap:
         se = dict(se, intro=None, outro=None)
@@ -199,13 +208,14 @@ def cut(episode_yaml, skip_build=False, no_check=False, phone_mb=28.0, log=print
         b_main = {f: _newest(root, f) for f in formats}
         b_outro = {f: _newest(os.path.dirname(opath), f) for f in formats} if opath else None
     else:
-        mark = bool(ep.get('watermark', se.get('watermark', True)))   # false or empty = off, as vf/render.py reads it
+        w = ep.get('watermark', se.get('watermark', True))
+        mark = w is not False and w is not None   # exactly as vf/render.py watermark() reads it
         b_intro = _build(ipath, formats, log, mark) if ipath else None
         b_main = _build(episode_yaml, formats, log)
         b_outro = _build(opath, formats, log, mark) if opath else None
     name = (se.get('release') or {}).get('name') or os.path.basename(sdir).title().replace('_', '')
     e = ep.get('episode') or {}
-    tag = f"ep{int(_ep_no(e)):02d}_" if _ep_no(e) else ''
+    tag = f"ep{int(_ep_no(e)):02d}_" if _ep_no(e) else ''   # checked before the builds (_ep_tag_ok)
     title = re.sub(r'[^A-Za-z0-9]+', '', str(e.get('title', '')).title()) or os.path.basename(root)
     after = (ep.get('release') or {}).get('intro_after')
     res = {}

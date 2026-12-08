@@ -1,6 +1,12 @@
 # videoforge changelog
 
 ## Unreleased
+- Review 31g. `vf cut` rebases an intro's `music: {src: ...}` (the earlier shorthand fix had skipped the mapping
+  form); every part of a release is joined as 48 kHz stereo (a mono or 96 kHz `vf.mograph` intro set the whole
+  release's audio); a non-numeric `episode.no` is refused before the builds. `vf check` without `--formats` skips
+  renders made before the current edit (out/timeline.json is rewritten only when the timeline changes), instead of
+  blocking on an old render of another format. Non-numeric `at` / `gain_db` / `fade_*` / `lufs` / transition `dur`
+  and unknown `synth:` kinds are caught before the build. `watermark: 0` reads the same in `vf cut` as in render.
 - Review 31f (sixth scoring round). `vf stop` / `vf wait` / `vf logs <episode>` act on a running terminal build of
   that episode, not on an older job record (stop marked the old job stopped and left the build running); a
   `vf run <folder>` terminal build is named `run_<series>_<ep>`. Talking shots (`gen.talk`) stop before the key

@@ -206,6 +206,17 @@ def load(episode_path):
     for name, x in srcs:   # missing files: vf lint (an error before every build; vf check still loads)
         if not (x.get('src') if isinstance(x, dict) else None):
             problems.append(f'{name}: needs `src:`')
+        for k in ('at', 'gain_db', 'fade_in', 'fade_out', 'dur'):   # `at: 1.5s` failed in the mix, after the GPU stages
+            v = x.get(k) if isinstance(x, dict) else None
+            if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float))):
+                problems.append(f'{name}: `{k}` must be a number (seconds / dB), not {v!r}')
+    if a.get('lufs') is not None and (isinstance(a['lufs'], bool) or not isinstance(a['lufs'], (int, float))):
+        problems.append(f"audio.lufs must be a number, not {a['lufs']!r}")
+    for s in spec['shots']:   # transition: {dur: '0.3s'} failed in the middle of rendering
+        tr = s.get('transition')
+        if isinstance(tr, dict) and tr.get('dur') is not None and (isinstance(tr['dur'], bool)
+                                                                  or not isinstance(tr['dur'], (int, float))):
+            problems.append(f"shot {s['id']}: transition dur must be a number of seconds, not {tr['dur']!r}")
     # dialogue: a bad `at`, `text` or `fx` would only fail in the audio mix, after the voices and AI clips (GPU time)
     for i, d in enumerate(spec['dialogue']):
         name = f"dialogue line {i + 1}" + (f" ({str(d.get('text'))[:30]!r})" if isinstance(d, dict) else '')

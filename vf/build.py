@@ -389,9 +389,13 @@ def _build(path, formats, preview=False, force=False):
             json.dump(dict(shots=shots, takes=takes), f, indent=1, default=str)
     # the timeline as rendered (vf/talk.py moves cut points): `vf check` reads it instead of the yaml durations
     os.makedirs(os.path.join(spec['root'], 'out'), exist_ok=True)
-    with open(os.path.join(spec['root'], 'out', 'timeline.json'), 'w', encoding='utf-8') as f:
-        json.dump([dict(id=s['id'], start=round(s['start'], 4), dur=round(s['dur'], 4),
-                        talk=bool((s.get('gen') or {}).get('talk'))) for s in spec['shots']], f, indent=1)
+    tl = os.path.join(spec['root'], 'out', 'timeline.json')
+    txt = json.dumps([dict(id=s['id'], start=round(s['start'], 4), dur=round(s['dur'], 4),
+                           talk=bool((s.get('gen') or {}).get('talk'))) for s in spec['shots']], indent=1)
+    old = open(tl, encoding='utf-8').read() if os.path.exists(tl) else None
+    if txt != old:   # rewritten only on a change: vf check skips renders older than the current timeline
+        with open(tl, 'w', encoding='utf-8') as f:
+            f.write(txt)
     spec['_captions'] = captions.build(spec)
     for fmt in formats:  # layout errors (text outside the safe area) stop the build before any rendering
         q = QCmod.QC(spec, fmt)
@@ -655,6 +659,15 @@ def main(argv=None):
         else:
             o = os.path.join(os.path.dirname(os.path.abspath(a.episode)), 'out')
             vids = renders(o, a.formats)
+            tl = os.path.join(o, 'timeline.json')
+            if not a.formats and os.path.exists(tl) and len(vids) > 1:   # every format on disk: only the ones built
+                # with the current timeline (an older render of another format is checked against shots it lacks)
+                now = [(f, v) for f, v in vids if os.path.getmtime(v) >= os.path.getmtime(tl) - 1]
+                for f, v in vids:
+                    if (f, v) not in now and now:
+                        ui.warn(f'{f}: skipped, rendered before the current edit ({os.path.basename(v)}); '
+                                f'vf build {a.episode} --formats {f} renders it again')
+                vids = now or vids
             for fmt in (a.formats or []):
                 if fmt not in dict(vids):
                     raise ui.UsageError(f'no {fmt} render under {o}: vf build {a.episode} --formats {fmt}')

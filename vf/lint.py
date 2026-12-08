@@ -378,7 +378,12 @@ def lint(spec, formats=LAYOUT_FORMATS):
     for name, x in ([('audio.music', a['music'])] if isinstance(a.get('music'), dict) else []) + \
             [(f'audio.{k}[{i}]', x) for k in ('sfx', 'beds') for i, x in enumerate(a.get(k) or [])]:
         p = x.get('src') if isinstance(x, dict) else None
-        if p and not str(p).startswith('synth:') and spec.get('root') and not os.path.exists(resolve(spec, p)):
+        if p and str(p).startswith('synth:'):
+            from .synth import KINDS as _SK
+            kind = str(p)[6:].partition('?')[0]
+            if kind not in _SK:
+                out.append(('error', 'audio', f"{name}: unknown synth kind {kind!r} ({', '.join(_SK)})"))
+        elif p and spec.get('root') and not os.path.exists(resolve(spec, p)):
             out.append(('error', 'audio', f'{name}: missing file {p}'))
     for i, d in enumerate(spec.get('dialogue') or []):   # a recorded line: the mix failed with a bare ffmpeg error
         w = d.get('wav') if isinstance(d, dict) else None
