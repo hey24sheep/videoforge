@@ -914,7 +914,9 @@ def test_worker_profile_releases_keep_one_pin_per_format(build, lab, monkeypatch
         for j in jobs:
             d = os.path.join(fhash.CACHE_ROOT, 'global', 'i2v')
             os.makedirs(d, exist_ok=True)
-            p = os.path.join(d, f"{stages._job_key(j)}.mp4")   # one file per job, as the memo cache does
+            ident = dict(j, image=open(j['image'], 'rb').read().hex())   # the worker's own naming: every
+            name = __import__('hashlib').sha1(json.dumps(ident, sort_keys=True).encode()).hexdigest()  # argument
+            p = os.path.join(d, f"{name}.mp4")   # one file per job, as the memo cache does (not from _job_key)
             shutil.copyfile(lab['clips']['pan'], p)
             out.append(dict(ok=True, out=p, fps=24))
         return out
@@ -965,6 +967,9 @@ def test_worker_job_key_follows_the_worker_settings(tmp_path, monkeypatch):
     assert stages._job_key(j) != k                                 # the fast profile's default steps
     copy.write_text(src.replace("GEN_VERSION = 'i2v-1'", "GEN_VERSION = 'i2v-2'", 1))
     assert stages._job_key(j) != k
+    head, _, tail = src.partition('\ndef i2v(')
+    copy.write_text(head + '\ndef i2v(' + tail.replace('steps=None', 'steps=8', 1))
+    assert stages._job_key(j) != k                                 # an i2v signature default (memo._defaults_part)
     copy.write_text(src)
     monkeypatch.setenv('VF_FP8_COMPUTE', '1')
     assert stages._job_key(j) != k

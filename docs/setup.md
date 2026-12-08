@@ -15,7 +15,7 @@ failure.
 | NVIDIA GPU, 8 GB+ VRAM, driver 570 or newer | AI generation, CUDA compositing, NVENC encoding |
 | 32 GB RAM | the AI stages (loading a text encoder needs ~20 GB free) |
 | Python 3.12 | the render environment and the AI environments (4, plus the optional `judge`) |
-| ffmpeg 7+ on the PATH (or `VF_FFMPEG`) | encoding, muxing, loudness |
+| ffmpeg 6.1+ on the PATH (or `VF_FFMPEG`) | encoding, muxing, loudness |
 | ~150 GB free disk | model weights and the clip cache |
 | git | cloning this repo and the model tool repos |
 
@@ -44,7 +44,8 @@ compositor keeps about one thread busy per shot).
 
 **No temperature sensor?** The thermal guard fails closed: a job waits until a sensor reads. On Linux it reads the
 CPU temperature (psutil, else `/sys/class/thermal`); macOS without nvidia-smi has no reader, and many cloud VMs expose
-none, so a build waits for ever. Turn the guard off for that machine with `vf config set VF_THERMAL 0 --force` (or
+none: a build in the terminal then stops with a `FAIL` naming `VF_THERMAL=0`, and a `--detach` job waits until a
+sensor reads. Turn the guard off for that machine with `vf config set VF_THERMAL 0 --force` (or
 for one run: `VF_THERMAL=0 vf build ...`) and keep an eye on the temperatures yourself.
 
 **Voices on the CPU:** create the `tts` venv as in [3. Create the AI environments](#3-create-the-ai-environments);

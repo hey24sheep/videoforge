@@ -87,18 +87,20 @@ the text encoders. Manual install and every setting: [docs/setup.md](docs/setup.
 ### Linux / macOS, CPU only
 
 Without an NVIDIA GPU, videoforge still renders, captions, mixes and releases episodes. You need Python 3.12+, git
-and ffmpeg 7+ (`sudo apt install ffmpeg` or `brew install ffmpeg`).
+and ffmpeg 6.1 or newer (`sudo apt install ffmpeg` on Ubuntu 24.04, or `brew install ffmpeg`).
 ```bash
 git clone https://github.com/hey24sheep/videoforge.git
 cd videoforge
 python3.12 -m venv .venv && . .venv/bin/activate
 pip install -e .                  # no [gpu] extra: CuPy needs an NVIDIA GPU
-vf thermal                        # does a temperature sensor read? If none does, see below first
+vf thermal                        # does a temperature sensor read?
+# no sensor (common on macOS and cloud VMs)? turn the guard off for this machine, and watch the temperatures yourself:
+#   vf config set VF_THERMAL 0 --force
 VF_RENDER_JOBS=4 vf build series/demo/ep01 --formats short --preview
 ```
-If `vf thermal` reads no sensor (common on macOS and cloud VMs), the build waits for ever: the thermal guard fails
-closed. Turn it off for that machine first with `vf config set VF_THERMAL 0 --force` and watch the temperatures
-yourself. The 60 s demo preview then takes about 4 minutes with `VF_RENDER_JOBS=4` (about 10.5 minutes with one job).
+The thermal guard fails closed: with no sensor, a build in the terminal stops at once with a `FAIL` naming
+`VF_THERMAL=0`, and a `--detach` job waits until a sensor reads. The 60 s demo preview takes about 4 minutes with
+`VF_RENDER_JOBS=4` (about 10.5 minutes with one job).
 
 What runs on the CPU, and how to set up CPU voices and `fastwan` AI clips:
 [docs/setup.md: CPU only](docs/setup.md#cpu-only).
@@ -193,6 +195,11 @@ Every field is in [docs/reference.md](docs/reference.md).
 | `vf script-judge transcript` | judging what a viewer actually sees and hears in a built episode |
 | `vf judge script` | any script outside an episode (reels, ads) |
 
+```bash
+vf script-judge prompts --premise P.md --entry A=a.md --entry B=b.md --out judge/   # one prompt per judge
+vf script-judge table judge/                                                        # drama + logic score, ranking
+```
+
 The Claude critics are optional prompts for an AI agent session. The pipeline itself needs no account or paid API.
 The full path with every gate: [docs/workflow.md](docs/workflow.md).
 
@@ -246,6 +253,7 @@ vf wait <id>                                             # block until it ends; 
 vf stop <id>                                             # stop it (cached work is kept)
 vf restart                                               # rerun a job a reboot or a closed session killed
 ```
+`python tools/jobwatch.py watch --id <id>` waits for the next event (error, milestone, stall, end); agents use it.
 
 ---
 
@@ -398,6 +406,7 @@ Measured on one laptop: RTX 4060 Laptop 8 GB (55 W), 31 GB RAM, Windows 11. A de
 | AI clip, LTX-2.5 distilled, 4 s at 384x704 (`gen: {engine: ltx}`) | ~50 s (first run downloads ~30 GB) |
 | AI clip, Wan2.2-I2V-A14B, 480x832 (`gen: {engine: wan22}`) | ~5 min |
 | AI clip, FastWan2.2-TI2V-5B, 2 s at 480x832, **CPU** (`gen: {engine: fastwan}`, 4 threads with AMX) | ~2.5 min |
+| clip finishing: denoise, 60 fps frame generation, upscale (measured with older deblur + 4x settings) | ~30 s per clip |
 | talking shot, InfiniteTalk (one 81-frame window) | ~5.5 min |
 | music, ACE-Step 1.5 turbo | ~3.5 min model load, then ~11 s per 30 s of audio |
 | compositor: 60 s at 1080p60, 16:9 + 9:16 | 41 s cold, ~6 s when cached |
