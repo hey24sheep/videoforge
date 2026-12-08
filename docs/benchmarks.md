@@ -56,6 +56,7 @@ That was about 8.5 minutes per 2 s clip with a warm disk, the decode the slow pa
 |---|---|
 | Full Wan VAE decode, bf16 | 388 s decode, ~510 s per clip |
 | Tiny decoder (TAEHV `taew2_2`, MIT; `VF_FASTWAN_VAE=tiny`, now the default) | 5.2 s decode, 125.3 s per clip (139 s wall with model loading) |
+| Same, re-measured later the same day (nothing else running) | 5.3 s decode, 154.1 s per clip (steps 65, 45, 37 s; 158.7 s wall); 57 frames: 164-191 s. The shared cloud VM varies ~20 %: plan on ~2.5 min per 2 s clip |
 
 The tiny decoder is 27 dB PSNR from the full VAE on the same latents (a little softer up close) and passes the same
 clip QC (jitter 0.15 px rms, no smears after the 4 skipped start frames, smear baseline 1.12 % vs 2.6 %).
