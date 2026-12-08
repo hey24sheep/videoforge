@@ -1,7 +1,7 @@
 """Shot renderer. Per frame: scene layers (linear, premultiplied) -> camera -> transition -> grade (display)
 -> overlays (captions/titles, crisp & ungraded) -> NV12 (BT.709, grain, dither) -> async copy -> NVENC.
 One cached segment per (shot, format); QC results are stored next to each segment."""
-import functools, hashlib, inspect, json, math, os, queue, shutil, subprocess, threading
+import functools, glob, hashlib, inspect, json, math, os, queue, shutil, subprocess, threading
 import numpy as np
 from . import camera, gpu, layers
 from . import enc as encoder
@@ -29,7 +29,8 @@ def renderer_code():
     h = hashlib.blake2b(digest_size=12)
     for m in (g, l, r, c, cm, encoder):
         h.update(inspect.getsource(m).encode())
-    return h.hexdigest() if encoder.nvenc() else h.hexdigest() + '.cpu'   # CPU-encoded files differ
+    # CPU-encoded files differ, and so do NumPy-composited frames (grain, dither): each gets its own key
+    return h.hexdigest() + ('' if encoder.nvenc() else '.cpu') + ('' if g.GPU else '.np')
 
 
 def is_overlay(L):
@@ -44,10 +45,14 @@ def shot_deps(spec, i):
     for j in ids:
         for L in spec['shots'][j].get('layers', []):
             for v in [L] + [L.get(f) or {} for f in FORMATS]:
-                if v.get('src'):
-                    p = resolve(spec, v['src'])
+                for f in ('src', 'mask', 'depth'):
+                    if not isinstance(v.get(f), str):
+                        continue
+                    p = resolve(spec, v[f])
                     if os.path.exists(p):
                         out.add(os.path.abspath(p))
+                    elif any(c in p for c in '*?'):   # an image sequence: every frame it matches
+                        out.update(os.path.abspath(q) for q in glob.glob(p))
     return sorted(out)
 
 
@@ -77,8 +82,14 @@ def shot_key(spec, i, fmt):
     wm = watermark(spec)
     if wm:
         k['watermark'] = wm
+    cam = camera.settings(spec, s)   # the episode/series/style `camera:` default too, not only the shot's own
+    if cam:
+        k['camera'] = cam
     if i > 0 and (s.get('transition') or {}).get('dur', 0) > 0:
         k['prev'] = spec['shots'][i - 1]
+        pcam = camera.settings(spec, k['prev'])
+        if pcam:
+            k['prev_camera'] = pcam
     return k
 
 
@@ -281,10 +292,12 @@ def render_segment(key, i, fmt, fps, scale, code, deps, out=None, _spec=None, _q
     W, H = int(F['W'] * scale) // 2 * 2, int(F['H'] * scale) // 2 * 2
     ctx = dict(spec=spec, W=W, H=H, fmt=fmt, captions=spec['_captions'].get(fmt, {}), space='linear', fps=fps)
     shot = spec['shots'][i]
-    n = max(1, int(round(shot['dur'] * fps)))
+    gf = int(round(shot['start'] * fps))
+    # frames up to the shot's end boundary on the episode's frame grid: rounding each shot's length on its own
+    # drifted the video against the audio (which is placed at absolute times)
+    n = max(1, int(round((shot['start'] + shot['dur']) * fps)) - gf)
     look = dict(spec['look'], **(shot.get('look') or {}))
     grain = float(look.get('grain', 0.0))
-    gf = int(round(shot['start'] * fps))
     wr = Writer(out, W, H, fps)
     means = []
     try:

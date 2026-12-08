@@ -1,6 +1,20 @@
 # videoforge changelog
 
 ## Unreleased
+- `vf build` exits 1 when a QC error stops a format's final file (before, it exited 0, so jobwatch and MCP reported
+  the job done). `vf cut` also refuses a render older than its own build instead of releasing the previous one.
+- The episode / series / style `camera:` default is part of each shot's render key: changing it re-renders the shots
+  that use it (before, they kept their old segments). Segments re-render once.
+- Video no longer drifts against the audio: each shot's frame count comes from its start and end on the episode's
+  frame grid instead of rounding every shot's length on its own (40 shots could be 0.3-0.7 s off). Segments
+  re-render once.
+- Parallel shot rendering (`VF_RENDER_JOBS` > 1) no longer races on the shared decoded-clip and layer caches (a
+  KeyError could fail the build, and the RAM caps stopped holding). Segments re-render once.
+- Mask files, depth maps and every frame an image-sequence glob matches are render inputs: repainting one
+  re-renders the shot (before, the old segment was reused).
+- Segments composited on the CPU (NumPy) and on the GPU (CuPy) get their own cache keys, so their different grain
+  never mixes in one video. Segments re-render once.
+- A build in a folder whose path holds a single quote (`O'Brien`) no longer fails when the segments are joined.
 - AI clips finish on a machine without an NVIDIA GPU: k6 finishing keeps the exposure and grade steps, holds frames
   to the output rate and leaves scaling to the compositor (before, it called RTX VSR and NVIDIA frame generation and
   failed). Its lossless working encode falls back to libx264; that edit changes the finish key, so clips already

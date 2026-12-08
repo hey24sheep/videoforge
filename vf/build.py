@@ -73,7 +73,8 @@ def concat(parts, wav, out):
     lst = tempfile.NamedTemporaryFile('w', suffix='.txt', delete=False)
     try:
         for p in parts:
-            lst.write(f"file '{p}'\n")
+            q = p.replace("'", "'\\''")   # ffmpeg concat list: end the quote, an escaped ', reopen it
+            lst.write(f"file '{q}'\n")
         lst.close()
         cmd = [ffmpeg(), '-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', lst.name]
         if wav:
@@ -747,6 +748,9 @@ def main(argv=None):
     if res and all(r.get('out') for r in res.values()):
         ui.next_step(f'vf check {a.episode}' + ('' if a.preview else f'   then: vf cut {a.episode} --formats '
                                                                    f'{",".join(a.formats)}'))
+    elif res:   # a QC gate stopped an output: exit 1, so jobwatch, MCP and vf cut do not take it as done
+        ui.fail('not written: ' + ', '.join(f for f, r in res.items() if not r.get('out')))
+        sys.exit(1)
 
 
 if __name__ == '__main__':
