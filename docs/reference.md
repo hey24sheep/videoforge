@@ -133,7 +133,8 @@ current one before commercial use, since they can change.
 | Video, default | Kandinsky 6.0 Lite distill (`profile: k6`) | 6 steps, BF16 block-offloaded; `hires: true` for face close-ups | MIT |
 | Video, LTX (`gen: {engine: ltx}`) | LTX-2.5 distilled 22B INT8 via Wan2GP (`vf/gen/ltx_batch.py`) | 8 steps, 384x704 (`VF_LTX_SIZE`), ~50 s per clip; beat K6 on hands, walking and grabs in a blind A/B (5.4 vs 3.0) | LTX-2.x Community License: commercial use only under $10M yearly revenue |
 | Video, fast | Wan2.2-TI2V-5B-Turbo (`profile: fast`) | ~50 s per 5 s clip at 832x480 | Apache-2.0 |
-| Video, CPU (`gen: {engine: fastwan}`) | FastWan2.2-TI2V-5B-FullAttn (FastVideo, 3-step DMD), `vf/gen/fastwan_batch.py` | runs on the CPU in bf16: ~2 min + ~6.5 min VAE decode per 2 s clip at 480x832 on 4 Xeon threads with AMX; `VF_FASTWAN_DEVICE`, `VF_FASTWAN_VAE` | Apache-2.0 |
+| Video, CPU (`gen: {engine: fastwan}`) | FastWan2.2-TI2V-5B-FullAttn (FastVideo, 3-step DMD), `vf/gen/fastwan_batch.py` | runs on the CPU in bf16: ~2 min per 2 s clip at 480x832 on 4 Xeon threads with AMX, tiny TAEHV decode (`VF_FASTWAN_VAE=bf16` full VAE, +6.5 min); `VF_FASTWAN_DEVICE`, `VF_FASTWAN_VAE` | Apache-2.0 |
+| Video decode, fast / CPU | TAEHV `taew2_2` tiny Wan 2.2 decoder (Ollin Boer Bohan; weights lightx2v/Autoencoders), `vf/gen/taehv.py` | 5 s instead of 388 s for a 2 s clip on the CPU, a little softer | MIT |
 | Video, quality | Wan2.2-I2V-A14B GGUF Q4 + lightx2v Lightning LoRAs (`profile: quality`, `engine: wan22`) | ~5-10 min per clip | Apache-2.0 (model and LoRAs) |
 | Key frames | Z-Image-Turbo (W8A8 INT8) | best-of-N by face identity | Apache-2.0 |
 | Key-frame edits, cast lock | FLUX.2 Klein 4B (W8A8 INT8) | redraws with reference faces; also used for prop edits | Apache-2.0 |

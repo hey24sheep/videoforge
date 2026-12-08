@@ -40,7 +40,8 @@ recording (now `kokoro:` refs).
 
 ### AI video on the CPU: `gen: {engine: fastwan}`
 
-FastWan2.2-TI2V-5B (3-step DMD, Apache-2.0), bf16 on the CPU, 480x832, 49 frames (2 s at 24 fps), same machine.
+FastWan2.2-TI2V-5B (3-step DMD, Apache-2.0), bf16 on the CPU, 480x832, 49 frames (2 s at 24 fps), same machine,
+first measured 2026-12-07 with the full VAE decode:
 
 | Step | Text-to-video | Image-to-video |
 |---|---|---|
@@ -49,8 +50,31 @@ FastWan2.2-TI2V-5B (3-step DMD, Apache-2.0), bf16 on the CPU, 480x832, 49 frames
 | VAE decode | 660.5 s (fp32) | 388.1 s (bf16, now the default) |
 | Peak RSS | 3.55 GB | 3.27 GB |
 
-About 8.5 minutes per 2 s clip with a warm disk, so a 30 s piece of AI footage is roughly 2 hours on 4 threads. The
-decode is the slow part; a CPU without AMX or AVX-512 bf16 will be several times slower.
+That was about 8.5 minutes per 2 s clip with a warm disk, the decode the slow part. Since then (2026-12-08):
+
+| Change | Per 2 s clip (I2V, 480x832, 49 frames) |
+|---|---|
+| Full Wan VAE decode, bf16 | 388 s decode, ~510 s per clip |
+| Tiny decoder (TAEHV `taew2_2`, MIT; `VF_FASTWAN_VAE=tiny`, now the default) | 5.2 s decode, 125.3 s per clip (139 s wall with model loading) |
+
+The tiny decoder is 27 dB PSNR from the full VAE on the same latents (a little softer up close) and passes the same
+clip QC (jitter 0.15 px rms, no smears after the 4 skipped start frames, smear baseline 1.12 % vs 2.6 %).
+`VF_FASTWAN_VAE=bf16` keeps the full decoder for a final.
+
+Colour: image-to-video graded every frame after the keyframe harder (contrast x1.37, chroma x1.5 from frame 1 on,
+at 256x448 too, with 3 or 8 steps and with noise on the conditioning frame, so not the distillation). The runner
+now matches frames 1.. to the keyframe with one YCbCr transform per clip: x1.05 contrast, x1.09 chroma. The model
+also jumps closer between frame 0 and frame 2; the 4 start frames vf cuts from every k6-profile clip cover it.
+
+Speed floor on this machine: a DiT step costs 46.6 s at 13 latent frames (49 video frames) and 15.0 s at 7 (25
+frames), so about 5.5 ms per latent token per step for short clips. 30 s of 24 fps footage is ~70 000 tokens x 3
+steps: ~19 min at best on 4 threads, ~10 min at 12 fps (which needs frame interpolation; vf's RIFE needs a Vulkan
+GPU). The 5-6 min target for 30 s does not fit 4 CPU threads; it needs roughly 4x the compute (a 16-core CPU with
+AMX) or a GPU. Below 480x832 the model breaks down (256x448 gave melted faces in text-to-video too).
+
+End to end: `vf build` of a one-shot episode (`gen: {image: ..., engine: fastwan}`, 1.6 s, `--formats short
+--preview`) on this machine: the clip 139 s, then (clip cached) finishing 2 s without the GPU steps and the whole
+build 40.7 s. The Qwen3-VL take judge needs CUDA, so CPU takes are marked unjudged; clip QC still runs.
 
 Not measured here: the GPU stages (no GPU in this machine). Run `python tools/bench.py` on a GPU machine to add a
 section.

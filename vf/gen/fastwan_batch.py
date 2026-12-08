@@ -9,11 +9,14 @@ jobs.json: [{image, prompt, seed, frames, width, height, out}]. `image` may be e
 line per clip: {"i", "ok", "out", "seconds", "frames"} or {"i", "ok": false, "error"}.
 Frames are rounded up to 4k+1; width and height are snapped down to multiples of 32.
 Settings (part of the clip key, vf/engines.py): VF_FASTWAN_DEVICE cpu (default) | cuda (needs ~12 GB VRAM: the 5B
-model is not offloaded), VF_FASTWAN_VAE bf16 (default) | fp32. VF_FASTWAN_THREADS sets the CPU threads (default all).
+model is not offloaded), VF_FASTWAN_VAE tiny (default: the TAEHV taew2_2 decoder, vf/gen/taehv.py) | bf16 | fp32 (the
+full Wan VAE: a little sharper, 75x slower on the CPU). VF_FASTWAN_THREADS sets the CPU threads (default all).
 The first run downloads the model (~23 GB) into VF_HF_HOME.
-Measured 2026-12-07 (Xeon, 4 threads with AMX, 15 GB RAM, no GPU): 480x832, 49 frames: 3 steps ~40 s each; VAE decode
-388 s in bf16 (660 s in fp32); peak RSS ~3.6 GB (the weights are memory-mapped). Image-to-video keeps the keyframe as
-frame 0; the following frames can come out slightly more saturated.
+Measured 2026-12-08 (Xeon, 4 threads with AMX, 15 GB RAM, no GPU): 480x832, 49 frames: 3 steps ~40 s each; decode
+5.2 s tiny, 388 s full VAE in bf16 (660 s in fp32; tiny vs full 27 dB PSNR, slightly softer, same clip QC); peak RSS
+~3.6 GB (the weights are memory-mapped). Image-to-video keeps the keyframe as
+frame 0; the model grades the frames after it harder (measured: contrast x1.37, chroma x1.5 from frame 1 on), so
+match_first() pulls them back to the keyframe's colour with one transform per clip.
 """
 import gc, json, math, os, subprocess, sys, time
 from pathlib import Path
@@ -21,7 +24,7 @@ from pathlib import Path
 REPO = 'FastVideo/FastWan2.2-TI2V-5B-FullAttn-Diffusers'
 SIGMAS = (1.0, 0.757, 0.522)      # the model's DMD denoising steps (timesteps 1000, 757, 522)
 DEVICE = os.environ.get('VF_FASTWAN_DEVICE', 'cpu')
-VAE_DTYPE = os.environ.get('VF_FASTWAN_VAE', 'bf16')
+VAE_DTYPE = os.environ.get('VF_FASTWAN_VAE', 'tiny')
 
 
 def frames_4k1(n):
@@ -48,6 +51,23 @@ def _load_image(path, w, h):
     return im.crop((l, t, l + w, t + h))
 
 
+def match_first(frames, n_est=4):
+    """Colour of frames 1.. matched to frame 0 (the keyframe): one affine per YCbCr channel (mean and spread), estimated
+    from frames 1..n_est, where the content is still close to frame 0, and applied to every frame so it cannot
+    flicker. frames: uint8 [N, H, W, 3] RGB; returns the same shape."""
+    import numpy as np
+    if len(frames) < 2:
+        return frames
+    M = np.float32([[0.299, 0.587, 0.114], [-0.168736, -0.331264, 0.5], [0.5, -0.418688, -0.081312]])
+    ycc = frames.astype(np.float32) @ M.T
+    ref, est = ycc[0].reshape(-1, 3), ycc[1:1 + n_est].reshape(-1, 3)
+    mr, sr, me, se = ref.mean(0), ref.std(0), est.mean(0), est.std(0)
+    gain = np.where(se > 1e-3, sr / np.maximum(se, 1e-3), 1.0).astype(np.float32)
+    out = frames.copy()
+    out[1:] = np.clip(((ycc[1:] - me) * gain + mr) @ np.linalg.inv(M).T, 0, 255).round().astype(np.uint8)
+    return out
+
+
 def _write_mp4(frames, out, fps=24):
     """frames: uint8 [N, H, W, 3] -> near-lossless H.264 for the finishing chain."""
     n, h, w, _ = frames.shape
@@ -71,7 +91,7 @@ def main():
     from diffusers import AutoencoderKLWan, WanTransformer3DModel
     from transformers import AutoTokenizer, UMT5EncoderModel
     dev = torch.device(DEVICE)
-    vdt = torch.bfloat16 if VAE_DTYPE == 'bf16' else torch.float32
+    vdt = torch.float32 if VAE_DTYPE == 'fp32' else torch.bfloat16   # the full VAE also encodes the keyframe
     M = snapshot_download(REPO)
 
     # 1. every prompt through the text encoder (~11 GB in bf16), then free it before the DiT loads
@@ -92,6 +112,10 @@ def main():
     vae = AutoencoderKLWan.from_pretrained(M, subfolder='vae', torch_dtype=vdt).to(dev)
     mean = torch.tensor(vae.config.latents_mean).view(1, -1, 1, 1, 1).to(dev)
     std = torch.tensor(vae.config.latents_std).view(1, -1, 1, 1, 1).to(dev)
+    tiny = None
+    if VAE_DTYPE == 'tiny':
+        from vf.gen.taehv import TinyWanDecoder
+        tiny = TinyWanDecoder.load('taew2_2', device=dev, dtype=torch.float32)
     tr = WanTransformer3DModel.from_pretrained(M, subfolder='transformer', torch_dtype=torch.bfloat16).to(dev)
     zc = tr.config.in_channels
 
@@ -105,7 +129,7 @@ def main():
             mask = torch.ones(1, 1, lf, lh, lw, device=dev)
             cond = None
             if j.get('image'):
-                im = np.asarray(_load_image(j['image'], w, h))
+                im = np.array(_load_image(j['image'], w, h))   # writable: torch warns on a read-only array
                 x = (torch.from_numpy(im).permute(2, 0, 1)[None, :, None].float() / 127.5 - 1).to(dev, vdt)
                 with torch.no_grad():
                     cond = (vae.encode(x).latent_dist.mode().float() - mean) / std
@@ -124,9 +148,14 @@ def main():
                 if cond is not None:
                     x0 = (1 - mask) * cond + mask * x0
                 _log(f'[fastwan] clip {i + 1} step {k + 1}/{len(SIGMAS)} {time.time() - t0:.0f}s')
-            with torch.no_grad():
-                vid = vae.decode((x0 * std + mean).to(vdt)).sample.float()
-            fr = ((vid[0].clamp(-1, 1) + 1) * 127.5).round().byte().permute(1, 2, 3, 0).cpu().numpy()
+            if tiny is not None:     # takes the normalised latents; [1, N, 3, H, W] in [0, 1]
+                fr = (tiny.decode(x0)[0] * 255).round().byte().permute(0, 2, 3, 1).cpu().numpy()
+            else:
+                with torch.no_grad():
+                    vid = vae.decode((x0 * std + mean).to(vdt)).sample.float()
+                fr = ((vid[0].clamp(-1, 1) + 1) * 127.5).round().byte().permute(1, 2, 3, 0).cpu().numpy()
+            if cond is not None:
+                fr = match_first(fr)
             _write_mp4(fr, j['out'])
             print(json.dumps(dict(i=i, ok=True, out=j['out'], seconds=round(time.time() - t0, 1), frames=n)),
                   flush=True)

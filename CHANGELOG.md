@@ -1,12 +1,17 @@
 # videoforge changelog
 
 ## Unreleased
+- AI clips finish on a machine without an NVIDIA GPU: k6 finishing keeps the exposure and grade steps, holds frames
+  to the output rate and leaves scaling to the compositor (before, it called RTX VSR and NVIDIA frame generation and
+  failed). Its lossless working encode falls back to libx264; that edit changes the finish key, so clips already
+  finished on a GPU machine re-finish once (the AI clips themselves stay cached).
 - CPU renders are bit-identical run to run: CPU (libx264) segments drop the VBV bitrate cap, which made each encode
   of the same frames differ. vf/enc.py is part of the render key, so segments re-render once.
 - CPU AI video: `gen: {engine: fastwan}` animates a shot's still with FastWan2.2-TI2V-5B (FastVideo, Apache-2.0, 3-step
-  DMD) on the CPU in bf16, no NVIDIA GPU needed: ~2 min of denoising plus ~6.5 min of VAE decode per 2 s clip at
-  480x832 on 4 Xeon threads with AMX (`VF_FASTWAN_DEVICE`, `VF_FASTWAN_VAE`; both part of the clip key). Measurements
-  in docs/benchmarks.md.
+  DMD) on the CPU in bf16, no NVIDIA GPU needed: ~2 min per 2 s clip at 480x832 on 4 Xeon threads with AMX, decoded
+  by vf's tiny TAEHV decoder in 5 s (`VF_FASTWAN_VAE=bf16|fp32` uses the full VAE: 6.5 min). Image-to-video frames
+  are colour-matched to the keyframe (the model grades them harder). `VF_FASTWAN_DEVICE`, `VF_FASTWAN_VAE` are part
+  of the clip key. Measurements in docs/benchmarks.md.
 - A shot that names a clip engine (`gen: {engine: ltx}`) now runs on it without also writing `profile: k6`; before,
   the engine was ignored (with a lint warning) and the shot ran the `fast` profile. An explicit other `profile:` still
   wins and still warns.

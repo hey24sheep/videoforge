@@ -113,7 +113,7 @@ per shot).
 | Works on the CPU | Needs an NVIDIA GPU |
 |---|---|
 | `vf lint`, script tools, `vf gui`, title sequences (`vf.mograph`) | key frames (Z-Image, FLUX.2 Klein), talking shots, lip-sync |
-| AI clips with `gen: {engine: fastwan}` (FastWan2.2-TI2V-5B, image- or text-to-video, ~2 min + ~6.5 min decode per 2 s clip at 480x832 on 4 threads with AMX) | the other clip engines (K6, LTX, Wan A14B) |
+| AI clips with `gen: {engine: fastwan}` (FastWan2.2-TI2V-5B, image- or text-to-video, ~2 min per 2 s clip at 480x832 on 4 threads with AMX) | the other clip engines (K6, LTX, Wan A14B) |
 | compositing, captions, audio mix, `vf build`, `vf cut`, `vf check --no-sync` (slow) | music (ACE-Step), the Qwen3-VL judge |
 | voices (Chatterbox, Kokoro refs) in the `tts` venv, slowly (Linux; on macOS the pinned CUDA torch wheels do not install) | |
 
@@ -123,7 +123,7 @@ For `fastwan` clips, a CPU `gen` venv (the model, ~23 GB, downloads on first use
 ```bash
 python3.12 -m venv <AI_ROOT>/tools/envs/gen
 <AI_ROOT>/tools/envs/gen/bin/pip install --index-url https://download.pytorch.org/whl/cpu torch
-<AI_ROOT>/tools/envs/gen/bin/pip install diffusers transformers accelerate sentencepiece ftfy pillow psutil
+<AI_ROOT>/tools/envs/gen/bin/pip install diffusers transformers accelerate sentencepiece ftfy pillow psutil opencv-python-headless
 ```
 Key frames still need the GPU: on a CPU machine give each AI shot its own still (`gen: {image: my_still.png,
 engine: fastwan, motion: ...}`) and `fastwan` animates it.

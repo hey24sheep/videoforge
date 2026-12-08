@@ -30,7 +30,7 @@ WAN_SIZE = (480, 832)
 WAN_VERSION = 'wan22-ti2v5b-fast|v1'
 # `gen: {engine: fastwan}`: FastWan2.2-TI2V-5B, 3-step DMD (vf/gen/fastwan_batch.py, gen venv): the CPU engine.
 FASTWAN_SIZE = (480, 832)
-FASTWAN_VERSION = 'fastwan22-ti2v5b-dmd3|v1'
+FASTWAN_VERSION = 'fastwan22-ti2v5b-dmd3|v2'
 # `gen: {engine: ltx}`: LTX-2.5 distilled 22B int8 through WanGP (vf/gen/ltx_batch.py, talk venv) makes the raw clip.
 # Blind A/B on 5 hard shots (hands, walk, pour, grab, face), same keyframes: LTX 5.4 vs K6 3.0 mean critic
 # score, LTX won 4 of 5; ~47 s/clip vs ~78 s. Sizes are multiples of 64 (LTX snaps others down).
@@ -157,14 +157,27 @@ def _clip_out(j, d):
     return os.path.join(d, _clip_key(j, K6_PREC) + '.mp4')
 
 
+def _nvidia():
+    """RTX VSR and NVIDIA frame generation need an NVIDIA GPU. Without one (a CPU engine such as fastwan) finishing keeps
+    the exposure and grade steps, holds frames to fps_out and leaves the scaling to the compositor."""
+    return bool(shutil.which('nvidia-smi'))
+
+
+def _hold_fps(src, fps_out, out):
+    """Clip -> fps_out by repeating frames (no interpolation without the GPU)."""
+    subprocess.run(['ffmpeg', '-y', '-v', 'error', '-i', src, '-vf', f'fps={fps_out}', '-c:v', 'libx264', '-crf', '12',
+                    '-preset', 'fast', '-pix_fmt', 'yuv420p', '-an', out], check=True)
+
+
 def _fin_key(raw, fps_in, fps_out, portrait, lipsync, expo, grade):
     """Key of one finished clip."""
     f = _fhash
     ls = dict(lipsync, wav=f(lipsync['wav'])) if lipsync else None
     gr = (f(grade['ref']), float(grade.get('strength', 0.35))) if grade else None
     code = _fin_code(lipsync.get('engine', 'musetalk') if lipsync else None)
+    cpu = () if _nvidia() else ('cpu', _src_hash((), (_hold_fps,)))   # GPU keys stay as they were
     return _key('fin|v2', FIN_VERSION, f(raw), _num(fps_in), _num(round(fps_out, 4)), _num(ls), _num(expo), portrait,
-                _num(gr), *code)
+                _num(gr), *code, *cpu)
 
 
 def _gen(args, timeout=1800, **env):
@@ -448,7 +461,8 @@ def _stream_lossless(src, out, shape, fps, fn):
     H, W = shape[:2]
     cap = cv2.VideoCapture(src)
     cmd = [ffmpeg(), '-v', 'error', '-y', '-threads', '4', '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-s', f'{W}x{H}',
-           '-r', f'{fps}', '-i', '-', '-c:v', 'h264_nvenc', '-tune', 'lossless', '-pix_fmt', 'yuv420p', out]
+           '-r', f'{fps}', '-i', '-'] + (['-c:v', 'h264_nvenc', '-tune', 'lossless'] if _nvidia()
+                                         else ['-c:v', 'libx264', '-preset', 'fast', '-qp', '0']) + ['-pix_fmt', 'yuv420p', out]
     try:
         with writer(cmd, out) as p:
             while True:
@@ -530,11 +544,13 @@ def _finish_make(raw, out, fps_in, fps_out, lipsync, expo, grade, log):
         c = cv2.VideoCapture(src)
         w, h = int(c.get(3)), int(c.get(4))
         c.release()
+        gpu = _nvidia()
         p = os.path.join(work, 'deblur.mp4')
         # DENOISE_MEDIUM, not DEBLUR: measured on 3 clips, deblur + exposure gain doubled the
         # high-frequency energy (Laplacian 3.7 -> 7.3) = crunchy, posterised "pixelated" faces; denoise kept detail
-        _gen(['vf.gen.rtx_vsr', src, p, str(w), str(h), 'DENOISE_MEDIUM'])
-        src = p
+        if gpu:
+            _gen(['vf.gen.rtx_vsr', src, p, str(w), str(h), 'DENOISE_MEDIUM'])
+            src = p
         if expo:
             p = os.path.join(work, 'expo.mp4')
             cur, gain = _expo(src, p, target_l=float(expo))
@@ -543,20 +559,24 @@ def _finish_make(raw, out, fps_in, fps_out, lipsync, expo, grade, log):
             p = os.path.join(work, 'grade.mp4')
             _grade(src, p, grade['ref'], float(grade.get('strength', 0.35)))
             src = p
-        p = os.path.join(work, 'fg.mp4')
-        _gen(['vf.gen.framegen', src, str(fps_in), str(fps_out), p, 'HIGH'])
-        src = p
-        if late:
-            p = os.path.join(work, 'up.mp4')
-            _gen(['vf.gen.rtx_vsr', src, p, str(w * UP), str(h * UP), UPQ])
-            _gen(['vf.gen.lipsync', p, lipsync['wav'], str(lipsync.get('offset', 0)), out + '.part.mp4',
-                  str(lipsync.get('rate', 1.0))],
-                 LS_MASK=lipsync.get('mask', ''))
+        if not gpu:
+            _hold_fps(src, fps_out, out + '.part.mp4')
         else:
-            _gen(['vf.gen.rtx_vsr', src, out + '.part.mp4', str(w * UP), str(h * UP), UPQ])
+            p = os.path.join(work, 'fg.mp4')
+            _gen(['vf.gen.framegen', src, str(fps_in), str(fps_out), p, 'HIGH'])
+            src = p
+            if late:
+                p = os.path.join(work, 'up.mp4')
+                _gen(['vf.gen.rtx_vsr', src, p, str(w * UP), str(h * UP), UPQ])
+                _gen(['vf.gen.lipsync', p, lipsync['wav'], str(lipsync.get('offset', 0)), out + '.part.mp4',
+                      str(lipsync.get('rate', 1.0))],
+                     LS_MASK=lipsync.get('mask', ''))
+            else:
+                _gen(['vf.gen.rtx_vsr', src, out + '.part.mp4', str(w * UP), str(h * UP), UPQ])
         os.replace(out + '.part.mp4', out)
         log(f'    finished {os.path.basename(raw)[:10]} in {time.time() - t:.0f}s'
-            + (f' (exposure x{gain:.2f})' if expo else ''))
+            + (f' (exposure x{gain:.2f})' if expo else '')
+            + ('' if gpu else ' (no NVIDIA GPU: no denoise, frame generation or upscale)'))
         return out
     finally:
         shutil.rmtree(work, ignore_errors=True)

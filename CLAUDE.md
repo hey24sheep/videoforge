@@ -64,7 +64,7 @@ Put your own rules (house style, private series, machine paths) in `CLAUDE.local
   - `wan22`: Wan2.2-I2V-A14B through WanGP, 4-step LoRAs, 480x832, `last_image` pins the end frame, ~5 min/clip.
   - `fast` / `quality` (vf/gen/video.py): Wan2.2 TI2V-5B Turbo / A14B GGUF.
   - `fastwan`: FastWan2.2-TI2V-5B, 3-step DMD (vf/gen/fastwan_batch.py), the CPU engine (bf16, no GPU needed),
-    480x832, ~8.5 min per 2 s clip on 4 AMX threads. Naming an engine implies `profile: k6` (stages.profile_of).
+    480x832, ~2 min per 2 s clip on 4 AMX threads (tiny TAEHV decode; `VF_FASTWAN_VAE=bf16` full VAE, +6.5 min). Naming an engine implies `profile: k6` (stages.profile_of).
 - K6 finishing (`k6.finish`, cached steps, one process each): optional lip-sync (MuseTalk / LatentSync), RTX VSR 1x
   deblur, exposure match, NVIDIA frame generation, RTX VSR 4x.
 - Keyframes: Z-Image-Turbo (`vf keyframes <ep> --formats short` -> out/keyframes_sheet.jpg; re-roll with
