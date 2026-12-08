@@ -51,7 +51,7 @@ def shot_deps(spec, i):
                     p = resolve(spec, v[f])
                     if os.path.exists(p):
                         out.add(os.path.abspath(p))
-                    elif any(c in p for c in '*?'):   # an image sequence: every frame it matches
+                    elif layers.is_pattern(p):   # an image sequence: every frame it matches
                         out.update(os.path.abspath(q) for q in layers.vglob(p))
     return sorted(out)
 

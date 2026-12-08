@@ -1350,3 +1350,39 @@ def test_round_31t_t2v_baked_ink_image_from_smoke_bad_ink_entry_percent_pattern(
     errs = [(str(w), m) for lvl, w, m in lint.lint(spec.load(ep), formats=()) if lvl == 'error']
     by = lambda w: ' | '.join(m for x, m in errs if x == w or x.startswith(w + ' '))
     assert 'bake: true' in by('t') and not by('b') and 'must be a block' in by('i') and not by('f')
+
+
+def test_round_31u_numbered_patterns_everywhere_image_from_image_smoke_ink_text_types(tmp_path):
+    import os
+    from vf import layers, lint, render, spec
+    d = tmp_path / 'f'
+    d.mkdir()
+    for i in (1, 2):
+        (d / f's{i:04d}.png').write_bytes(b'x')
+    pat = str(d / 's%04d.png')
+    assert layers.is_seq(pat) and layers._frame_files(pat) == [str(d / 's0001.png'), str(d / 's0002.png')]
+    sp = dict(root=str(tmp_path), series_dir=str(tmp_path), shots=[dict(id='a', dur=1, layers=[
+        dict(type='video', src='f/s%04d.png')])])
+    assert len(render.shot_deps(sp, 0)) == 2   # the frames are in the segment key
+    mot = 'Steam rises slowly from the coffee cup on the table.'
+    ep = _ep2(tmp_path / 'x', shots=[
+        dict(id='a', dur=2, gen=dict(image='img.png', engine='fastwan', motion=mot)),
+        dict(id='b', dur=2, gen=dict(image_from='a', engine='fastwan', seed=2, motion=mot)),
+        dict(id='i', dur=2, layers=[dict(type='image', src='f/s%04d.png')]),
+        dict(id='n', dur=2, gen=dict(engine='k6', image='img.png', motion='w', ink=dict(text=False, center=[.5, .5]))),
+        dict(id='d', dur=2, gen=dict(engine='k6', image='img.png', motion='w',
+                                     ink=dict(text=__import__('datetime').date(2026, 1, 1), center=[.5, .5])))])
+    import shutil
+    shutil.copytree(d, os.path.join(os.path.dirname(ep), 'f'))
+    import pytest
+    with pytest.raises(Exception, match='gen.ink: YAML read the text as False'):
+        spec.load(ep)
+    import yaml
+    doc = yaml.safe_load(open(ep))
+    doc['shots'] = [s for s in doc['shots'] if s['id'] != 'n']
+    open(ep, 'w').write(yaml.safe_dump(doc))
+    s = spec.load(ep)
+    assert [x for x in s['shots'] if x['id'] == 'd'][0]['gen']['ink']['text'] == '2026-01-01'
+    errs = [(str(w), m) for lvl, w, m in lint.lint(s, formats=()) if lvl == 'error']
+    assert not [m for w, m in errs if w == 'b'] and any('image layer reads one image' in m for w, m in errs
+                                                        if w.startswith('i'))

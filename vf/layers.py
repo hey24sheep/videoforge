@@ -1,7 +1,7 @@
 """Layer types. Each draw_* takes (canvas, layer settings for this format, shot-local time u, frame ctx)
 and returns a NEW canvas (device float32 RGB). Scene layers work in linear light; text overlays are drawn on the
 graded display-encoded frame (ctx['space'] == 'display'). All RGBA on the device is premultiplied."""
-import glob, math, os, threading
+import glob, math, os, re, threading
 from collections import OrderedDict
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
@@ -69,22 +69,30 @@ def load_image(path):
     return _HOST.get(('img', path, _mt(path)), make)
 
 
+_NUMBERED = re.compile(r'%0?\d*d')   # f%04d.png: a numbered frame sequence
+
+
+def is_pattern(path):
+    """A frame pattern: `*`, `?` or a printf number (`f%04d.png`)."""
+    return any(c in path for c in '*?') or bool(_NUMBERED.search(path))
+
+
 def vglob(pattern):
-    """Files a vf path pattern matches, sorted. vf patterns use `*` and `?` only: a `[` is part of a folder or file
-    name (`Show [2026]/frames/*.png`), never a character class."""
-    return sorted(glob.glob(pattern.replace('[', '[[]')))
+    """Files a vf path pattern matches, sorted. vf patterns use `*`, `?` and `%04d`: a `[` is part of a folder or
+    file name (`Show [2026]/frames/*.png`), never a character class."""
+    return sorted(glob.glob(_NUMBERED.sub('*', pattern).replace('[', '[[]')))
 
 
 def is_seq(path):
-    """A frame folder or a frame pattern (`*` / `?`), not a single image or video file."""
-    return os.path.isdir(path) or any(c in path for c in '*?')
+    """A frame folder or a frame pattern, not a single image or video file."""
+    return os.path.isdir(path) or is_pattern(path)
 
 
 def _frame_files(path):
     if os.path.isdir(path):
         return vglob(os.path.join(path, 'rgba_*.png')) or vglob(os.path.join(path, '*.png')) \
             or vglob(os.path.join(path, '*.jpg'))
-    if any(c in path for c in '*?'):
+    if is_pattern(path):
         return vglob(path)
     return None
 

@@ -211,14 +211,15 @@ def load(episode_path):
             problems.append(f"shot id {s['id']!r} is used twice (each shot needs its own id)")
         seen.add(s['id'])
     for s in spec['shots']:   # `text: 2026` is a number to YAML: the layout and render read it as a string
-        for j, L in enumerate(s.get('layers', [])):
-            if not (isinstance(L, dict) and L.get('type') == 'text'):
-                continue
+        ink = (s.get('gen') or {}).get('ink') if isinstance(s.get('gen'), dict) else None
+        notes = [(f"shot {s['id']} layer {j + 1} (text)", L) for j, L in enumerate(s.get('layers', []))
+                 if isinstance(L, dict) and L.get('type') == 'text'] + \
+                [(f"shot {s['id']} gen.ink", n) for n in (ink if isinstance(ink, list) else [ink]) if isinstance(n, dict)]
+        for where, L in notes:
             v = L.get('text')
             if isinstance(v, bool):   # `text: NO` / YES / ON / OFF: YAML reads a bare word as true/false
-                problems.append(f"shot {s['id']} layer {j + 1} (text): YAML read the text as {v}: put it in "
-                                f"quotes, e.g. text: \"NO\"")
-            elif isinstance(v, (int, float)):
+                problems.append(f"{where}: YAML read the text as {v}: put it in quotes, e.g. text: \"NO\"")
+            elif isinstance(v, (int, float)):   # `text: 1.50` stays as written only in quotes
                 L['text'] = str(v)
             elif isinstance(v, (datetime.date, datetime.datetime)):   # `text: 2026-01-01`
                 L['text'] = v.isoformat()
@@ -227,8 +228,8 @@ def load(episode_path):
         for j, L in enumerate(s.get('layers', [])):
             for v in [L] + [L.get(f) or {} for f in FORMATS]:
                 p = v.get('src')
-                pat = re.sub(r'%0?\d*d', '*', p) if p else p   # f%04d.png: a frame sequence, as resolve() reads it
-                if p and not (_glob(spec, pat) if any(c in pat for c in '*?') else os.path.exists(resolve(spec, p))):
+                from .layers import is_pattern
+                if p and not (_glob(spec, p) if is_pattern(p) else os.path.exists(resolve(spec, p))):
                     problems.append(f"shot {s['id']} layer {j + 1} ({L.get('type')}): missing file {p}"
                                     + (' (the pattern matches no file)' if any(c in p for c in '*?') else ''))
     for fmt, cs in spec['captions'].items():   # an unknown style rendered as subtitles without a word

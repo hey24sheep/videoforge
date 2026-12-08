@@ -450,9 +450,10 @@ def _value_problems(spec):
                 nums(where, v, _LAYER_NUM, 'kf')
                 nums(where, v, _LAYER_PT, 'pt')
                 hexes(where, v, _LAYER_HEX)
+                from .layers import is_pattern as _is_pattern
                 for f in ('mask', 'depth'):   # one still per layer: the renderer reads a single file
                     p = v.get(f)
-                    if isinstance(p, str) and any(c in p for c in '*?'):
+                    if isinstance(p, str) and _is_pattern(p):
                         out.append((where, f'`{f}` must be one image file, not a pattern ({p})'))
                     elif isinstance(p, str) and spec.get('root') and not os.path.exists(resolve(spec, p)):
                         out.append((where, f'missing {f} file {p}'))
@@ -461,7 +462,7 @@ def _value_problems(spec):
                         os.path.splitext(p)[1].lower() in _VIDEO_EXT:
                     out.append((where, f'{p} is a video: use `type: video` for a clip' + (
                         '' if L.get('type') == 'image' else ' (a sprite reads one image, a frame folder or a pattern)')))
-                elif L.get('type') == 'image' and isinstance(p, str) and (any(c in p for c in '*?') or (
+                elif L.get('type') == 'image' and isinstance(p, str) and (_is_pattern(p) or (
                         spec.get('root') and os.path.isdir(resolve(spec, p)))):
                     out.append((where, f'an image layer reads one image file, not {p}: use `type: video` or '
                                        '`type: sprite` for a frame folder or pattern'))
@@ -564,7 +565,7 @@ def lint(spec, formats=LAYOUT_FORMATS):
             kfr_src = re.sub(r'\b(cigarette|cigar|pipe) smoke\b', 'smoke', kfr)
             # a supplied first frame (its content can't be read here) or text-to-video (no first frame at all): the
             # motion prompt describes the scene instead ("from the burning cigarette in the ashtray")
-            given_image = not kfr and not g.get('image_from')
+            given_image = not kfr   # (an image_from chain that ends at a supplied image too)
             if given_image:
                 kfr = kfr_src = mot
             if re.search(SMOKE, mot) and not re.search(SMOKE_SOURCE, kfr_src):
