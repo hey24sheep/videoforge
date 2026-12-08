@@ -132,7 +132,8 @@ def test_budget_sources(monkeypatch):
     assert heal.budget({}, True).total == 900 and heal.budget({}, False).total == 600   # no tier: the fixed budget
     assert heal.budget(dict(gen=dict(heal=dict(budget_s=50))), True).total == 50
     monkeypatch.setenv('VF_HEAL_BUDGET_S', '7')
-    assert heal.budget(dict(gen=dict(heal=dict(budget_s=50))), True).total == 7
+    assert heal.budget(dict(gen=dict(heal=dict(budget_s=50))), True).total == 50   # the series setting wins
+    assert heal.budget({}, True).total == 7
 
 
 # ---------------------------------------------------------------- the repairs end below threshold
@@ -572,3 +573,19 @@ def test_window_terms_use_the_tuned_thresholds():
     extra = dict(ok=True, frames=n, luma=luma, energy=[1.0] * n)
     assert 'luma_dip' in stages._heal_fr(extra, dict(allow_dip=False))
     assert 'luma_dip' not in stages._heal_fr(extra, dict(allow_dip=False), dict(dip_drop=0.3))
+
+
+def test_series_budget_wins_over_the_env(monkeypatch):
+    monkeypatch.setenv('VF_HEAL_BUDGET_S', '5000')
+    assert heal.budget(dict(gen=dict(heal=dict(budget_s=30))), True).total == 30
+    assert heal.budget({}, True).total == 5000
+
+
+def test_shot_level_budget_is_named_by_lint():
+    assert heal.problems(dict(budget_s=5), shot=True) and not heal.problems(dict(budget_s=5))
+
+
+def test_keyframe_outlier_hint_names_the_next_reroll(tmp_path):
+    from vf import checks
+    (tmp_path / 'picks.yaml').write_text(yaml.safe_dump(dict(keyframes=dict(s1=2))))
+    assert checks._next_reroll(str(tmp_path), 's1') == 3 and checks._next_reroll(str(tmp_path), 's2') == 1

@@ -101,7 +101,7 @@ the smart-check notes (section 6) are written and nothing else changes. A series
 A repair is kept only when a targeted note is gone, its clip QC score is at most 0.5 worse and QC does not newly
 fail. The work is bounded by a fixed cost
 table: the machine tier's budget (`vf doctor`: 900 s on an 8 GB card, more on bigger ones), 600 s without an NVIDIA
-GPU (`gen.heal.budget_s`, `VF_HEAL_BUDGET_S` override it), at most 4
+GPU. An episode or series `gen.heal.budget_s` wins, then `VF_HEAL_BUDGET_S`, then the tier. At most 4
 actions per shot, in the order of the series' learned ladder (`vf tune`; default trim, repair, resynth, refinish).
 `gen.heal.deny: [lock, R3, ...]` (or one name, `deny: R3`) turns actions or rungs off. A shot with `retries: 0` or
 a pin gets no new heal decision. Precedence: picks.yaml `heal:` > `gen.heal` (shot, episode, series) > `VF_HEAL` (a machine-wide default). picks.yaml:

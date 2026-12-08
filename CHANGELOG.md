@@ -1,6 +1,13 @@
 # videoforge changelog
 
 ## Unreleased
+- `vf pick clip` of the kept take also keeps the window you watched (an R0 trim or a kept repair moved it).
+- An episode or series `gen.heal.budget_s` now wins over `VF_HEAL_BUDGET_S`; lint names a shot-level `budget_s`
+  (budgets are per build). Act-mode heal reads the machine tier only for its default budget (documented).
+- `vf tune` learns `words:` from warn-level notes only (info notes never act) and `reroll:` from takes the build
+  re-rolled (QC, judge or cast gate); candidates record `warn`. A kept repair keeps its `identity_drift` note.
+- Numeric shot ids (`id: 3`) keep their picks.yaml pins, rejections and heal overrides.
+- The keyframe-outlier hint names the next re-roll count; `vf config set` range errors read "at least N".
 - `vf pick clip` of the take an act-mode build healed keeps that heal in the pin (the rebuild used to finish the
   raw clip, losing the lock or grade).
 - Heal act mode: the kept take's candidate record says what heal fixed (`healed`, post-heal `smart`, heal rungs in

@@ -10,14 +10,15 @@ Stored next to episode.yaml in picks.yaml (a generated episode.yaml is rewritten
     s03: {seed: 2001, engine: k6, window: [4, 124], fp: 9c1e0a2b77d4}   # all but seed optional; window: clip frames
   reject:                    # shot id -> takes you rejected: never kept while another take exists; vf tune learns
     s03: [{seed: 1001, why: smear, fp: 9c1e0a2b77d4}]
-  heal:                      # shot id -> heal override: off, or {mode: report|act, deny: [lock, deflicker, R3, ...]}
+  heal:                      # shot id -> heal override (edit by hand; vf pick does not write it): off, or
+    # {mode: report|act, deny: [lock, deflicker, R3, ...]}
     s05: off
 
 A pinned clip take gets no re-roll and no new heal decision. An explicit shot engine wins: a pin made on another
 engine than the shot now uses is ignored (logged). `fp` is the shot's clip-input fingerprint when the pick was made
 (stages._clip_fp: keyframe image content, motion prompt, engine): when one of them changed since, the pin or
 rejection is stale and the build ignores it (logged). A pick without `fp` (hand-written, or made before fingerprints)
-matches on shot id + seed only. `vf cut` pins every released take (pin_takes) with `auto: true` (vf tune does not
+matches on shot id + seed only. `vf pick clip` of the take the build kept also keeps its window and heal. `vf cut` pins every released take (pin_takes) with `auto: true` (vf tune does not
 count those) and, for a take act-mode heal changed, `heal: {repair: [lock, ...], k0, grade: {ref: keyframe,
 strength}}`: the build replays exactly that repair and grade on the pinned take.
 
@@ -73,8 +74,8 @@ def apply_keyframes(spec):
     """Re-roll counts onto the shots' gen (spec.load calls this; no picks file = nothing changes)."""
     kf = section(spec['root'], 'keyframes')
     for s in spec['shots']:
-        if s.get('gen') and kf.get(s['id']):
-            s['gen']['keyframe_reroll'] = int(kf[s['id']])
+        if s.get('gen') and kf.get(str(s['id'])):   # picks.yaml keys are strings; a yaml `id: 3` is an int
+            s['gen']['keyframe_reroll'] = int(kf[str(s['id'])])
 
 
 def clip_pins(root):
@@ -144,7 +145,7 @@ def candidates(root, shot):
     with the same clip inputs), [] when none."""
     import json
     try:
-        t = (json.load(open(os.path.join(root, 'out', 'clip_qc.json'), encoding='utf-8')) or {}).get(shot) or {}
+        t = (json.load(open(os.path.join(root, 'out', 'clip_qc.json'), encoding='utf-8')) or {}).get(str(shot)) or {}
     except (OSError, ValueError, AttributeError):
         return []
     return list(t.get('candidates') or []) if isinstance(t, dict) else []
@@ -160,19 +161,19 @@ def _shot_ids(root):
         return None
 
 
-def _kept_heal(root, shot, pin):
-    """The act-mode heal (`heal_applied`) of the shot's kept take in out/clip_qc.json when the pin names that take
+def _kept(root, shot, pin):
+    """The shot's kept take in out/clip_qc.json (its window and act-mode `heal_applied`) when the pin names that take
     (same seed, and the same engine and clip inputs where both record them), else None."""
     import json
     try:
-        t = (json.load(open(os.path.join(root, 'out', 'clip_qc.json'), encoding='utf-8')) or {}).get(shot)
+        t = (json.load(open(os.path.join(root, 'out', 'clip_qc.json'), encoding='utf-8')) or {}).get(str(shot))
     except (OSError, ValueError, AttributeError):
         return None
-    if not isinstance(t, dict) or t.get('seed') != pin.get('seed') or not isinstance(t.get('heal_applied'), dict):
+    if not isinstance(t, dict) or t.get('seed') != pin.get('seed'):
         return None
     if any(t.get(k) and pin.get(k) and t[k] != pin[k] for k in ('engine', 'fp')):
         return None
-    return t['heal_applied']
+    return t
 
 
 def _take_of(root, shot, val):
@@ -265,11 +266,15 @@ def main(argv):
         if a.kind == 'clip':
             val = dict(seed=int(c['seed']), **({'engine': c['engine']} if c.get('engine') else {}),
                        **({'window': list(a.window)} if a.window else {}), **({'fp': c['fp']} if c.get('fp') else {}))
-            h = _kept_heal(root, a.key, val)
-            if h:   # the take you watched was healed in act mode: the pin replays that heal (as vf cut's pins do)
-                val['heal'] = h
-                ui.info(f'{a.key}: the build healed this take ({", ".join(h.get("repair") or []) or "grade"}); '
-                        'the pin keeps that heal')
+            k = _kept(root, a.key, val)
+            if k:   # the take you watched: the pin keeps its window and act-mode heal (as vf cut's pins do)
+                if not a.window and isinstance(k.get('window'), list) and len(k['window']) == 2:
+                    val['window'] = [int(x) for x in k['window']]
+                h = k.get('heal_applied')
+                if isinstance(h, dict):
+                    val['heal'] = h
+                    ui.info(f'{a.key}: the build healed this take ({", ".join(h.get("repair") or []) or "grade"}); '
+                            'the pin keeps that heal')
         else:
             rows = section(root, 'reject').get(a.key)
             rows = [r for r in (rows if isinstance(rows, list) else [])

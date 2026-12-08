@@ -9,8 +9,10 @@
 A bigger tier only raises what the code already supports: the heal/retry budget, `hires` on more shots, the per-process
 VRAM cap (`VF_PROC_VRAM_GB`, suggested by `vf setup`) and which already-supported larger models `vf setup --download`
 fetches. It names no new model. Users of the tier: `vf doctor` (report), `vf plan` (advice), `vf setup` (downloads,
-settings). Builds do not read it, so no cache key changes: a plan's suggestion only reaches a key through the job
-fields it sets (engine, size), once the user copies it into the episode.
+settings), and act-mode heal (vf/heal.py budget: the tier's budget_s when no `gen.heal.budget_s` or VF_HEAL_BUDGET_S
+sets one, so a bigger machine may heal more shots). Nothing else in a build reads it and it is in no cache key: a
+plan's suggestion only reaches a key through the job fields it sets (engine, size), once the user copies it into the
+episode.
 
 Overrides, first wins: episode `tier:`, series `tier:`, VF_TIER (env or `vf config set VF_TIER`), the probe. `auto`
 at any level means "ask the next one". An override can lower the tier, never raise it above the probe: a tier the

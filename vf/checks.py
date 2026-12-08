@@ -426,6 +426,15 @@ def colour(video, shots, root=None):
     return out
 
 
+def _next_reroll(root, sid):
+    """the keyframe re-roll count that makes new stills: one more than picks.yaml `keyframes:` holds"""
+    try:
+        from .picks import section
+        return int(section(root, 'keyframes').get(str(sid)) or 0) + 1
+    except Exception:
+        return 1
+
+
 def keyframe_outliers(shots, root, images=None):
     """keyframe_colour (WARN): per scene of 3+ different keyframes, each keyframe's Lab mean vs the scene median.
     Keyframes from `images` ({shot id: path}, vf keyframes), else out/shots.json (`_image`), else `gen.image`."""
@@ -460,7 +469,7 @@ def keyframe_outliers(shots, root, images=None):
             out.append(dict(gate='keyframe_colour', shot=s['id'], t=round(s['start'], 2), ok=ok, warn=True,
                             de=round(de, 2), detail=f'keyframe dE {de:.1f} from its scene median' + (
                                 '' if ok else f" (> {GATES['keyframe_outlier_de']:g}): re-roll it with "
-                                f"`vf pick {root} keyframe {s['id']} 1` or restage")))
+                                f"`vf pick {root} keyframe {s['id']} {_next_reroll(root, s['id'])}` or restage")))
     return out
 
 

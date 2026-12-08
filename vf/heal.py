@@ -38,8 +38,9 @@ MAX_ACTIONS = 4                     # per shot (design section 3, rule 6)
 STRENGTH = 0.5                      # colour restore toward the keyframe (the k6._grade rule, a/b only)
 
 
-def problems(v):
-    """What is wrong with one `gen.heal` value (lint): an unknown mode or deny name is otherwise ignored silently."""
+def problems(v, shot=False):
+    """What is wrong with one `gen.heal` value (lint): an unknown mode or deny name is otherwise ignored silently.
+    shot: a shot's own `gen.heal` (budget_s is per build: episode or series only)."""
     if v is None or v is False or isinstance(v, str) and v.strip().lower() in MODES:
         return []
     if isinstance(v, str):
@@ -55,8 +56,10 @@ def problems(v):
     for x in ([d] if isinstance(d, str) else d if isinstance(d, (list, tuple)) else []):
         if str(x) not in names:
             out.append(f'heal deny {x!r} is not an action or rung ({", ".join(sorted(names))}): it denies nothing')
-    for k in set(v) - {'mode', 'deny', 'budget_s'}:
+    for k in sorted(set(v) - {'mode', 'deny', 'budget_s'}):
         out.append(f'heal key {k!r} is not used (mode, deny, budget_s)')
+    if shot and 'budget_s' in v:
+        out.append('heal budget_s is per build: set it on the episode or series `gen.heal`, not on a shot')
     return out
 
 
@@ -101,10 +104,10 @@ class Budget:
 
 
 def budget(spec, gpu):
-    """The build's heal budget: VF_HEAL_BUDGET_S (> 0) > episode/series gen.heal.budget_s > this machine's tier
-    (vf/hw.py budget_s: cpu 600, gpu8 900, more on bigger cards) > 900 s GPU / 600 s CPU."""
+    """The build's heal budget: episode/series gen.heal.budget_s (the series setting wins) > VF_HEAL_BUDGET_S (> 0)
+    > this machine's tier (vf/hw.py budget_s: cpu 600, gpu8 900, more on bigger cards) > 900 s GPU / 600 s CPU."""
     cfg = (spec.get('gen') or {}).get('heal')
-    for v in (os.environ.get('VF_HEAL_BUDGET_S'), cfg.get('budget_s') if isinstance(cfg, dict) else None):
+    for v in (cfg.get('budget_s') if isinstance(cfg, dict) else None, os.environ.get('VF_HEAL_BUDGET_S')):
         try:
             if v is not None and float(v) > 0:
                 return Budget(float(v))

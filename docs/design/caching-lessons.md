@@ -81,7 +81,8 @@ The same file always gives the same `tuning.yaml`.
 
 ### New `tuning.yaml` sections
 
-`words:` lists prompt words that keep failing. For each word and failure class (a smart class, `qc` or `judge`), a
+`words:` lists prompt words that keep failing. For each word and failure class (a warn-level smart class, `qc` or `judge`; info notes never act, so they teach
+nothing), a
 word counts when all of these hold:
 - it appears in at least 4 takes over at least 2 shots;
 - its failure rate is at least 0.6;
@@ -93,8 +94,8 @@ At most 20 entries are kept, ranked by count, with ties broken alphabetically.
 "tuning: 'spins' -> camera_move 4/5 takes over 2 shots". It skips the words its built-in rules already flag (camera,
 gait and hand rules), so nothing is warned about twice.
 
-`reroll:` holds the fail rate per engine: the share of takes that failed, with at least 5 shots of that engine. It
-replaces `plan.P_FAIL` (0.3) for that engine in `vf plan`'s ETA (`1 + p_fail * rr`), clamped to 0.05-0.9.
+`reroll:` holds the re-roll rate per engine: the share of takes the build re-rolled (QC fail, judge fail or the
+cast gate), with at least 5 shots of that engine. It replaces `ETA['p_fail']` (0.3) for that engine in `vf plan`'s ETA (`1 + p_fail * rr`), clamped to 0.05-0.9.
 
 Both sections come from `vf tune --apply` and need no picks, so `MIN_PICKS` does not gate them. Without `--apply`,
 `vf tune` prints them and writes nothing.
@@ -109,9 +110,9 @@ The rung order per failure class is gone. `decide_cheap` gives each class at mos
 Nothing learned here reaches a memo-keyed function. `lint` and `plan` give advice only, and `tuning.yaml` is not
 part of any key. A build's outputs do not change; only `out/take_history.jsonl` is new.
 
-### Tests (tests/test_tune.py, tests/test_lint_doctor.py, tests/test_plan.py)
+### Tests (tests/test_tune.py; the plan ETA in tests/test_hw.py)
 
-- Shuffled history lines give the same tuning, and the last line per key wins.
+- The lines of different takes give the same tuning in any order; for one take (the same key) the later line wins.
 - Thresholds: 3 takes give no lesson; 4 takes over 2 shots give one.
 - Report-mode builds write the history.
 - Lint warns with the evidence and exits 0; a word a built-in rule flags is not repeated.

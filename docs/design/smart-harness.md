@@ -313,7 +313,9 @@ Built in P3 (vf/hw.py, `vf plan`, `vf doctor`, `vf setup --download [--bigger]`)
   never suggested (licence, decision 2); talking shots and missing key frames on `cpu` are error-level notes.
 - Precedence: episode `tier:` > series `tier:` > `VF_TIER` > the probe; `auto` passes to the next. An override can
   only lower the tier. The VRAM cap is a `vf setup` suggestion (`VF_PROC_VRAM_GB`), applied only with `--apply`.
-- Builds do not read the tier or plan.yaml, so no cache key changed (tests/test_hw.py checks the clip and finish keys).
+- Builds read neither plan.yaml nor, except for the act-mode heal budget (the tier's `budget_s` when no
+  `gen.heal.budget_s` or `VF_HEAL_BUDGET_S` is set), the tier, so no cache key changed (tests/test_hw.py checks the
+  clip and finish keys).
 - Left out: no larger judge or keyframe model exists in the code (only Qwen3-VL-2B/4B, Z-Image-Turbo, FLUX.2 Klein 4B),
   and none is named. FLUX.2 Klein 9B and Qwen3-VL-8B were not added: the first is under a non-commercial licence, the
   second is not in the code (adding a model is a separate, licence-checked change). LTX stays opt-in (revenue cap).

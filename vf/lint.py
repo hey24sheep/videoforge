@@ -169,9 +169,9 @@ def _doctor_rules(spec, s, g, kfr, mot, sheet):
     return out
 
 
-def _heal_problems(v):
+def _heal_problems(v, shot=False):
     from .heal import problems
-    return problems(v)
+    return problems(v, shot)
 
 
 def _lesson_rules(spec, sid, mot):
@@ -295,7 +295,7 @@ def lint(spec, formats=LAYOUT_FORMATS):
             out += _engine_rules(spec, s, g)
             out += _doctor_rules(spec, s, g, kfr, mot, sheet)
             out += _lesson_rules(spec, sid, mot)
-            out += [('warn', sid, m) for m in _heal_problems(g.get('heal'))]
+            out += [('warn', sid, m) for m in _heal_problems(g.get('heal'), shot=True)]
             need = s['dur'] * float(g.get('speed', 1.0))
             if need > 5.0 + 1e-6:
                 out.append(('warn', sid, f'needs {need:.2f}s of clip but clips are 5 s: it will be slowed to '

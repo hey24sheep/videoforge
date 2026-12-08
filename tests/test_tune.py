@@ -406,9 +406,9 @@ def _hist(sd, ep, rows):
             f.write(json.dumps(r) + '\n')
 
 
-def _take(shot, seed, motion, smart=(), fail=False, engine='k6', fp='F'):
-    return dict(shot=shot, fp=fp, seed=seed, engine=engine, smart=sorted(smart), fail=fail, judge='pass',
-                words=tune.words(motion))
+def _take(shot, seed, motion, smart=(), fail=False, engine='k6', fp='F', info=(), cast_fail=False):
+    return dict(shot=shot, fp=fp, seed=seed, engine=engine, smart=sorted(set(smart) | set(info)), warn=sorted(smart),
+                fail=fail, judge='pass', cast_fail=cast_fail, words=tune.words(motion))
 
 
 def _spin_series(tmp_path, n_bad=4):
@@ -423,7 +423,7 @@ def _spin_series(tmp_path, n_bad=4):
 def test_words_are_learned_with_evidence(tmp_path):
     lt = tune.learn_takes(str(_spin_series(tmp_path)))
     assert lt['words'] == [dict(word='spins', cls='camera_move', fail=4, takes=4, shots=2)]
-    assert lt['takes'] == 10 and lt['reroll'] == {'k6': 0.4}   # 10 takes over 8 shots, 4 failed
+    assert lt['takes'] == 10 and lt['reroll'] == {'k6': 0.05}   # warn notes are no re-roll: none failed (floor)
 
 
 def test_three_takes_are_no_lesson_and_one_shot_is_not_enough(tmp_path):
@@ -466,7 +466,7 @@ def test_reroll_rate_needs_five_shots_and_is_clamped(tmp_path):
 def test_apply_writes_words_without_picks_and_load_validates(tmp_path, capsys):
     sd = _spin_series(tmp_path)
     assert tune.main([str(sd), '--apply']) == 0
-    assert tune.lessons(str(sd))[0]['word'] == 'spins' and tune.fail_rate(str(sd), 'k6') == 0.4
+    assert tune.lessons(str(sd))[0]['word'] == 'spins' and tune.fail_rate(str(sd), 'k6') == 0.05
     d = yaml.safe_load(open(tune.path(str(sd))))
     assert 'weights' not in d and 'ladder' not in d   # picks-gated sections stay out below MIN_PICKS
     d['words'] = [dict(word='x', cls='qc', fail='3', takes=4, shots=2), 'junk']
@@ -508,3 +508,41 @@ def test_archive_merges_the_take_history(tmp_path):
     _merge_history(str(src), str(dst))
     _merge_history(str(src), str(dst))
     assert dst.read_text() == '{"a": 1}\n{"b": 2}\n'
+
+
+def test_info_notes_teach_nothing_and_cast_rerolls_count(tmp_path):
+    """review 11: an info note never acts, so it is no failure; a cast-gate re-roll is one"""
+    sd = tmp_path / 'ser'
+    _hist(sd, 'ep01', [_take(f's{i}', 1, 'the wheel spins', info={'frozen'}) for i in range(6)])
+    lt = tune.learn_takes(str(sd))
+    assert lt['words'] == [] and lt['reroll'] == {'k6': 0.05}
+    _hist(sd, 'ep01', [_take(f's{i}', 2, 'x', cast_fail=True) for i in range(3)])
+    assert tune.learn_takes(str(sd))['reroll'] == {'k6': 0.333}   # 3 of 9 takes re-rolled
+
+
+# ---------------------------------------------------------------- review 11
+def test_numeric_shot_ids_keep_their_pins(monkeypatch, gen_env):
+    """a yaml `id: 3` is an int; picks.yaml keys are strings: the pin must still be found"""
+    root = str(gen_env.tmp)
+    monkeypatch.setattr(stages, '_qc_clip', lambda p, h: (p, dict(score=0.1, fail=False, reasons=[], frames=60)))
+    monkeypatch.setattr(bridge, 'run_gen', _judge({}))
+    yaml.safe_dump({'clips': {'3': {'seed': 7, 'window': [6, 55]}}}, open(picks.path(root), 'w'))
+    fc = FakeClips(gen_env.tmp, [['b1.mp4']])
+    monkeypatch.setattr(k6, 'clips', fc)
+    spec = _spec(root, [_shot(3)])
+    stages.generate(spec, ['short'], log=lambda *a: None)
+    t = spec['shots'][0]['gen']['_take']
+    assert fc.batches == [[7]] and t['window'][0] == 6 and t.get('pinned')
+
+
+def test_pick_of_the_kept_take_keeps_its_window(tmp_path):
+    (tmp_path / 'episode.yaml').write_text('shots: [{id: s1, dur: 1}]\n')
+    (tmp_path / 'out').mkdir()
+    (tmp_path / 'out' / 'clip_qc.json').write_text(json.dumps(dict(s1=dict(
+        seed=1001, engine='k6', fp='F', window=[17, 30], candidates=[dict(seed=1001, engine='k6', fp='F')]))))
+    assert picks.main([str(tmp_path), 'clip', 's1', '1001']) == 0
+    assert picks.clip_pins(str(tmp_path))['s1']['window'] == [17, 30]
+    assert picks.main([str(tmp_path), 'clip', 's1', '1001', '--window', '4', '17']) == 0   # yours wins
+    assert picks.clip_pins(str(tmp_path))['s1']['window'] == [4, 17]
+    assert picks.main([str(tmp_path), 'clip', 's1', '7']) == 0                           # another take: no window
+    assert 'window' not in picks.load(str(tmp_path))['clips']['s1']

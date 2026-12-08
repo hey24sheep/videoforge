@@ -148,7 +148,8 @@ def words(text):
 
 def _row(shot, c, motion):
     return dict(shot=shot, fp=c.get('fp'), seed=c.get('seed'), engine=c.get('engine'),
-                smart=sorted(c.get('smart') or []), fail=bool(c.get('fail')), judge=c.get('judge'), words=words(motion))
+                smart=sorted(c.get('smart') or []), warn=sorted(c.get('warn') or []), fail=bool(c.get('fail')),
+                judge=c.get('judge'), cast_fail=bool(c.get('cast_fail')), words=words(motion))
 
 
 def _rkey(r):
@@ -215,9 +216,15 @@ def _history_rows(series_dir):
 
 
 def _fails(r):
-    """the failure classes of one take: its smart-check classes, plus qc / judge"""
-    return set(x for x in r.get('smart') or [] if isinstance(x, str)) | ({'qc'} if r.get('fail') else set()) | \
+    """the failure classes of one take: its warn-level smart-check classes (info notes never act; rows written before
+    `warn` was recorded count none), plus qc / judge"""
+    return set(x for x in r.get('warn') or [] if isinstance(x, str)) | ({'qc'} if r.get('fail') else set()) | \
         ({'judge'} if r.get('judge') == 'fail' else set())
+
+
+def _rerolled(r):
+    """a take the build re-rolls: QC fail, judge fail or the cast gate (what `reroll:` estimates)"""
+    return bool(r.get('fail') or r.get('judge') == 'fail' or r.get('cast_fail'))
 
 
 def learn_takes(series_dir):
@@ -251,7 +258,7 @@ def learn_takes(series_dir):
         if isinstance(r.get('engine'), str):
             x = eng.setdefault(r['engine'], [0, 0, set()])
             x[0] += 1
-            x[1] += bool(_fails(r))
+            x[1] += _rerolled(r)
             x[2].add((r['ep'], r.get('shot')))
     lo, hi = REROLL_RANGE
     rr = {k: round(min(hi, max(lo, f / t)), 3) for k, (t, f, sh) in sorted(eng.items()) if len(sh) >= REROLL_MIN_SHOTS}

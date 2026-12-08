@@ -94,8 +94,9 @@ SETTINGS = [
     ('VF_ENGINE_IDLE', '2700', 'worker', 'seconds a video engine runner may print nothing before it counts as hung'),
     ('VF_HEAL', 'report', 'models', 'clip heal decisions (vf/heal.py, out/heal.json): off, report or act; a series '
      '`gen.heal.mode` wins over it'),
-    ('VF_HEAL_BUDGET_S', '0', 'models', 'seconds of estimated heal work per build in act mode (0 = 900 with an NVIDIA '
-                                        'GPU, 600 without)'),
+    ('VF_HEAL_BUDGET_S', '0', 'models', 'seconds of estimated heal work per build in act mode (0 = the machine tier: '
+                                        '900 on an 8 GB card, more on bigger ones, 600 without an NVIDIA GPU); a '
+                                        'series gen.heal.budget_s wins over it'),
 ]
 NAMES = {s[0] for s in SETTINGS}
 
@@ -215,7 +216,9 @@ def validate(name, value, force=False):
         if not math.isfinite(x):   # NaN passed every range check and disabled the thermal guard's comparisons
             return f'{name} takes a finite number, not {value!r}'
         if (k[1] is not None and x < k[1]) or (k[2] is not None and x > k[2]):
-            return f'{name} must be between {k[1]} and {k[2] if k[2] is not None else "any"}, not {value}'
+            rng = f'between {k[1]} and {k[2]}' if k[1] is not None and k[2] is not None else \
+                f'at least {k[1]}' if k[1] is not None else f'at most {k[2]}'
+            return f'{name} must be {rng}, not {value}'
     if k[0] == 'path' and name in ('VF_JOBS_DIR', 'VF_STATE_DIR', 'VF_GLOBAL_CACHE', 'VF_FRAMECHECK_DIR'):
         p = value.replace('\\', '/') if os.sep == '/' and not os.path.isabs(value) else value
         p = os.path.normpath(os.path.join(ROOT, os.path.expanduser(p)))   # relative = to the repo, as the code reads it
