@@ -220,7 +220,7 @@ def doctor_rows(gpu_probe=True):
             item(need, False, f'import {mod}', str(e)[:70],
                  pip if mod != 'cupy' else 'pip install -e ".[gpu]" (cupy-cuda12x; without it the compositor uses NumPy: ~70x slower)')
     for exe in ('ffmpeg', 'ffprobe'):
-        item('core', shutil.which(exe), exe, shutil.which(exe) or 'not on PATH', 'install ffmpeg 7+ and put it on PATH')
+        item('core', shutil.which(exe), exe, shutil.which(exe) or 'not on PATH', 'install ffmpeg 6.1+ and put it on PATH')
     free = shutil.disk_usage(ROOT).free / 2 ** 30
     item('core', free > 40, 'free disk', f'{free:.0f} GB free at {os.path.splitdrive(ROOT)[0] or ROOT}',
          'free space: vf gc --apply, or move VF_GLOBAL_CACHE to a bigger disk (~150 GB for models + cache)')
@@ -245,7 +245,7 @@ def doctor_rows(gpu_probe=True):
             item('gpu', r.returncode == 0, 'NVENC encoder', err[:70] + ('...' if len(err) > 70 else ''),
                  'needs an NVIDIA GPU + an ffmpeg built with NVENC; else libx264/libx265 are used (VF_ENCODER)')
         except Exception as e:
-            item('gpu', False, 'NVENC encoder', str(e)[:70], 'install ffmpeg 7+')
+            item('gpu', False, 'NVENC encoder', str(e)[:70], 'install an ffmpeg 6.1+ built with NVENC')
     from . import enc
     try:
         from .gen.bridge import GEN_PY

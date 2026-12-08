@@ -111,3 +111,12 @@ def test_first_shot_cut_needs_no_warning():
     for tr in (dict(type='cut'), dict(type='cut', dur=0.5)):
         assert not _has(_spec([_shot(extra=dict(transition=tr))]), 'first shot is ignored')
     assert not _has(_spec([_shot()]), 'first shot is ignored')
+
+
+def test_ffmpeg_minimum_is_the_same_in_docs_and_vf_setup():
+    import re
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    said = {f: set(re.findall(r'ffmpeg (?:an ffmpeg )?(\d+(?:\.\d+)?)\+', open(os.path.join(root, f), encoding='utf-8').read()))
+            for f in ('README.md', 'docs/setup.md', 'vf/runner.py')}
+    said['README.md'] |= set(re.findall(r'ffmpeg (\d+(?:\.\d+)?) or newer', open(os.path.join(root, 'README.md'), encoding='utf-8').read()))
+    assert set().union(*said.values()) == {'6.1'}, said

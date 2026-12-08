@@ -273,7 +273,9 @@ MCP agent always see the same state.
   every `VF_*` setting. The scan only reads (no network, at most 20 s); Apply never touches the thermal limits or the
   watermark, and keeps `vf.config.json.bak`.
 
-Formats are chosen on every render, one GPU job runs at a time, and the page listens on 127.0.0.1 only.
+Formats are chosen on every render (nothing is pre-ticked), one GPU job runs at a time, text encoders load only
+when you tick "Allow text encoders", the watermark stays on unless you untick it, and the page listens on
+127.0.0.1 only.
 
 ---
 

@@ -970,6 +970,12 @@ def test_worker_job_key_follows_the_worker_settings(tmp_path, monkeypatch):
     head, _, tail = src.partition('\ndef i2v(')
     copy.write_text(head + '\ndef i2v(' + tail.replace('steps=None', 'steps=8', 1))
     assert stages._job_key(j) != k                                 # an i2v signature default (memo._defaults_part)
+    copy.write_text(src.replace("+ ('|fp8compute' if FP8_COMPUTE else ''))", "+ ('|fp8compute' if FP8_COMPUTE else '') + '|x')", 1))
+    assert stages._job_key(j) != k                                 # a new term in the decorator's version
     copy.write_text(src)
+    from vf import memo
+    monkeypatch.setattr(memo, 'SALT', memo.SALT + 'x')
+    assert stages._job_key(j) != k                                 # memo.SALT, in every memo key
+    monkeypatch.setattr(memo, 'SALT', memo.SALT[:-1])
     monkeypatch.setenv('VF_FP8_COMPUTE', '1')
     assert stages._job_key(j) != k

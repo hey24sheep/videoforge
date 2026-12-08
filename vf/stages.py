@@ -696,9 +696,10 @@ _WORKER_SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'gen', 'v
 
 
 def _worker_version():
-    """What vf/gen/video.py i2v keys on besides its arguments (its memo version: GEN_VERSION, the PROFILES table,
-    DEFAULT_PROFILE, VF_FP8_COMPUTE; and its signature defaults, memo._defaults_part), read from the module's parsed
-    source: it imports the torch venv's packages. Comments and formatting do not count; any change to those does."""
+    """What vf/gen/video.py i2v keys on besides its arguments (memo.key_for: memo.SALT; the decorator's `version=`
+    expression and the values it reads: GEN_VERSION, the PROFILES table, DEFAULT_PROFILE, VF_FP8_COMPUTE; and the
+    signature defaults, memo._defaults_part), read from the module's parsed source: it imports the torch venv's
+    packages. Comments and formatting do not count; any change to those does."""
     import ast
     try:
         tree = ast.parse(open(_WORKER_SRC, encoding='utf-8').read())
@@ -706,9 +707,11 @@ def _worker_version():
         return None
     vals = {t.id: ast.unparse(n.value) for n in tree.body if isinstance(n, ast.Assign)
             for t in n.targets if isinstance(t, ast.Name) and t.id in ('GEN_VERSION', 'PROFILES', 'DEFAULT_PROFILE')}
-    sig = next((ast.unparse(n.args) for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'i2v'), None)
-    return [vals.get('GEN_VERSION'), vals.get('PROFILES'), vals.get('DEFAULT_PROFILE'),
-            os.environ.get('VF_FP8_COMPUTE', '0') == '1', sig]
+    from .memo import SALT
+    fn = next((n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'i2v'), None)
+    deco = [ast.unparse(d) for d in fn.decorator_list] if fn else None   # memo_file(..., version=...) as written
+    return [SALT, deco, vals.get('GEN_VERSION'), vals.get('PROFILES'), vals.get('DEFAULT_PROFILE'),
+            os.environ.get('VF_FP8_COMPUTE', '0') == '1', ast.unparse(fn.args) if fn else None]
 
 
 def _released(lst, job):
