@@ -43,6 +43,18 @@ in motion prompts; one shot per beat, each <= 5 s of clip (dur x speed <= 5).
   model animates and cannot float off a moving prop; keep the motion still.
 - Talk shots keep the hands out of frame: never name a hand-held prop in their keyframe unless a hand holds it in the
   picture ("lantern glow below his face" made a lantern float). Lint warns; `vf check` reviews it.
+- Lint also runs the shot doctor (warnings unless marked info; none blocks): on-screen text in a prompt (sign, letter,
+  label, `reads "..."`: use `gen.ink`), a crowd or 3+ people, two cast members in one keyframe, a cast member in
+  profile or from behind, transformations (turns into, morphs, becomes), flicker / strobe / lightning without
+  `allow_dip: true` on the shot (`vf check` BLOCKs the dip otherwise), camera words in the motion prompt of a shot
+  with a `camera:` move (a doubled move), under 1.0 s of clip on the k6 path, `last_image` on an engine that cannot
+  pin an end frame, info: fastwan clips over 2 s on a machine without an NVIDIA GPU (~2 min per 2 s), info: a face
+  close-up at the default K6 size without `hires: true`.
+- `vf lint <episode.yaml> --rewrite` proposes prompt rewrites from a fixed table (no model) in
+  `out/lint_rewrites.yaml` and prints a diff: camera phrases stripped from the motion prompt, gait -> "stands, weight
+  shifts", grab and other hand actions -> "grip tightens", mouth words on a voiced shot without lip-sync -> "lips
+  pressed together", a quoted text in the keyframe -> "with no lettering" plus a `gen.ink` proposal. It never edits
+  episode.yaml: copy what you want into the episode (or its `<ep>_gen.py`).
 In-person voices that must not sound like a telephone: `fx: null` on that dialogue line (the series voice default stays).
 
 ## 3. Voices

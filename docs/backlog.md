@@ -9,13 +9,16 @@ Newest decisions at the top of each section. Move an item to "Done" with its com
 - **Smart harness** ([design](design/smart-harness.md)). Phases P0-P7. Building in parallel:
   - P0 heal skeleton: done (`vf/heal.py` holds the old ladder 1:1, `out/heal.json`, `VF_HEAL`; tests/test_heal.py).
     Still to confirm on the GPU PC: the demo build gives the same clip_qc.json and render hashes.
-  - P1 shot doctor (`vf lint` rules, `vf lint --rewrite`).
   - P2 smart checks in report mode (camera drift, colour vs keyframe, colour drift, luma pumping, no motion,
     wobble, identity curve; `vf check` colour jumps).
   - P3 hardware tiers + planner (`vf/hw.py tier()` used by `vf doctor`, `vf plan`, `vf setup`).
   - Later: P4 cheap fixes act, P5 expensive fixes + post-render loop, P6 learning from picks (`vf tune`),
     P7 GPU model checks (RAFT, smear, SigLIP2) after calibration on the GPU PC.
 - **Review loop**: independent adversarial rescore until every area scores above 9, then fast-forward `main`.
+
+## Done
+
+- Smart harness P1 shot doctor: `vf lint` rules and `vf lint --rewrite` (vf/lint.py, tests/test_lint_doctor.py).
 
 ## Needs the GPU PC (cannot run in a cloud session)
 

@@ -11,6 +11,11 @@
 - Clip re-roll / keep / flag decisions now live in `vf/heal.py` (same behaviour as before). Every decision is
   printed and logged to `<episode>/out/heal.json`; `VF_HEAL` (off, report, act; default report) is in place for
   later heal phases.
+- `vf lint` shot doctor: new warnings for on-screen text (use `gen.ink`), crowds, two cast members in one keyframe,
+  profile / back-of-head cast shots, transformations, flicker light without `allow_dip`, a doubled camera move, too
+  little clip time and `last_image` on an engine that ignores it; info notes for fastwan clips on the CPU and face
+  close-ups without `hires`. `vf lint --rewrite` writes proposed prompt rewrites to `out/lint_rewrites.yaml` and
+  prints a diff (episode.yaml is not changed).
 - `vf cut` joins a part with no audio track (a title or episode with no voice, music or sound) with silence; before,
   ffmpeg failed after every build had run.
 - A K6 shot with `gen: {lipsync: true}` is no longer re-rolled for moving its mouth (only `lip_sync:` was read).
