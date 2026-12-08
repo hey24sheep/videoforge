@@ -599,8 +599,9 @@ def test_keyframe_outlier_hint_names_the_next_reroll(tmp_path):
     assert checks._next_reroll(str(tmp_path), 's1') == 3 and checks._next_reroll(str(tmp_path), 's2') == 1
 
 
-def _clips_in_cache(monkeypatch, lab, seen=None):
-    """k6.clips writing the raw takes into the cache root (cache/k6, as on a real machine): pins then carry src/raw"""
+def _clips_in_cache(monkeypatch, lab, seen=None, keyed=False):
+    """k6.clips writing the raw takes into the cache root (cache/k6, as on a real machine): pins then carry src/raw.
+    keyed: name each file by its clip job key (k6._clip_out), as the real k6.clips does"""
     from vf import fhash
 
     def clips(jobs, log=print, on_clip=None, errors=None):
@@ -611,7 +612,8 @@ def _clips_in_cache(monkeypatch, lab, seen=None):
             k = os.path.splitext(os.path.basename(j['image']))[0]
             d = os.path.join(fhash.CACHE_ROOT, 'k6')
             os.makedirs(d, exist_ok=True)
-            p = os.path.join(d, f"{k}_{j['seed']}_{j['frames']}_{j.get('steps', 0)}.mp4")
+            p = (k6._clip_out(j, d) if keyed else
+                 os.path.join(d, f"{k}_{j['seed']}_{j['frames']}_{j.get('steps', 0)}.mp4"))
             shutil.copyfile(lab['clips'][k], p)
             out.append((p, 24))
         return out
@@ -831,3 +833,53 @@ def test_clear_unpins_released_takes_too(tmp_path):
     assert picks.released(str(tmp_path))['s0'][0]['job'] == 'j'
     assert picks.main([str(tmp_path), 'clip', 's0', '--clear']) == 0
     assert picks.released(str(tmp_path)) == {}
+
+
+# ---------------------------------------------------------------- review 16: older vf cut pins, re-release, reject
+def _as_legacy(pinned):
+    """picks.yaml as a vf cut before `released:` wrote it: the newest release pin in `clips:`, without `job`"""
+    return dict(clips={s: {k: v for k, v in lst[0].items() if k != 'job'} for s, lst in pinned['released'].items()})
+
+
+def test_older_auto_pin_reads_as_a_released_pin(build, lab, monkeypatch):
+    _clips_in_cache(monkeypatch, lab, keyed=True)
+    spec, _, fin, _ = build(['dip'])
+    _release(spec)
+    legacy = _as_legacy(picks.load(spec['root']))
+    _, _, fin2, logs = build(['dip'], picked=legacy)
+    assert fin2 == fin and any('released take' in l for l in logs)        # unchanged shot: still frozen
+    _, h, _, logs = build(['dip'], dip=dict(steps=12), picked=legacy)
+    assert 'reroll' in [e['action'] for e in h['decisions']] and any('changed since its release' in l for l in logs)
+
+
+def test_older_auto_pin_moves_to_released_on_the_next_cut(build, lab, monkeypatch):
+    _clips_in_cache(monkeypatch, lab, keyed=True)
+    spec, _, fin, _ = build(['pan'], ep_gen=ACT)
+    _release(spec)
+    legacy = _as_legacy(picks.load(spec['root']))
+    spec2, _, _, _ = build(['pan'], ep_gen=ACT, keys=dict(pan=lab['off']), picked=legacy)   # the other format
+    _release(spec2)
+    after = picks.load(spec2['root'])
+    assert 'clips' not in after and len(after['released']['s0']) == 2
+    _, _, fin3, logs = build(['pan'], ep_gen=ACT, picked=after)            # the first format again
+    assert fin3 == fin and any('released take' in l for l in logs)
+
+
+def test_a_rerelease_moves_its_pin_first(tmp_path):
+    (tmp_path / 'out').mkdir()
+    old = [dict(seed=1, job=f'j{i}', window=[0, 9], auto=True) for i in range(picks.RELEASED_MAX)]
+    (tmp_path / 'picks.yaml').write_text(yaml.safe_dump(dict(released=dict(s0=old))))
+    json.dump(dict(s0=dict(seed=1, job='j7', window=[0, 9])), open(tmp_path / 'out' / 'clip_qc.json', 'w'))
+    assert picks.pin_takes(str(tmp_path), log=lambda *a: None) == ['s0']
+    assert [p['job'] for p in picks.released(str(tmp_path))['s0']][:2] == ['j7', 'j0']
+
+
+def test_a_rejected_seed_beats_its_released_pin(build, lab, monkeypatch):
+    _clips_in_cache(monkeypatch, lab, keyed=True)
+    spec, _, _, _ = build(['dip'])
+    _release(spec)
+    pinned = picks.load(spec['root'])
+    seed = _pin(pinned, 's0')['seed']
+    pinned['reject'] = dict(s0=[dict(seed=seed, why='smear')])
+    spec2, _, _, logs = build(['dip'], picked=pinned)
+    assert spec2['shots'][0]['gen']['_take']['seed'] != seed and any('is rejected' in l for l in logs)

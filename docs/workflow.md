@@ -110,15 +110,19 @@ clips: {s03: {seed: 1001, engine: k6, window: [4, 53]}}   # pin: this seed and w
 heal: {s05: off, s06: {mode: report, deny: [lock]}}
 ```
 `vf cut` pins every released AI take when all checks pass, the series intro's and outro's included, under
-`released:` (shot -> list, newest first, up to 8). Each pin records `job`, the cache key of the clip job it released
-(engine, settings, keyframe content, prompt, seed, frames, size), `src:` the released clip itself, after QC repair and
-heal, `raw:` the take it came from and `heal: {repair: [...], k0, grade}`, the heal the take had. A build applies a
+`released:` (shot -> list, latest release first, up to 8). Each pin records `job`, the cache key of the clip job it
+released (engine, its settings and steps, K6 precision and `K6_*` settings, keyframe content, prompt, seed, frames,
+size; changing VF_K6_PREC or K6_STEPS therefore un-pins every release), `src:` the released clip itself, after QC
+repair and heal, `raw:` the take it came from and `heal: {repair: [...], k0, grade}`, the heal the take had. A build applies a
 released pin only while the shot, unedited, makes exactly that job: then it uses `src` as is while it is in the cache
 (else it replays the heal on the raw take), so a later QC or heal change cannot alter a released episode. Each format
 keeps its own pin (another keyframe size is another job), and an edited shot (length, speed, steps, size, prompt)
 matches none: it is made again with re-rolls and heal, and the build says so. A pin you made in `clips:` wins over
-released pins; `vf tune` does not count released pins. `vf pick <episode> clip <shot> --clear` unpins both. The
-intro and outro are pinned for reproducibility; `vf check` checks the main episode. A pin made on another engine than
+released pins, and a seed you rejected (`vf pick ... reject`) is never applied from one. A `vf cut` pin from before
+`released:` (in `clips:`, `auto: true`) still counts as a released pin and moves to `released:` at the next cut.
+Only K6-path takes (`k6` and the engines in vf/engines.py) have a job key: the older `fast`/`quality` profiles keep
+one `vf cut` pin per shot in `clips:`, which the next release of any format replaces. `vf tune` does not count
+released pins. `vf pick <episode> clip <shot> --clear` unpins both. The intro and outro are pinned for reproducibility; `vf check` checks the main episode. A pin made on another engine than
 the shot now uses is ignored (the build says so).
 Lip-sync: talking shots use `gen.talk` (vf/talk.py, InfiniteTalk acting + cut points from the silent-mouth analysis, see CLAUDE.md); `gen.lipsync` (LatentSync, 8 steps, guidance 1.0, ~2 min per 4 s shot, 3.8 GB) is the old paste-on path: faces that should act look pasted.
 A shot with `speed != 1` gets its voice time-compressed by the speed automatically (`rate`); before 2026-11-06 it did

@@ -4,7 +4,9 @@
 - `vf cut` pins released takes under `released:`, keyed by the clip job they released: a release for another
   format no longer replaces the first format's pin, and an edited shot is made again with its QC re-rolls and heal
   (it was treated as pinned). A replayed lock past the 5 % crop limit is no longer recorded as applied, and
-  `vf gc` keeps the clips picks.yaml names.
+  `vf gc` keeps the clips picks.yaml names. A `clips:` pin from an earlier `vf cut` counts as a released pin (and
+  moves to `released:` at the next cut), a re-released take moves to the front of its shot's list, and a seed you
+  rejected is never applied from a released pin.
 - An edited shot's new take no longer gets the released take's heal or window replayed on it, and a replayed lock
   keeps the 5 % crop limit (a hand or older pin could mirror the frame edges past it).
 - `vf pick clip` of a released take keeps the release freeze (`src`/`raw`); a hand-edited tuning.yaml with a

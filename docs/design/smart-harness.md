@@ -46,7 +46,7 @@ vf lint (+doctor rules, --rewrite) -> vf plan (plan.yaml) -> spec.load (picks + 
    -> heal.classify -> heal.decide(budget, policy, overrides) -> remedy -> log (out/heal.json)
 -> best take -> best_window -> k6.finish (grade ref = keyframe when heal decided colour restore) -> render
 -> vf check (+ colour_jump, identity curve) -> heal.post (check --fix -> picks.yaml heal entries, auto: true)
--> vf cut --heal N (rebuild affected shots from cache, re-check, at most N rounds) -> pins written to picks.yaml clips:
+-> vf cut --heal N (rebuild affected shots from cache, re-check, at most N rounds) -> pins written to picks.yaml released:
 ```
 Where each piece plugs in:
 - **NEW `vf/heal.py`** (pure Python, CPU-testable):
@@ -339,4 +339,7 @@ Built in P3 (vf/hw.py, `vf plan`, `vf doctor`, `vf setup --download [--bigger]`)
 - Builds read the weights and `th_extra` (clipqc.verdict_extra `th`); act mode orders the P4 cheap rungs by
   `ladder` (heal.decide_cheap); the P5 rungs are not built.
 - `vf cut` pins are `auto: true` (vf tune skips them) and carry the act-mode heal the take had (`heal: {repair, k0,
-  grade}`); a build replays exactly that on the pinned take. A stale or `auto` pin is replaced at the next release.
+  grade}`); a build replays exactly that on the pinned take. Since review 15 they live in `released:`, one per clip
+  job key (k6._clip_key), so each format keeps its own and an edited shot matches none; an older `auto` pin in
+  `clips:` whose raw take is `k6/<job key>.mp4` is read as a released pin and moved there at the next release.
+  A rejected seed (`reject:`) is never applied from a released pin.

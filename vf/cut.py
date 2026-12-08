@@ -18,7 +18,7 @@ Steps (each build is cache-backed: an unchanged intro/outro re-renders in ~20 s)
   3. `vf check` on the episode (exit 1 = BLOCK: the cut is still made, but marked in the summary)
   4. joins intro + episode + outro at 60 fps -> <ep>/out/<Name>_epNN_<Title>_FULL[_<fmt>].mp4 (h264 cq 19; NVENC or libx264)
   5. phone copy: HEVC (NVENC or libx265) at the bitrate that fits --phone-mb (default 28 MB, cap 4 Mb/s) -> ..._FULL_phone.mp4
-  6. when every check passed: picks.yaml `clips:` pins the released AI takes (seed, engine, window; vf/picks.py)
+  6. when every check passed: picks.yaml `released:` pins the released AI takes by clip job (vf/picks.py pin_takes)
 --formats picks the release formats (no default; e.g. short or yt,short): each gets its own file and phone copy;
 short keeps the old name <...>_FULL.mp4, the others add _<fmt>. A finished intro/outro video of another shape is fitted
 with bars (and the log says so). Text encoders load only with --allow-encode.
@@ -224,7 +224,7 @@ def cut(episode_yaml, skip_build=False, no_check=False, phone_mb=28.0, log=print
     if ok and (no_check or skip_build):
         log('[cut] takes not pinned: ' + ('--no-check' if no_check else '--skip-build (out/clip_qc.json may be a '
             'later build than these renders)'))
-    elif ok:   # released: pin the takes (picks.yaml clips) so later QC or heal changes never alter this episode
+    elif ok:   # released: pin the takes (picks.yaml released) so later QC or heal changes never alter this episode
         from .picks import pin_takes   # the intro and outro episodes this cut built too (their own picks.yaml)
         for r in [root] + [os.path.dirname(p) for p in (ipath, opath) if p and os.path.isfile(p)]:
             try:

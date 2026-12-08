@@ -29,7 +29,7 @@ An unknown or stale pick is ignored (the line's text changed -> new key; the tak
 clip's inputs changed -> another fp). A section that is not a mapping (a list, a scalar) is ignored with a warning.
 `vf pick` sets and clears them; the GUI uses it. `vf tune <series>` learns from the clip pins and rejections.
 """
-import argparse, os
+import argparse, os, re
 
 import yaml
 
@@ -89,6 +89,8 @@ def clip_pins(root):
     speed, steps or size makes another job: the new take is used)."""
     out = {}
     for shot, v in section(root, 'clips').items():
+        if _legacy_job(v):   # an older vf cut pin of a K6-path take: read as a `released:` pin (released())
+            continue
         try:
             w = v.get('window')
             out[str(shot)] = dict(seed=int(v['seed']), engine=v.get('engine') or None,
@@ -106,8 +108,8 @@ def clip_pins(root):
 def pin_takes(root, log=print):
     """picks.yaml `released:` pins for every AI clip take of the last build (out/clip_qc.json: seed, job, engine,
     window, fp, src/raw and the act-mode heal it had), so a later QC or heal change never alters a released episode.
-    Each shot keeps one pin per clip job (newest first, RELEASED_MAX); an older `auto: true` pin in `clips:` is
-    removed, a pin you made stays. A take without a job key (another profile) gets the old `clips:` auto pin.
+    Each shot keeps one pin per clip job (latest release first, RELEASED_MAX); an older `auto: true` pin in `clips:`
+    moves to `released:` (or is dropped without a job key), a pin you made stays. A take without a job key (another profile) gets the old `clips:` auto pin.
     -> shots newly pinned."""
     import json
     try:
@@ -128,11 +130,16 @@ def pin_takes(root, log=print):
                    **({'heal': t['heal_applied']} if isinstance(t.get('heal_applied'), dict) else {}),
                    **({'src': src, 'raw': raw} if src and raw else {}))
         if pin.get('job'):   # `released:` one pin per released clip job: each format keeps its own, edits match none
-            if isinstance(clips.get(sid), dict) and clips[sid].get('auto') is True:
-                clips.pop(sid)   # an older vf cut pin in `clips:` gives way to this one
             lst = [x for x in rel.get(sid) or [] if isinstance(x, dict)]
-            if pin not in lst:
-                rel[sid] = ([pin] + [x for x in lst if x.get('job') != pin['job']])[:RELEASED_MAX]
+            old, moved = clips.get(sid), False
+            if isinstance(old, dict) and old.get('auto') is True:   # an older vf cut pin in `clips:` moves over
+                clips.pop(sid)
+                moved = True
+                if _legacy_job(old) and all(x.get('job') != _legacy_job(old) for x in lst):
+                    lst.append(dict(old, job=_legacy_job(old)))
+            nl = ([pin] + [x for x in lst if x.get('job') != pin['job']])[:RELEASED_MAX]   # this release first
+            if moved or nl != (rel.get(sid) or []):
+                rel[sid] = nl
                 new.append(sid)
             continue
         old = clips.get(sid)
@@ -154,14 +161,25 @@ def pin_takes(root, log=print):
 
 
 RELEASED_MAX = 8   # released pins kept per shot (formats x later releases)
+_LEGACY = re.compile(r'^k6/([0-9a-f]{24})\.mp4$')   # the raw take of a K6-path clip job: k6._clip_out = its key
+
+
+def _legacy_job(v):
+    """The clip job key of an older vf cut pin in `clips:` (auto: true, raw: k6/<job key>.mp4), else None."""
+    m = isinstance(v, dict) and v.get('auto') is True and isinstance(v.get('raw'), str) and _LEGACY.match(v['raw'])
+    return m.group(1) if m else None
 
 
 def released(root):
     """{shot: [pin]} from `released:` (written by vf cut): each pin carries `job`, the cache key of the clip job it
     released (stages._released applies it only while the shot makes that same job). Malformed entries are ignored."""
     out = {}
-    for shot, rows in section(root, 'released').items():
-        for v in rows if isinstance(rows, list) else []:
+    rows = {str(k): list(v) if isinstance(v, list) else [] for k, v in section(root, 'released').items()}
+    for shot, v in section(root, 'clips').items():   # an older vf cut pin in `clips:` (before `released:`)
+        if _legacy_job(v) and all(isinstance(x, dict) and x.get('job') != _legacy_job(v) for x in rows.get(shot, [])):
+            rows.setdefault(shot, []).append(dict(v, job=_legacy_job(v)))
+    for shot, lst in rows.items():
+        for v in lst:
             try:
                 w = v.get('window')
                 out.setdefault(str(shot), []).append(dict(

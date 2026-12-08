@@ -495,7 +495,7 @@ def _healed_candidate(take, notes, rec):
 
 
 def _heal_replay(spec, s, take, applied, log):
-    """A pinned take released after act-mode heal (picks.yaml `clips: {shot: {heal: ...}}`, written by vf cut): the
+    """A pinned take released after act-mode heal (a vf cut pin in picks.yaml `released:`, or `clips:` from vf pick, with `heal: ...`): the
     same repair plan on the same take (the same cached clip) and the same grade toward the shot's keyframe (unless
     the episode now sets `grade:` or the shot `grade: false`), no new decision. -> (take, grade or None, the repairs
     it applied: a lock over the 5 % crop limit is left out)."""
@@ -882,7 +882,9 @@ def generate(spec, formats, log=print, retries=None):
         if sid in pins:   # a pin you made (or an older vf cut pin in `clips:`) wins
             continue
         p = _released(rel.get(sid), jobs[i])
-        if p:
+        if p and p['seed'] in {x['seed'] for x in rej.get(sid, [])}:   # your `vf pick reject` wins over a release
+            log(f"    {s['id']}: released take seed {p['seed']} is rejected (picks.yaml reject:): made again")
+        elif p:
             pins[sid] = p
             jobs[i]['seed'] = p['seed']
             log(f"    {s['id']}: released take (picks.yaml released: seed {p['seed']}): no re-rolls or new heal")
