@@ -85,7 +85,7 @@ def _strings(x, out):
 
 def _yaml_paths(yamls=None):
     """Paths pinned in yaml files (gen.image, video src, ...): absolute Windows/POSIX, or relative to the yaml's folder,
-    its parent (the series folder) or the repo."""
+    its parent (the series folder), the repo or the cache root (picks.yaml src/raw of a pinned take)."""
     keep = set()
     if yamls is None:
         yamls = glob.glob(os.path.join(ROOT, 'series', '**', '*.yaml'), recursive=True)
@@ -101,7 +101,7 @@ def _yaml_paths(yamls=None):
             strs = re.findall(r'[^\s\'",{}\[\]]+', txt)
         base = os.path.dirname(os.path.abspath(y))
         for s in strs:
-            for c in _candidates(s, (base, os.path.dirname(base), ROOT)):
+            for c in _candidates(s, (base, os.path.dirname(base), ROOT, fhash.CACHE_ROOT)):
                 keep.add(c)
     return keep
 

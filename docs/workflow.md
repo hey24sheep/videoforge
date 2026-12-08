@@ -109,15 +109,17 @@ a pin gets no new heal decision. Precedence: picks.yaml `heal:` > `gen.heal` (sh
 clips: {s03: {seed: 1001, engine: k6, window: [4, 53]}}   # pin: this seed and window, no re-roll, no new heal
 heal: {s05: off, s06: {mode: report, deny: [lock]}}
 ```
-`vf cut` pins every released AI take when all checks pass, the series intro's and outro's included (`auto: true`;
-`src:` the released clip itself, after QC repair and heal, and `raw:` the take it came from; the build uses `src` as
-is while it is in the cache and the shot still makes that raw take, so a later QC or heal change cannot alter it,
-while an edit to the shot (length, speed, steps, size) gives a new take that is used and logged. The intro and outro
-are pinned for reproducibility; `vf check` checks the main episode; `heal: {repair: [...], k0, grade}`, the heal the take had: the grade is applied again at
-finishing, and without `src` the repair is replayed on the raw take). It
-replaces a stale or `auto` pin, never one you made; `vf tune` does not count `auto` pins. `vf pick <episode> clip
-<shot> --clear` unpins one. A pin
-made on another engine than the shot now uses is ignored (the build says so).
+`vf cut` pins every released AI take when all checks pass, the series intro's and outro's included, under
+`released:` (shot -> list, newest first, up to 8). Each pin records `job`, the cache key of the clip job it released
+(engine, settings, keyframe content, prompt, seed, frames, size), `src:` the released clip itself, after QC repair and
+heal, `raw:` the take it came from and `heal: {repair: [...], k0, grade}`, the heal the take had. A build applies a
+released pin only while the shot, unedited, makes exactly that job: then it uses `src` as is while it is in the cache
+(else it replays the heal on the raw take), so a later QC or heal change cannot alter a released episode. Each format
+keeps its own pin (another keyframe size is another job), and an edited shot (length, speed, steps, size, prompt)
+matches none: it is made again with re-rolls and heal, and the build says so. A pin you made in `clips:` wins over
+released pins; `vf tune` does not count released pins. `vf pick <episode> clip <shot> --clear` unpins both. The
+intro and outro are pinned for reproducibility; `vf check` checks the main episode. A pin made on another engine than
+the shot now uses is ignored (the build says so).
 Lip-sync: talking shots use `gen.talk` (vf/talk.py, InfiniteTalk acting + cut points from the silent-mouth analysis, see CLAUDE.md); `gen.lipsync` (LatentSync, 8 steps, guidance 1.0, ~2 min per 4 s shot, 3.8 GB) is the old paste-on path: faces that should act look pasted.
 A shot with `speed != 1` gets its voice time-compressed by the speed automatically (`rate`); before 2026-11-06 it did
 not and the mouth drifted 440 ms. Never go back to the 20-step default: it spills past 8 GB and takes hours.

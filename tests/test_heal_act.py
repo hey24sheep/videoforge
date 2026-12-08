@@ -337,6 +337,11 @@ def test_learned_ladder_orders_the_cheap_rungs():
 
 
 # ---------------------------------------------------------------- review 8: pins, allow_dip, R0, deny
+def _pin(pinned, sid):
+    """the newest released pin of a shot (picks.yaml `released:`)"""
+    return pinned['released'][sid][0]
+
+
 def _release(spec):
     """what `vf build` writes to out/clip_qc.json, then `vf cut`'s pin_takes"""
     root = spec['root']
@@ -353,8 +358,8 @@ def test_pinned_rebuild_replays_the_heal(build, lab, monkeypatch, env):
     assert fin[0][0] != spec['shots'][0]['gen']['_take']['raw'] and fin[1][1]['grade']   # lock + regrade acted
     assert _release(spec) == ['s0', 's1']
     pinned = picks.load(spec['root'])
-    assert pinned['clips']['s0']['auto'] is True and pinned['clips']['s0']['heal']['repair'] == ['lock']
-    assert pinned['clips']['s1']['heal']['grade'] == dict(ref='keyframe', strength=heal.STRENGTH)
+    assert _pin(pinned, 's0')['auto'] is True and _pin(pinned, 's0')['heal']['repair'] == ['lock']
+    assert _pin(pinned, 's1')['heal']['grade'] == dict(ref='keyframe', strength=heal.STRENGTH)
     if env == 'report':
         monkeypatch.setenv('VF_HEAL', 'report')
     spec2, h2, fin2, logs = build(['pan', 'clean'], durs=dict(clean=0.5), keys=dict(clean=lab['off']),
@@ -363,7 +368,7 @@ def test_pinned_rebuild_replays_the_heal(build, lab, monkeypatch, env):
     assert not [e for e in h2['decisions'] if e.get('mode') == 'act']   # replayed, not decided again
     assert [s['gen']['_take']['window'] for s in spec2['shots']] == [s['gen']['_take']['window'] for s in spec['shots']]
     assert any('replays its heal' in l for l in logs)
-    no_heal = {k: {x: y for x, y in v.items() if x not in ('heal', 'src')} for k, v in pinned['clips'].items()}
+    no_heal = {k: {x: y for x, y in v.items() if x not in ('heal', 'src')} for k, (v, *_) in pinned['released'].items()}
     _, _, fin3, _ = build(['pan', 'clean'], durs=dict(clean=0.5), keys=dict(clean=lab['off']), ep_gen=ACT,
                           picked=dict(clips=no_heal))   # a pin without heal data: the raw take, as before
     assert [os.path.basename(c) for c, _ in fin3] == ['pan_1.mp4', 'clean_1.mp4'] and fin3[1][1]['grade'] is None
@@ -620,7 +625,7 @@ def test_released_clip_survives_a_qc_change(build, lab, monkeypatch):
     spec, _, fin, _ = build(['pan', 'clean'], durs=dict(clean=0.5), keys=dict(clean=lab['off']), ep_gen=ACT)
     _release(spec)
     pinned = picks.load(spec['root'])
-    assert pinned['clips']['s0'].get('src') and pinned['clips']['s1'].get('src')
+    assert _pin(pinned, 's0').get('src') and _pin(pinned, 's1').get('src')
     orig, ran = stages._qc_clip, []
     monkeypatch.setattr(stages, '_qc_clip', lambda p, h: ran.append(os.path.basename(p)) or orig(p, h))
     _, h2, fin2, _ = build(['pan', 'clean'], durs=dict(clean=0.5), keys=dict(clean=lab['off']), ep_gen=ACT,
@@ -633,7 +638,7 @@ def test_missing_released_clip_falls_back_and_says_so(build, lab, monkeypatch):
     spec, _, fin, _ = build(['pan'], ep_gen=ACT)
     _release(spec)
     pinned = picks.load(spec['root'])
-    pinned['clips']['s0']['src'] = 'k6/gone.mp4'
+    _pin(pinned, 's0')['src'] = 'k6/gone.mp4'
     _, _, fin2, logs = build(['pan'], ep_gen=ACT, picked=pinned)
     assert fin2 == fin and any('no longer in the cache' in l for l in logs)   # heal replays on the raw take
 
@@ -650,7 +655,7 @@ def test_replay_records_only_the_grade_it_applied(build, lab):
     spec, _, _, _ = build(['pan', 'clean'], durs=dict(clean=0.5), keys=dict(clean=lab['off']), ep_gen=ACT)
     _release(spec)
     pinned = picks.load(spec['root'])
-    assert pinned['clips']['s1']['heal'].get('grade')
+    assert _pin(pinned, 's1')['heal'].get('grade')
     spec2, _, fin2, _ = build(['pan', 'clean'], durs=dict(clean=0.5), keys=dict(clean=lab['off']), ep_gen=ACT,
                               picked=pinned, clean=dict(grade=False))
     k = [c for c in spec2['shots'][1]['gen']['_take']['candidates'] if c['kept']][0]
@@ -664,7 +669,7 @@ def test_src_pin_gives_way_to_an_edited_job(build, lab, monkeypatch):
     spec, _, fin, _ = build(['pan'], ep_gen=ACT)
     _release(spec)
     pinned = picks.load(spec['root'])
-    assert pinned['clips']['s0']['src'] and pinned['clips']['s0']['raw']
+    assert _pin(pinned, 's0')['src'] and _pin(pinned, 's0')['raw']
     seen.clear()
     spec2, _, fin2, logs = build(['pan'], ep_gen=ACT, picked=pinned, pan=dict(steps=12))
     t = spec2['shots'][0]['gen']['_take']
@@ -691,7 +696,7 @@ def test_report_mode_src_pin_gives_way_to_a_longer_shot(build, lab, monkeypatch)
     spec, _, fin, _ = build(['clean'], durs=dict(clean=0.5))
     _release(spec)
     pinned = picks.load(spec['root'])
-    assert pinned['clips']['s0']['src'].startswith('k6/') and pinned['clips']['s0']['raw'].startswith('k6/')
+    assert _pin(pinned, 's0')['src'].startswith('k6/') and _pin(pinned, 's0')['raw'].startswith('k6/')
     _, _, fin_same, _ = build(['clean'], durs=dict(clean=0.5), picked=pinned)
     assert fin_same[0][0] == fin[0][0]                            # unchanged shot: the released clip
     seen.clear()
@@ -723,7 +728,7 @@ def test_released_heal_is_not_replayed_on_an_edited_take(build, lab, monkeypatch
     spec, _, _, _ = build(['pan'], ep_gen=ACT)
     _release(spec)
     pinned = picks.load(spec['root'])
-    assert pinned['clips']['s0']['heal']['repair'] == ['lock']
+    assert _pin(pinned, 's0')['heal']['repair'] == ['lock']
     calls.clear()
     spec2, _, _, logs = build(['pan'], ep_gen=ACT, picked=pinned, pan=dict(steps=12))
     assert any('changed since its release' in l for l in logs) and not any('replays its heal' in l for l in logs)
@@ -766,3 +771,63 @@ def test_numeric_ids_in_scenes_and_keyframe_stage(tmp_path):
           dict(id='3', gen=True, scene=None, image_from=1, start=2)]
     sc = checks.scenes(sh)
     assert sc['3'] == sc['1']                      # an int image_from still links to shot '1'
+
+
+# ---------------------------------------------------------------- review 15: released pins keyed by the clip job
+def test_two_formats_keep_their_own_released_pins(build, lab, monkeypatch):
+    """vf cut --formats short, then --formats yt (another keyframe -> another clip job): both releases stay pinned,
+    and a short rebuild still finishes the short release's clip"""
+    _clips_in_cache(monkeypatch, lab)
+    spec, _, fin, _ = build(['pan'], ep_gen=ACT)
+    _release(spec)
+    short = picks.load(spec['root'])
+    spec2, _, _, logs = build(['pan'], ep_gen=ACT, keys=dict(pan=lab['off']), picked=short)
+    assert any('changed since its release' in l for l in logs)   # the yt job matches no released pin
+    _release(spec2)
+    both = picks.load(spec2['root'])
+    assert len(both['released']['s0']) == 2 and len({p['job'] for p in both['released']['s0']}) == 2
+    _, _, fin3, logs3 = build(['pan'], ep_gen=ACT, picked=both)
+    assert fin3 == fin and any('released take' in l for l in logs3)
+
+
+def test_edited_shot_under_a_released_pin_rerolls(build, lab, monkeypatch):
+    """report mode: an edited shot (steps here) is a new clip job, so its failing take re-rolls as unpinned"""
+    _clips_in_cache(monkeypatch, lab)
+    spec, _, _, _ = build(['dip'])
+    _release(spec)
+    pinned = picks.load(spec['root'])
+    assert _pin(pinned, 's0')['job']
+    _, h, _, logs = build(['dip'], dip=dict(steps=12), picked=pinned)
+    assert 'reroll' in [e['action'] for e in h['decisions']] and any('changed since its release' in l for l in logs)
+
+
+def test_capped_replay_records_no_lock(build, lab, tmp_path):
+    T = sq._texture()
+    ramp = lambda i: i / (sq.N - 1)
+    lab['clips']['big'] = sq._write(tmp_path / 'big.mp4',
+                                    [sq._subject(sq._view(T, tx=-0.12 * sq.W * ramp(i)), i) for i in range(sq.N)])
+    spec, _, _, logs = build(['big'], ep_gen=ACT, picked=dict(clips=dict(s0=dict(seed=1, heal=dict(repair=['lock'], k0=0)))))
+    line = [l for l in logs if 'pinned lock not replayed' in l]
+    assert line and 'None' not in line[0]
+    t = spec['shots'][0]['gen']['_take']
+    k = [c for c in t['candidates'] if c['kept']][0]
+    assert t['clip'] == t['raw'] and 'repair' not in t['heal_applied'] and 'repair' not in k['rungs']
+
+
+def test_gc_keeps_the_clips_picks_yaml_names(tmp_path, monkeypatch):
+    from vf import fhash, gc
+    cache = tmp_path / 'cache'
+    (cache / 'k6').mkdir(parents=True)
+    monkeypatch.setattr(fhash, 'CACHE_ROOT', str(cache))
+    y = tmp_path / 'picks.yaml'
+    y.write_text(yaml.safe_dump(dict(released=dict(s0=[dict(seed=1, job='j', src='k6/a.mp4', raw='k6/b.mp4')]))))
+    keep = gc._yaml_paths([str(y)])
+    assert gc._norm(str(cache / 'k6' / 'a.mp4')) in keep and gc._norm(str(cache / 'k6' / 'b.mp4')) in keep
+
+
+def test_clear_unpins_released_takes_too(tmp_path):
+    (tmp_path / 'episode.yaml').write_text('shots: [{id: s0, dur: 2, gen: {motion: x}}]\n')
+    (tmp_path / 'picks.yaml').write_text(yaml.safe_dump(dict(released=dict(s0=[dict(seed=1, job='j')]))))
+    assert picks.released(str(tmp_path))['s0'][0]['job'] == 'j'
+    assert picks.main([str(tmp_path), 'clip', 's0', '--clear']) == 0
+    assert picks.released(str(tmp_path)) == {}

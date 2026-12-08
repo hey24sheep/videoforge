@@ -117,7 +117,7 @@ Put your own rules (house style, private series, machine paths) in `CLAUDE.local
   `allow_encode` off, one GPU job at a time.
 - `vf config set` refuses unknown names, bad values and looser thermal limits without `--force`.
 - `<episode>/picks.yaml` (`vf pick`) pins voice takes, keyframe re-rolls, clip takes (`clips:`; `vf cut` writes
-  `auto: true` pins after a checked release), rejected takes (`reject:`) and `heal:` overrides; commit it with the
+  `released:` pins keyed by clip job after a checked release), rejected takes (`reject:`) and `heal:` overrides; commit it with the
   episode. Heal act mode (`gen.heal.mode: act`, docs/workflow.md) and `vf tune` (series/<s>/tuning.yaml) learn from it.
 
 ## Repository hygiene

@@ -497,15 +497,16 @@ def _healed_candidate(take, notes, rec):
 def _heal_replay(spec, s, take, applied, log):
     """A pinned take released after act-mode heal (picks.yaml `clips: {shot: {heal: ...}}`, written by vf cut): the
     same repair plan on the same take (the same cached clip) and the same grade toward the shot's keyframe (unless
-    the episode now sets `grade:` or the shot `grade: false`), no new decision. -> (take, grade or None)."""
+    the episode now sets `grade:` or the shot `grade: false`), no new decision. -> (take, grade or None, the repairs
+    it applied: a lock over the 5 % crop limit is left out)."""
     from . import clipqc, heal
     rep = [a for a in applied.get('repair') or [] if heal.RUNGS.get(a) in ('R1', 'R2')]
     if 'lock' in rep:   # the 5 % crop limit holds on a replay too (a hand pin, or an older pin without `raw`)
         need = clipqc.lock_crop(take['qc'], int(applied.get('k0') or 0))
         if need is None or need > heal.LOCK_CAP:
             rep.remove('lock')
-            log(f"    {s['id']}: pinned lock not replayed (needs a {need if need is None else f'{need:.1%}'} crop, "
-                f"limit {heal.LOCK_CAP:.0%})")
+            log(f"    {s['id']}: pinned lock not replayed (" + ('no camera path' if need is None else
+                f'needs a {need:.1%} crop') + f", limit {heal.LOCK_CAP:.0%})")
     if rep:
         take = dict(take, out=clipqc.heal_repair(take['out'], take['qc'], [dict(action=a) for a in rep],
                                                  int(applied.get('k0') or 0), heal.LOCK_CAP))
@@ -514,7 +515,7 @@ def _heal_replay(spec, s, take, applied, log):
         if isinstance(gr, dict) and not spec.get('grade') and s['gen'].get('grade') is not False else None
     log(f"    {s['id']}: pinned take replays its heal ({', '.join(rep) or 'no repair'}"
         f"{'; grade toward the keyframe' if grade else ''})")
-    return take, grade
+    return take, grade, rep
 
 
 def _judge_jobs(spec, shots_clips):
@@ -672,6 +673,27 @@ def _raw_rec(path):
     except (TypeError, ValueError):   # another drive (Windows) or no path
         return {}
     return {} if rel.startswith('..') or os.path.isabs(rel) else {'raw': rel.replace(os.sep, '/')}
+
+
+def _job_key(job):
+    """The cache key of a K6-path clip job (vf/k6.py _clip_key: engine, settings, keyframe content, prompt, seed,
+    frames, size), or None (another profile). A released pin applies only while the shot makes this same job."""
+    if job.get('profile') != 'k6':
+        return None
+    try:
+        from .k6 import _clip_key, K6_PREC
+        return _clip_key(job, K6_PREC)
+    except Exception:   # an unreadable keyframe or an unknown engine: no released pin applies
+        return None
+
+
+def _released(lst, job):
+    """The vf cut pin (picks.yaml `released:`) whose clip job is the one this shot makes with its seed, or None: an
+    edited shot (length, speed, steps, size, keyframe, prompt, engine) or another format matches none."""
+    for p in lst or []:
+        if p.get('job') and _job_key(dict(job, seed=p['seed'])) == p['job']:
+            return p
+    return None
 
 
 def _edited(pin, take):
@@ -854,6 +876,19 @@ def generate(spec, formats, log=print, retries=None):
         elif p:
             jobs[i]['seed'] = p['seed']
             log(f"    {s['id']}: pinned take (picks.yaml clips: seed {p['seed']}): no re-rolls or heal actions")
+    rel = picks.released(spec.get('root'))   # vf cut's pins: one per released clip job (per format), see _released
+    for i, s in enumerate(shots):
+        sid = str(s['id'])
+        if sid in pins:   # a pin you made (or an older vf cut pin in `clips:`) wins
+            continue
+        p = _released(rel.get(sid), jobs[i])
+        if p:
+            pins[sid] = p
+            jobs[i]['seed'] = p['seed']
+            log(f"    {s['id']}: released take (picks.yaml released: seed {p['seed']}): no re-rolls or new heal")
+        elif rel.get(sid):
+            log(f"    {s['id']}: changed since its release (picks.yaml released: no pin for this clip job): "
+                f"made again with re-rolls and heal")
     cands = [[] for _ in shots]       # every take of each shot -> clip_qc.json `candidates` (vf pick, vf tune)
     hover = picks.section(spec.get('root'), 'heal')   # picks.yaml `heal:`
     hset = [heal.settings(spec, s, hover.get(str(s['id']))) for s in shots]
@@ -1016,12 +1051,17 @@ def generate(spec, formats, log=print, retries=None):
             # a released healed take: replayed as is (an edited shot's new take gets none: it was decided for another)
             try:
                 ap = pins[str(s['id'])]['heal']
-                if b['out'] == _cache_file(pins[str(s['id'])].get('src')):   # the released clip: repairs are in it
-                    ap = {k: v for k, v in ap.items() if k != 'repair'}
-                b, grade = _heal_replay(spec, s, b, ap, log)
-                g['_take'].update(clip=b['out'], heal_applied=pins[str(s['id'])]['heal'])
+                baked = b['out'] == _cache_file(pins[str(s['id'])].get('src'))   # the released clip: repairs in it
+                b, grade, done = _heal_replay(spec, s, b, {k: v for k, v in ap.items() if k != 'repair'}
+                                              if baked else ap, log)
+                did = {k: v for k, v in ap.items() if k not in ('repair', 'grade')}   # what this build applied
+                if baked or done:
+                    did['repair'] = list(ap.get('repair') or []) if baked else done
+                if grade is not None:
+                    did['grade'] = ap['grade']
+                g['_take'].update(clip=b['out'], heal_applied=did)
                 notes = _smart_notes(spec, s, b, lambda *a: None)   # the replayed clip's own notes
-                _healed_candidate(g['_take'], notes, _replay_rec(pins[str(s['id'])]['heal'], grade))
+                _healed_candidate(g['_take'], notes, _replay_rec(did, grade))
             except Exception as e:
                 log(f"    {s['id']}: heal replay skipped ({type(e).__name__}: {e})")
             clip = b['out']
@@ -1029,7 +1069,8 @@ def generate(spec, formats, log=print, retries=None):
             g['_take']['smart'] = notes
         pw = pins.get(str(s['id']))
         a = _window(b['qc'], need, jobs[i], terms, None if pw and _edited(pw, b) else pw)   # a new take: its own window
-        g['_take'].update(window=[a, a + need], engine=_take_engine(jobs[i]), fp=cfp[i])   # vf cut pins these
+        g['_take'].update(window=[a, a + need], engine=_take_engine(jobs[i]), fp=cfp[i],   # vf cut pins these
+                          **({'job': jk} if (jk := _job_key(dict(jobs[i], seed=b['seed']))) else {}))
         n_clip = b['qc'].get('frames') or 0
         span = (n_clip - a if n_clip else 0) / fps
         sp = float(g.get('speed', 1.0))
