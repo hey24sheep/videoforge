@@ -464,10 +464,11 @@ def _heal_take(spec, s, take, notes, job, need, cfg, bud, hlog):
 _HEAL_OK = ('trimmed', 'fixed', 'at finishing')
 
 
-def _replay_rec(applied, notes):
-    """heal records of a replayed pin: its repair actions and its grade (the grade answers colour_ref)."""
+def _replay_rec(applied, grade):
+    """heal records of a replayed pin: its repair actions and, only when the replay applied it (grade), its grade
+    (the grade answers colour_ref; `grade: false` or an episode `grade:` leaves it off)."""
     rec = [dict(action=a, result='fixed', cls=None) for a in applied.get('repair') or []]
-    if isinstance(applied.get('grade'), dict):
+    if grade is not None and isinstance(applied.get('grade'), dict):
         rec.append(dict(action='regrade', result='at finishing', cls='colour_ref'))
     return rec
 
@@ -667,17 +668,36 @@ def _raw_rec(path):
     return {} if rel.startswith('..') or os.path.isabs(rel) else {'raw': rel.replace(os.sep, '/')}
 
 
+def _cache_file(r):
+    """The absolute path of a cache-relative file a record names, when it is inside the cache root and exists."""
+    from .fhash import CACHE_ROOT
+    if not isinstance(r, str) or not r or os.path.isabs(r) or re.match(r'^[A-Za-z]:', r):
+        return None
+    root = os.path.abspath(CACHE_ROOT)
+    p = os.path.abspath(os.path.join(root, r))
+    return p if os.path.commonpath([p, root]) == root and os.path.isfile(p) else None
+
+
+def _pinned_qc(spec, s, pin, raw, log):
+    """(clip, report) of a pinned take: the released clip itself (pin `src`, written by vf cut) while it exists, so
+    a later QC threshold or repair change cannot alter a released episode; else today's _qc_clip on the raw take."""
+    src = _cache_file((pin or {}).get('src'))
+    if src:
+        from . import clipqc
+        from .memo import touch
+        touch(src)
+        return src, clipqc.analyze(src, qc_hints(spec, s))
+    if (pin or {}).get('src'):
+        log(f"    {s['id']}: the released clip is no longer in the cache: QC and heal run again on the raw take")
+    return _qc_clip(raw, qc_hints(spec, s))
+
+
 def _touch_raw(c):
     """An earlier build's candidate take stays in this build's manifest (vf/gc.py keeps it) while it is listed.
     Only a relative `raw` inside the cache root counts; records without one are made again if picked."""
-    from .fhash import CACHE_ROOT
     from .memo import touch
-    r = c.get('raw')
-    if not isinstance(r, str) or not r or os.path.isabs(r) or re.match(r'^[A-Za-z]:', r):
-        return
-    root = os.path.abspath(CACHE_ROOT)
-    p = os.path.abspath(os.path.join(root, r))
-    if os.path.commonpath([p, root]) == root and os.path.isfile(p):
+    p = _cache_file(c.get('raw'))
+    if p:
         touch(p)
 
 
@@ -867,7 +887,9 @@ def generate(spec, formats, log=print, retries=None):
                     nxt.append(i)
                 hlog.add(s['id'], attempt, batch[pending.index(i)]['seed'], heal.classes(made=False), d,
                          dict(error=missing[i]))
-            checked = [(i, r) + _qc_clip(r['out'], qc_hints(spec, shots[i])) for i, r in made]
+            checked = [(i, r) + (_pinned_qc(spec, shots[i], pins.get(str(shots[i]['id'])), r['out'], log)
+                                 if str(shots[i]['id']) in pins else _qc_clip(r['out'], qc_hints(spec, shots[i])))
+                       for i, r in made]
             verdicts = _run_judge(bridge, spec, [(shots[i], clip) for i, _, clip, _ in checked], log, off=judge_off)
             for (i, r, clip, rep), v in zip(checked, verdicts):
                 s = shots[i]
@@ -974,10 +996,13 @@ def generate(spec, formats, log=print, retries=None):
             _healed_candidate(g['_take'], notes, rec)
         elif isinstance((pins.get(str(s['id'])) or {}).get('heal'), dict):   # a released healed take: replayed as is
             try:
-                b, grade = _heal_replay(spec, s, b, pins[str(s['id'])]['heal'], log)
+                ap = pins[str(s['id'])]['heal']
+                if b['out'] == _cache_file(pins[str(s['id'])].get('src')):   # the released clip: repairs are in it
+                    ap = {k: v for k, v in ap.items() if k != 'repair'}
+                b, grade = _heal_replay(spec, s, b, ap, log)
                 g['_take'].update(clip=b['out'], heal_applied=pins[str(s['id'])]['heal'])
                 notes = _smart_notes(spec, s, b, lambda *a: None)   # the replayed clip's own notes
-                _healed_candidate(g['_take'], notes, _replay_rec(pins[str(s['id'])]['heal'], notes))
+                _healed_candidate(g['_take'], notes, _replay_rec(pins[str(s['id'])]['heal'], grade))
             except Exception as e:
                 log(f"    {s['id']}: heal replay skipped ({type(e).__name__}: {e})")
             clip = b['out']

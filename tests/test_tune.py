@@ -510,6 +510,29 @@ def test_archive_merges_the_take_history(tmp_path):
     assert dst.read_text() == '{"a": 1}\n{"b": 2}\n'
 
 
+def test_archive_keeps_a_verdict_that_flips_back(tmp_path):
+    """review 12: A, B, then A again: a fresh clone (archive only) must learn A, as the machine with out/ does"""
+    from vf.archive import _merge_history
+    sd = tmp_path / 'ser'
+    ep = sd / 'ep01'
+    (ep / 'out').mkdir(parents=True)
+    (ep / 'archive').mkdir()
+    (ep / 'episode.yaml').write_text('shots: []')
+    A = _take('s1', 1, 'steam rises')
+    B = dict(A, fail=True)
+    out, arc = ep / 'out' / tune.HISTORY, ep / 'archive' / tune.HISTORY
+    line = lambda r: json.dumps(r, sort_keys=True) + '\n'
+    out.write_text(line(A) + line(B))
+    _merge_history(str(out), str(arc))
+    with open(out, 'a') as f:
+        f.write(line(A))
+    _merge_history(str(out), str(arc))
+    full = tune._history_rows(str(sd))
+    import shutil
+    shutil.rmtree(ep / 'out')
+    assert [r['fail'] for r in tune._history_rows(str(sd))] == [r['fail'] for r in full] == [False]
+
+
 def test_info_notes_teach_nothing_and_cast_rerolls_count(tmp_path):
     """review 11: an info note never acts, so it is no failure; a cast-gate re-roll is one"""
     sd = tmp_path / 'ser'

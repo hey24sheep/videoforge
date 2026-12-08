@@ -120,10 +120,16 @@ def archive(yaml_path, out_dir=None, log=print):
 
 
 def _merge_history(src, dst):
-    """archive/take_history.jsonl gets the lines of out/ it does not hold yet (an earlier archive keeps its own)."""
+    """archive/take_history.jsonl gets the lines of out/ after the part both already share (out/ is append-only, so an
+    earlier archive of it is a prefix). Order is kept, so a take whose verdict flips back (A, B, A) ends on A in the
+    archive too (vf tune keeps the last line per take). An archive that is not a prefix of out/ (out/ was cleared,
+    another machine) keeps its own lines and gets all of out/ after them."""
     have = open(dst, encoding='utf-8').read().splitlines() if os.path.exists(dst) else []
-    seen = set(have)
-    add = [l for l in open(src, encoding='utf-8').read().splitlines() if l.strip() and l not in seen]
+    new = [l for l in open(src, encoding='utf-8').read().splitlines() if l.strip()]
+    k = 0
+    while k < min(len(have), len(new)) and have[k] == new[k]:
+        k += 1
+    add = new[k:] if k == len(have) else new
     with open(dst + '.tmp', 'w', encoding='utf-8') as f:
         f.writelines(l + '\n' for l in have + add)
     os.replace(dst + '.tmp', dst)

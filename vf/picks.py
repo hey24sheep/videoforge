@@ -67,7 +67,7 @@ def section(root, name, d=None):
         from . import ui
         ui.warn(f'{path(root or ".")}: `{name}:` is a {type(v).__name__}, not shot id -> pick: ignored')
         return {}
-    return v
+    return {str(k): x for k, x in v.items()}   # a hand-written `3:` is an int key; shot ids are looked up as strings
 
 
 def apply_keyframes(spec):
@@ -79,8 +79,9 @@ def apply_keyframes(spec):
 
 
 def clip_pins(root):
-    """{shot: dict(seed, engine, window, fp[, auto, heal])} from `clips:` (malformed entries are ignored). auto: written
-    by vf cut (vf tune does not count it); heal: the act-mode heal the released take had (a build replays it)."""
+    """{shot: dict(seed, engine, window, fp[, auto, heal, src])} from `clips:` (malformed entries are ignored). auto:
+    written by vf cut (vf tune does not count it); heal: the act-mode heal the released take had (a build replays it);
+    src: the released clip itself (cache-relative, after QC repair and heal), used as is while it exists."""
     out = {}
     for shot, v in section(root, 'clips').items():
         try:
@@ -89,7 +90,8 @@ def clip_pins(root):
                                   window=[int(w[0]), int(w[1])] if w else None,
                                   fp=str(v['fp']) if v.get('fp') else None,
                                   **({'auto': True} if v.get('auto') is True else {}),
-                                  **({'heal': v['heal']} if isinstance(v.get('heal'), dict) else {}))
+                                  **({'heal': v['heal']} if isinstance(v.get('heal'), dict) else {}),
+                                  **({'src': v['src']} if isinstance(v.get('src'), str) else {}))
         except (AttributeError, KeyError, TypeError, ValueError, IndexError):
             continue
     return out
@@ -111,8 +113,11 @@ def pin_takes(root, log=print):
     for sid, t in takes.items():
         if not (isinstance(t, dict) and isinstance(t.get('seed'), int) and t.get('window')):
             continue
+        from .stages import _raw_rec   # the exact clip released (QC repair + heal): a later QC change cannot alter it
+        src = _raw_rec(t['clip']).get('raw') if isinstance(t.get('clip'), str) else None
         pin = dict({k: t[k] for k in ('seed', 'engine', 'window', 'fp') if t.get(k) is not None}, auto=True,
-                   **({'heal': t['heal_applied']} if isinstance(t.get('heal_applied'), dict) else {}))
+                   **({'heal': t['heal_applied']} if isinstance(t.get('heal_applied'), dict) else {}),
+                   **({'src': src} if src else {}))
         old = clips.get(sid)
         stale = not isinstance(old, dict) or old.get('auto') is True or any(
             old.get(k) and t.get(k) and old[k] != t[k] for k in ('fp', 'engine'))

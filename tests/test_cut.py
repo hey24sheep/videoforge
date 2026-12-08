@@ -145,3 +145,29 @@ def _ok_check(run):
     class R:
         returncode = 0
     return lambda cmd, *a, **k: R() if 'check' in cmd else run(cmd, *a, **k)
+
+
+def test_checked_cut_pins_the_outro_takes_too(tmp_path, monkeypatch):
+    """review 12: a series outro episode with AI shots is released too: its takes are pinned in its own picks.yaml"""
+    from vf import picks
+    monkeypatch.setenv('VF_ENCODER', 'cpu')
+    monkeypatch.setenv('VF_ARCHIVE', '0')
+    monkeypatch.setattr(enc, 'join', lambda: ['-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '30'])
+    monkeypatch.setattr(enc, 'phone', lambda kbps: ['-c:v', 'libx264', '-preset', 'ultrafast', '-b:v', f'{kbps}k'])
+    sdir = tmp_path / 'demo'
+    root, outro = sdir / 'ep01', sdir / 'outro'
+    for d in (root / 'out', outro / 'out'):
+        d.mkdir(parents=True)
+    (sdir / 'series.yaml').write_text(yaml.safe_dump({'outro': 'outro/episode.yaml'}))
+    (root / 'episode.yaml').write_text(yaml.safe_dump({'title': 'E'}))
+    (outro / 'episode.yaml').write_text(yaml.safe_dump({'title': 'O'}))
+    _clip(root / 'out' / 'e_yt.mp4', ['red'])
+    _clip(outro / 'out' / 'o_yt.mp4', ['blue'])
+    calls = []
+    monkeypatch.setattr(picks, 'pin_takes', lambda r, log=None: calls.append(os.path.realpath(r)) or [])
+    monkeypatch.setattr(C, '_build', lambda y, formats, log: {
+        f: str((outro if 'outro' in str(y) else root) / 'out' / ('o_yt.mp4' if 'outro' in str(y) else 'e_yt.mp4'))
+        for f in formats})
+    monkeypatch.setattr(C.subprocess, 'run', _ok_check(C.subprocess.run))
+    r = C.cut(str(root / 'episode.yaml'), formats=('yt',), log=lambda s: None)
+    assert r['ok'] and calls == [os.path.realpath(root), os.path.realpath(outro)]

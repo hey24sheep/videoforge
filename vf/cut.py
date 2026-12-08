@@ -225,11 +225,12 @@ def cut(episode_yaml, skip_build=False, no_check=False, phone_mb=28.0, log=print
         log('[cut] takes not pinned: ' + ('--no-check' if no_check else '--skip-build (out/clip_qc.json may be a '
             'later build than these renders)'))
     elif ok:   # released: pin the takes (picks.yaml clips) so later QC or heal changes never alter this episode
-        try:
-            from .picks import pin_takes
-            pin_takes(root, log)
-        except (OSError, ValueError) as e:
-            log(f'[cut] WARN takes not pinned: {e}')
+        from .picks import pin_takes   # the intro and outro episodes this cut built too (their own picks.yaml)
+        for r in [root] + [os.path.dirname(p) for p in (ipath, opath) if p and os.path.isfile(p)]:
+            try:
+                pin_takes(r, log)
+            except (OSError, ValueError) as e:
+                log(f'[cut] WARN takes not pinned in {r}: {e}')
     arch = None
     if ok and os.environ.get('VF_ARCHIVE', '1') != '0':   # every passed release keeps its rebuild record (vf/archive.py)
         try:

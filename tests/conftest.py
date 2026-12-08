@@ -16,6 +16,7 @@ for _k in ('VF_SLOT_PID', 'VF_RUNNER_PID', 'VF_JOB', 'VF_JOB_ID'):   # never inh
     os.environ.pop(_k, None)
 
 from vf import fhash  # noqa: E402
+fhash.set_cache_root(tempfile.mkdtemp(prefix='vf_cache_'))   # module/session fixtures run before _isolated_cache
 
 
 @pytest.fixture(autouse=True)

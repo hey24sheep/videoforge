@@ -109,8 +109,10 @@ a pin gets no new heal decision. Precedence: picks.yaml `heal:` > `gen.heal` (sh
 clips: {s03: {seed: 1001, engine: k6, window: [4, 53]}}   # pin: this seed and window, no re-roll, no new heal
 heal: {s05: off, s06: {mode: report, deny: [lock]}}
 ```
-`vf cut` pins every released AI take when all checks pass (`auto: true`; with the heal the take had, `heal:
-{repair: [...], k0, grade}`, which later builds replay exactly, so the released episode rebuilds the same). It
+`vf cut` pins every released AI take when all checks pass, the series intro's and outro's included (`auto: true`;
+`src:` the released clip itself, after QC repair and heal, used as is while it is in the cache, so a later QC or heal
+change cannot alter it; `heal: {repair: [...], k0, grade}`, the heal the take had: the grade is applied again at
+finishing, and without `src` the repair is replayed on the raw take). It
 replaces a stale or `auto` pin, never one you made; `vf tune` does not count `auto` pins. `vf pick <episode> clip
 <shot> --clear` unpins one. A pin
 made on another engine than the shot now uses is ignored (the build says so).

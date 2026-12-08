@@ -1,6 +1,12 @@
 # videoforge changelog
 
 ## Unreleased
+- `vf cut` pins record the released clip itself (`src:`): a later QC threshold or repair change cannot alter a
+  released take while that file is in the cache (else QC and heal run again on the raw take, and the build says so).
+  The series intro's and outro's AI takes are pinned too.
+- Hand-written numeric keys in picks.yaml (`heal: {3: off}`, `keyframes: {3: 2}`) match shot `id: 3`.
+- A replayed pin records a grade only when it applied one; `vf archive` keeps a take history whose verdict flips back
+  (A, B, A) in order; tests never write into the real cache.
 - `vf pick clip` of the kept take also keeps the window you watched (an R0 trim or a kept repair moved it).
 - An episode or series `gen.heal.budget_s` now wins over `VF_HEAL_BUDGET_S`; lint names a shot-level `budget_s`
   (budgets are per build). Act-mode heal reads the machine tier only for its default budget (documented).

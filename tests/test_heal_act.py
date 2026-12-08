@@ -363,7 +363,7 @@ def test_pinned_rebuild_replays_the_heal(build, lab, monkeypatch, env):
     assert not [e for e in h2['decisions'] if e.get('mode') == 'act']   # replayed, not decided again
     assert [s['gen']['_take']['window'] for s in spec2['shots']] == [s['gen']['_take']['window'] for s in spec['shots']]
     assert any('replays its heal' in l for l in logs)
-    no_heal = {k: {x: y for x, y in v.items() if x != 'heal'} for k, v in pinned['clips'].items()}
+    no_heal = {k: {x: y for x, y in v.items() if x not in ('heal', 'src')} for k, v in pinned['clips'].items()}
     _, _, fin3, _ = build(['pan', 'clean'], durs=dict(clean=0.5), keys=dict(clean=lab['off']), ep_gen=ACT,
                           picked=dict(clips=no_heal))   # a pin without heal data: the raw take, as before
     assert [os.path.basename(c) for c, _ in fin3] == ['pan_1.mp4', 'clean_1.mp4'] and fin3[1][1]['grade'] is None
@@ -589,3 +589,45 @@ def test_keyframe_outlier_hint_names_the_next_reroll(tmp_path):
     from vf import checks
     (tmp_path / 'picks.yaml').write_text(yaml.safe_dump(dict(keyframes=dict(s1=2))))
     assert checks._next_reroll(str(tmp_path), 's1') == 3 and checks._next_reroll(str(tmp_path), 's2') == 1
+
+
+# ---------------------------------------------------------------- review 12
+def test_released_clip_survives_a_qc_change(build, lab, monkeypatch):
+    """vf cut pins the released clip itself (src): a later QC threshold change cannot re-repair it"""
+    spec, _, fin, _ = build(['pan', 'clean'], durs=dict(clean=0.5), keys=dict(clean=lab['off']), ep_gen=ACT)
+    _release(spec)
+    pinned = picks.load(spec['root'])
+    assert pinned['clips']['s0'].get('src')          # the locked clip is in the cache; s1's raw clip is not (test)
+    orig, ran = stages._qc_clip, []
+    monkeypatch.setattr(stages, '_qc_clip', lambda p, h: ran.append(os.path.basename(p)) or orig(p, h))
+    _, h2, fin2, _ = build(['pan', 'clean'], durs=dict(clean=0.5), keys=dict(clean=lab['off']), ep_gen=ACT,
+                           picked=pinned)
+    assert fin2 == fin and not [p for p in ran if p.startswith('pan')]   # s0: the released clip, no QC re-run
+
+
+def test_missing_released_clip_falls_back_and_says_so(build, lab):
+    spec, _, fin, _ = build(['pan'], ep_gen=ACT)
+    _release(spec)
+    pinned = picks.load(spec['root'])
+    pinned['clips']['s0']['src'] = 'k6/gone.mp4'
+    _, _, fin2, logs = build(['pan'], ep_gen=ACT, picked=pinned)
+    assert fin2 == fin and any('no longer in the cache' in l for l in logs)   # heal replays on the raw take
+
+
+def test_hand_written_int_keys_in_picks(tmp_path):
+    (tmp_path / 'picks.yaml').write_text('heal: {3: off}\nkeyframes: {3: 2}\n')
+    assert picks.section(str(tmp_path), 'heal') == {'3': False}
+    spec = dict(root=str(tmp_path), shots=[dict(id=3, gen={'motion': 'x'})])
+    picks.apply_keyframes(spec)
+    assert spec['shots'][0]['gen']['keyframe_reroll'] == 2
+
+
+def test_replay_records_only_the_grade_it_applied(build, lab):
+    spec, _, _, _ = build(['pan', 'clean'], durs=dict(clean=0.5), keys=dict(clean=lab['off']), ep_gen=ACT)
+    _release(spec)
+    pinned = picks.load(spec['root'])
+    assert pinned['clips']['s1']['heal'].get('grade')
+    spec2, _, fin2, _ = build(['pan', 'clean'], durs=dict(clean=0.5), keys=dict(clean=lab['off']), ep_gen=ACT,
+                              picked=pinned, clean=dict(grade=False))
+    k = [c for c in spec2['shots'][1]['gen']['_take']['candidates'] if c['kept']][0]
+    assert fin2[1][1]['grade'] is None and 'colour_ref' not in k.get('healed', []) and 'refinish' not in k['rungs']
