@@ -204,6 +204,8 @@ def playback(video, shots):
     fps, L, G = _series(video)
     flags = []
     d = np.abs(np.diff(G, axis=0)).mean((1, 2)) if len(G) > 1 else np.zeros(0)
+    # the dip window is a time (GATES counts 60 fps frames): at 30 fps 14 frames spanned a whole text swap on a card
+    dw, bw = max(2, round(GATES['dip_frames'] * fps / 60)), max(2, round(6 * fps / 60))
     for s in shots:
         a, b = int(round((s['start'] + 0.1) * fps)), int(round((s['end'] - 0.1) * fps))
         b = min(b, len(L))
@@ -211,17 +213,17 @@ def playback(video, shots):
             continue
         if not (s['allow_black'] or s['allow_dip']):
             # the shot's own transition in (a requested dip / fade) is not a defect: scan after it
-            i = max(a, int(round((s['start'] + s.get('trans', 0) + 0.1) * fps))) + 6
-            while i < b - GATES['dip_frames'] - 1:
-                base = float(np.median(L[i - 6:i]))
+            i = max(a, int(round((s['start'] + s.get('trans', 0) + 0.1) * fps))) + bw
+            while i < b - dw - 1:
+                base = float(np.median(L[i - bw:i]))
                 if base > 3:
-                    w = L[i:i + GATES['dip_frames']]
+                    w = L[i:i + dw]
                     k = int(np.argmin(w))
-                    after = L[min(i + GATES['dip_frames'], b - 1)]
+                    after = L[min(i + dw, b - 1)]
                     if w[k] < (1 - GATES['dip_drop']) * base and abs(after - base) < 0.12 * base:
                         flags.append(dict(gate='luma_dip', shot=s['id'], t=round(i / fps, 2),
                                           detail=f'brightness {base:.1f} -> {w[k]:.1f} ({(1 - w[k] / base) * 100:.0f} % dip) and back'))
-                        i += GATES['dip_frames']
+                        i += dw
                         continue
                 i += 1
         if s.get('clip', s['gen']) and not s['allow_black']:   # a still or card shot holds its picture on purpose: only AI clips freeze

@@ -1061,3 +1061,35 @@ def test_cut_names_a_mistyped_intro_after_before_any_build(tmp_path, monkeypatch
     with pytest.raises(ui.UsageError) as e:
         cut.cut(str(s / 'ep01' / 'episode.yaml'), log=lambda *a: None, formats=('short',))
     assert "'opne'" in str(e.value)
+
+
+def test_dip_window_is_a_time_not_a_frame_count(monkeypatch):
+    """A 0.4 s dim-and-back (a text swap on a dark card) passes at 60 fps; it must pass at 30 fps too."""
+    import numpy as np
+    from vf import checks
+    for fps in (60.0, 30.0):
+        n = int(3 * fps)
+        L = np.full(n, 20.0, np.float32)
+        a = int(1.2 * fps)
+        L[a:a + int(0.4 * fps)] = 16.0
+        G = np.random.default_rng(0).random((n, 4, 4)).astype(np.float32) * 50
+        monkeypatch.setattr(checks, '_series', lambda v, L=L, G=G, fps=fps: (fps, L, G))
+        shot = dict(id='c', start=0.0, end=3.0, allow_black=False, allow_dip=False, gen=False, trans=0)
+        assert checks.playback('x.mp4', [shot]) == [], fps
+
+
+def test_text_values_yaml_reads_as_other_types(tmp_path):
+    import pytest
+    from vf import spec
+    lay = lambda v: dict(id='s1', dur=2, layers=[dict(type='text', text=v)])
+    p = _ep2(tmp_path, shots=[lay('PLACEHOLDER')])
+    raw = open(p).read()
+    for i, (word, want) in enumerate([('11:45', '11:45'), ('2026-01-01', '2026-01-01'), ('1984', '1984')]):
+        q = _ep2(tmp_path / str(i), shots=[lay('PLACEHOLDER')])
+        open(q, 'w').write(raw.replace("PLACEHOLDER", word))
+        assert spec.load(q)['shots'][0]['layers'][0]['text'] == want, word
+    q = _ep2(tmp_path / 'no', shots=[lay('PLACEHOLDER')])
+    open(q, 'w').write(raw.replace("PLACEHOLDER", 'NO'))
+    with pytest.raises(ValueError) as e:
+        spec.load(q)
+    assert 'put it in quotes' in str(e.value)

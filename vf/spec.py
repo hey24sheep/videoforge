@@ -3,7 +3,7 @@
 Any layer value may be a constant or keyframes [[t, value], ...] (seconds from shot start, eased in/out).
 Any layer may carry per-format overrides: `yt: {...}` / `short: {...}` merged over its base settings.
 """
-import copy, glob, math, os, re
+import copy, datetime, glob, math, os, re
 import yaml
 
 FORMATS = {
@@ -119,14 +119,28 @@ def _genre(ep, se, style):
     return genre_of(ep, se, style)
 
 
+class _Loader(yaml.SafeLoader):
+    """YAML without base-60 numbers: `text: 11:45` stays "11:45" (YAML 1.1 read it as 705)."""
+
+
+_Loader.yaml_implicit_resolvers = {
+    k: [(tag, re.compile(r'(?!.*:)(?:' + rx.pattern + ')', rx.flags)
+         if tag in ('tag:yaml.org,2002:int', 'tag:yaml.org,2002:float') else rx) for tag, rx in v]
+    for k, v in yaml.SafeLoader.yaml_implicit_resolvers.items()}
+
+
+def _yaml(path):
+    return yaml.load(open(path, encoding='utf-8'), Loader=_Loader)
+
+
 def load(episode_path):
     episode_path = os.path.abspath(episode_path)
     root = os.path.dirname(episode_path)
-    ep = yaml.safe_load(open(episode_path, encoding='utf-8')) or {}
+    ep = _yaml(episode_path) or {}
     series_path = ep.get('series') or os.path.join(os.path.dirname(root), 'series.yaml')
     if not os.path.isabs(series_path):
         series_path = os.path.normpath(os.path.join(root, series_path))
-    se = yaml.safe_load(open(series_path, encoding='utf-8')) if os.path.exists(series_path) else {}
+    se = (_yaml(series_path) or {}) if os.path.exists(series_path) else {}
     sdir = os.path.dirname(series_path)
     style_key = ep.get('style') or se.get('style')
     style = {}
@@ -197,10 +211,17 @@ def load(episode_path):
             problems.append(f"shot id {s['id']!r} is used twice (each shot needs its own id)")
         seen.add(s['id'])
     for s in spec['shots']:   # `text: 2026` is a number to YAML: the layout and render read it as a string
-        for L in s.get('layers', []):
-            if isinstance(L, dict) and L.get('type') == 'text' and isinstance(L.get('text'), (int, float)) \
-                    and not isinstance(L.get('text'), bool):
-                L['text'] = str(L['text'])
+        for j, L in enumerate(s.get('layers', [])):
+            if not (isinstance(L, dict) and L.get('type') == 'text'):
+                continue
+            v = L.get('text')
+            if isinstance(v, bool):   # `text: NO` / YES / ON / OFF: YAML reads a bare word as true/false
+                problems.append(f"shot {s['id']} layer {j + 1} (text): YAML read the text as {v}: put it in "
+                                f"quotes, e.g. text: \"NO\"")
+            elif isinstance(v, (int, float)):
+                L['text'] = str(v)
+            elif isinstance(v, (datetime.date, datetime.datetime)):   # `text: 2026-01-01`
+                L['text'] = v.isoformat()
     # fail early with the shot/layer named, instead of a decoder error in the middle of an encode
     for s in spec['shots']:
         for j, L in enumerate(s.get('layers', [])):

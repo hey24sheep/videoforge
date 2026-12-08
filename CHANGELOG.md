@@ -1,6 +1,11 @@
 # videoforge changelog
 
 ## Unreleased
+- Review 31l (eleventh scoring round). A text layer YAML reads as something else is fixed at load: `text: 11:45`
+  stays "11:45" (YAML 1.1 read it as the number 705; episode and series files now load without base-60 numbers),
+  `text: 2026-01-01` stays the date as written, and `text: NO` / `YES` / `ON` / `OFF` is an error that says to quote
+  it (it crashed the build after voices and clips). `vf check`'s brightness-dip window is a time (0.23 s), not 14
+  frames: at 30 fps (previews, `fps: 30` episodes) a text swap on a dark card blocked the check. No cache is re-made.
 - Review 31k (tenth scoring round). `vf lint` checks the shape of layer, camera, look and watermark values, not only
   that they are numbers: `zoom: [1.0, 1.15]` or `opacity: [0.5, 1]` (a list where a number or keyframes go),
   `focus: 0.5` (a point goes there), keyframed `look:` values (the grade is not keyframed). A text-layer or
