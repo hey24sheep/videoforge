@@ -67,6 +67,8 @@ scores low in the delivery check (vf/gen/delivery.py: MOS + same-voice) can be r
 identity 0.60 is regenerated and flagged; profile shots are unreliable for the face model, check by eye.
 
 ## 5. Clips and build
+`vf plan <episode.yaml> --formats short` (optional) writes `plan.yaml`: per-shot engine, hires and device for this
+machine's hardware tier and an ETA from the cache. Advice only; copy a suggestion into the episode to use it.
 `vf build <episode.yaml> --formats short --preview` first, then the final once the formats are chosen.
 `VF_GC=0` while iterating. Clip QC, repairs and re-rolls are automatic (`out/clip_qc.json`).
 Lip-sync: talking shots use `gen.talk` (vf/talk.py, InfiniteTalk acting + cut points from the silent-mouth analysis, see CLAUDE.md); `gen.lipsync` (LatentSync, 8 steps, guidance 1.0, ~2 min per 4 s shot, 3.8 GB) is the old paste-on path: faces that should act look pasted.

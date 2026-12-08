@@ -269,7 +269,13 @@ vf script-judge table judge/                                              # dram
 vf lint      series/<series>/<ep>/episode.yaml                  # authoring mistakes that cause artifacts
 vf voices    series/<series>/<ep>/episode.yaml                  # acted, transcribed, scored takes + timings
 vf keyframes series/<series>/<ep>/episode.yaml --formats short  # first frames -> out/keyframes_sheet.jpg
+vf plan      series/<series>/<ep>/episode.yaml --formats short  # engine, hires, device, ETA per shot -> plan.yaml
 ```
+`vf plan` is advice for this machine: it reads the hardware tier (`vf doctor` shows it: `cpu`, `gpu8`, `gpu12`,
+`gpu16`, `gpu24`), suggests an engine and `hires` only where the episode sets none, names no engine the machine cannot
+run, and estimates the time left from what is already cached. Builds do not read `plan.yaml` yet: copy a suggestion
+into the episode to use it. `VF_TIER` (or a series/episode `tier:` key) lowers the tier, never above what the probe
+finds.
 Review `out/keyframes_sheet.jpg` before animating; pin a frame you like with `keyframe_seed:`. Or run the whole
 path in one go: `vf run series/<series>/<ep>/<ep>_gen.py --formats short --detach` (it stops after the key frames;
 `--until cut` goes on to the release). New or changed prompts need `--allow-encode` (the text encoders want ~20 GB of

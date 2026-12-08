@@ -31,6 +31,8 @@ GROUPS = [
          'vf voices series/myseries/ep02'),
         ('keyframes', 'first frame of every AI shot + a contact sheet to review',
          'vf keyframes series/myseries/ep02 --formats short'),
+        ('plan', 'per-shot engine, size, device and ETA for this machine (writes plan.yaml; advice only)',
+         'vf plan series/myseries/ep02 --formats short'),
         ('pick', 'keep a voice take or re-roll one keyframe (the GUI buttons do the same)',
          'vf pick series/myseries/ep02 take 3f9c0a1b2c3d4e5f6a7b 3f9c0a1b2c3d4e5f6a7b_04.wav\n'
          'vf pick series/myseries/ep02 keyframe s03 1\n'
@@ -63,8 +65,8 @@ GROUPS = [
     ]),
     ('Setup', [
         ('setup', 'scan this machine: what it can run, where the AI folders are, settings to fix',
-         'vf setup\nvf setup --apply --last\nvf setup --json'),
-        ('doctor', 'is everything installed? one line per part, with the fix', 'vf doctor'),
+         'vf setup\nvf setup --apply --last\nvf setup --json\nvf setup --download'),
+        ('doctor', 'is everything installed? one line per part, with the fix; the hardware tier', 'vf doctor'),
         ('config', 'every VF_* setting: value, source, default; get / set / unset',
          'vf config --group thermal\nvf config set VF_ENCODER cpu'),
         ('thermal', 'CPU / GPU / RAM temperatures and the limits jobs keep to', 'vf thermal --watch'),
@@ -99,7 +101,7 @@ VALUE_OPTS = {'--formats', '--until', '--video', '--phone-mb', '--no', '--title'
               '--lines', '--group', '--grace', '--port', '--q', '--target', '--avoid', '--frames', '--text',
               '--direction', '--context', '--entry', '--out', '--premise', '--kind', '--id', '--stall-min', '--genre'}
 PATH_OPTS = {'--video', '--bible', '--ref', '--context', '--out', '--premise'}
-PATH_CMDS = {'build', 'keyframes', 'voices', 'lint', 'check', 'cut', 'run', 'archive', 'script-qa'}   # every positional
+PATH_CMDS = {'build', 'keyframes', 'voices', 'lint', 'check', 'cut', 'run', 'archive', 'script-qa', 'plan'}   # every positional
 SUB_CMDS = {'judge', 'framecheck', 'script-judge'}   # positionals after the sub-command, when the file exists
 
 
@@ -446,5 +448,7 @@ def doctor_line(s):
             f"[{'green' if p.endswith('yes') else 'bold red'}]{escape(p.strip())}[/]" for p in t[7:].split('·')))
     elif t == 'videoforge doctor':
         CON.print(f'[bold {ACCENT}]videoforge doctor[/]')
+    elif s.startswith('       '):   # a detail line under an item (the hardware tier's implications)
+        CON.print(f'      [dim]{escape(t)}[/]')
     else:   # a tier heading
         CON.print(f'\n[bold]{escape(t)}[/]')

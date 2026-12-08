@@ -284,3 +284,25 @@ Used by: `vf doctor` (report tier, implied models/budget, what an upgrade unlock
 judge model, retry/heal budget), `vf setup` (download only the tier's models; offer bigger ones, never unasked).
 Default stays 8 GB / CPU. Overrides: VF_TIER env, `vf config set VF_TIER`, series `tier:`. The tier enters cache
 keys only through the job fields it changes (engine, size, model id), never as a raw key part.
+
+Built in P3 (vf/hw.py, `vf plan`, `vf doctor`, `vf setup --download [--bigger]`):
+
+| Tier | Machine (probe) | Suggested engine | Engines it may run | `hires` suggested on | Judge | Heal/retry budget | VRAM cap per process | `vf setup --download` |
+|---|---|---|---|---|---|---|---|---|
+| `cpu` | no NVIDIA GPU | fastwan | fastwan | never | none (CUDA only) | 600 s | - | base, fast |
+| `gpu8` | any NVIDIA card (8 GB measured) | k6 | all; wan22 / quality slow under 32 GB RAM | cast close-ups | Qwen3-VL-4B | 900 s | 7.2 GB (today's default) | base, fast (`--bigger`: + lora, gguf) |
+| `gpu12` | 12+ GB VRAM, 32+ GB RAM | k6 | all | shots with people | Qwen3-VL-4B | 1350 s | 10.8 GB | base, fast, lora, gguf |
+| `gpu16` | 16+ GB VRAM, 32+ GB RAM | k6; wan22 for static shots with no people | all | every K6 shot | Qwen3-VL-4B | 1800 s | 14.4 GB | base, fast, lora, gguf |
+| `gpu24` | 24+ GB VRAM, 64+ GB RAM | k6; wan22 for static shots with no people | all | every K6 shot | Qwen3-VL-4B | 2700 s | 21.6 GB | base, fast, lora, gguf |
+
+- Fetch sets are vf/gen/fetch_models.py's: `base` (Wan2.2 text encoder and VAE, shared with fastwan), `fast` (FastWan,
+  TI2V-5B Turbo, the tiny decoder), `lora` + `gguf` (the Wan2.2 I2V A14B quality model, Apache-2.0). Every other model
+  still downloads on first use, as before.
+- On every tier: `last_image: same` suggests wan22 (the engine that pins the end frame) where it is not slow; ltx is
+  never suggested (licence, decision 2); talking shots and missing key frames on `cpu` are error-level notes.
+- Precedence: episode `tier:` > series `tier:` > `VF_TIER` > the probe; `auto` passes to the next. An override can
+  only lower the tier. The VRAM cap is a `vf setup` suggestion (`VF_PROC_VRAM_GB`), applied only with `--apply`.
+- Builds do not read the tier or plan.yaml, so no cache key changed (tests/test_hw.py checks the clip and finish keys).
+- Left out: no larger judge or keyframe model exists in the code (only Qwen3-VL-2B/4B, Z-Image-Turbo, FLUX.2 Klein 4B),
+  and none is named. FLUX.2 Klein 9B and Qwen3-VL-8B were not added: the first is under a non-commercial licence, the
+  second is not in the code (adding a model is a separate, licence-checked change). LTX stays opt-in (revenue cap).
