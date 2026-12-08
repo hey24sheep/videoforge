@@ -279,7 +279,7 @@ def doctor_rows(gpu_probe=True):
         t, L = read(), limits()
         ok_t = bool(t) or not L['on']
         item('jobs', ok_t, 'temperature sensors', ', '.join(f'{k} {v[0]:.0f} C' for k, v in t.items()) or
-             'none readable: guarded jobs will PAUSE (fail closed)',
+             'none readable: builds and --detach jobs are refused (fail closed)',
              ('run LibreHardwareMonitor with its web server on (port 8085), or vf config set VF_THERMAL 0 --force'
               if os.name == 'nt' else 'no CPU sensor in psutil or /sys/class/thermal (and no nvidia-smi): for '
               'CPU-only work, vf config set VF_THERMAL 0 --force'))

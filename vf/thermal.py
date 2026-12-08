@@ -917,8 +917,11 @@ def main(argv=None):
         if not t and L['on']:
             print('  no sensor reads: builds and --detach jobs are refused at once (fail closed), and a running job\n'
                   '  whose sensor stops reading pauses until it reads again. Fix: ' + ('run LibreHardwareMonitor with its web server on (port 8085), or\n'
-                  '  turn the guard off on purpose' if os.name == 'nt' else 'no sensor reader on this OS yet; for CPU-only '
-                  'work turn\n  the guard off on purpose') + ': vf config set VF_THERMAL 0 --force')
+                  '  turn the guard off on purpose' if os.name == 'nt' else
+                  ('psutil and /sys/class/thermal read nothing here (many VMs expose no sensor); turn\n'
+                   '  the guard off on purpose' if sys.platform.startswith('linux') else
+                   'no CPU sensor reader on macOS yet; for CPU-only work turn\n  the guard off on purpose'))
+                  + ': vf config set VF_THERMAL 0 --force')
         if a.watch is None:
             return 1 if hot(t, L['max']) else 0   # exit 1 = too hot; no sensor is a warning (as in vf doctor)
         time.sleep(a.watch)

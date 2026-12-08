@@ -161,3 +161,11 @@ def test_one_shot_worker_keys_like_the_warm_worker(tmp_path, monkeypatch):
     from vf.memo import key_for
     assert json.loads(out.stdout.strip().splitlines()[-1])['key'] == key_for(getattr(probe.clip, '__wrapped__', probe.clip), ('a.png',), {})
 
+
+
+def test_no_sensor_messages_say_refused_not_paused():
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    for f in ('vf/runner.py', 'vf/setup.py', 'vf/thermal.py'):
+        s = open(os.path.join(root, f), encoding='utf-8').read()
+        assert 'jobs will PAUSE (fail closed)' not in s and 'guarded jobs pause (fail closed)' not in s, f
+        assert 'no sensor reader on this OS yet' not in s, f
