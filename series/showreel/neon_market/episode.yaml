@@ -29,9 +29,9 @@ shots:
   camera: {move: push_in, amount: 0.07, ease: io, handheld: 0.04}
   gen:
     engine: fastwan
-    seed: 21
+    seed: 24
     motion: >-
-      a narrow night market street in the rain, steam rises from noodle stalls, rows of blank paper lanterns sway in
+      an empty narrow night market street in the rain after closing, shutters half open, steam rises from noodle stalls, rows of blank paper lanterns sway in
       the wind, puddles reflect magenta and cyan neon, raindrops splash
   layers:
   - {type: rain, intensity: 0.5, opacity: 0.25, angle: 12, color: '#b9c8ff'}
@@ -53,9 +53,9 @@ shots:
   camera: {move: pull_out, amount: 0.06, ease: out}
   gen:
     engine: fastwan
-    seed: 23
+    seed: 26
     motion: >-
-      rooftops of a neon megacity at night, haze drifts between towers, glowing neon tubes and lit windows, rain
+      empty wet rooftops of a neon megacity at night seen from far away, haze drifts between towers, glowing neon tubes and lit windows, rain
       falls through the light
   layers:
   - {type: rain, intensity: 0.6, opacity: 0.28, angle: 12, color: '#b9c8ff', seed: 3}
