@@ -594,7 +594,7 @@ def main(argv=None):
     episode(ck)
     ck.add_argument('--video', default=None, help='one video to check (default: the newest render of each format)')
     ck.add_argument('--formats', type=_formats_arg, default=None,
-                    help='formats to check (default: every format rendered in <episode>/out; a final beats a preview)')
+                    help='formats to check (default: every format rendered in <episode>/out, the newest render of each)')
     ck.add_argument('--json', action='store_true', help='print the results as JSON (also in out/check_<fmt>.json)')
     ck.add_argument('--no-sync', action='store_true', help='skip the SyncNet lip-sync model (no GPU needed)')
     ru = cmd('run')
@@ -708,7 +708,7 @@ def main(argv=None):
             spec = S.load(a.episode)
             items = lint(spec)
         except ValueError as e:   # the spec itself is broken: list its problems like any other lint error
-            items = [('error', 'spec', p.strip()) for p in str(e).split('episode problems:')[-1].split(';') if p.strip()]
+            items = [('error', 'spec', p.strip()) for p in re.split(r'[;\n]', str(e).split('episode problems:')[-1]) if p.strip()]
             spec = dict(shots=[])
         if a.rewrite and spec.get('root'):   # proposals only: episode.yaml is never written
             write_rewrites(spec, log=(lambda *x: None) if a.json else print)

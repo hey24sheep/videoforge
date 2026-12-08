@@ -108,13 +108,18 @@ def clip(a):
 
 
 def image(a):
-    clips = []
-    for p in a.files:   # the clip judge samples frames: a 1 s still clip shows it the picture
-        out = os.path.join(tempfile.gettempdir(), 'vfjudge_' + os.path.splitext(os.path.basename(p))[0] + '.mp4')
-        subprocess.run(['ffmpeg', '-v', 'error', '-y', '-loop', '1', '-i', p, '-t', '1', '-r', '8', '-vf',
-                        'scale=trunc(iw/2)*2:trunc(ih/2)*2', '-pix_fmt', 'yuv420p', out], check=True)
-        clips.append(out)
-    _vlm(clips, a.q, 1)
+    import shutil
+    from .render import ffmpeg
+    tmp, clips = tempfile.mkdtemp(prefix='vfjudge_'), []
+    try:
+        for i, p in enumerate(a.files):   # the clip judge samples frames: a 1 s still clip shows it the picture
+            out = os.path.join(tmp, f'{i:03d}_' + os.path.splitext(os.path.basename(p))[0] + '.mp4')   # names may repeat
+            subprocess.run([ffmpeg(), '-v', 'error', '-y', '-loop', '1', '-i', p, '-t', '1', '-r', '8', '-vf',
+                            'scale=trunc(iw/2)*2:trunc(ih/2)*2', '-pix_fmt', 'yuv420p', out], check=True)
+            clips.append(out)
+        _vlm(clips, a.q, 1)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def video(a):

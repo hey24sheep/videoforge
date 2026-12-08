@@ -120,6 +120,8 @@ def main():
                                   fps=int(j.get('fps', 24)))), flush=True)
         except Exception as e:
             print(json.dumps(dict(i=i, ok=False, error=f'{type(e).__name__}: {e}')), flush=True)
+    import shutil
+    shutil.rmtree(work, ignore_errors=True)   # WanGP's full output videos: every clip is copied to its `out` above
 
 
 if __name__ == '__main__':

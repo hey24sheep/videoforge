@@ -463,3 +463,118 @@ def test_check_frozen_gate_skips_stills(tmp_path):
     ep.write_text('shots:\n- {id: a, dur: 2, gen: {still: true, prompt: x}}\n- {id: b, dur: 2, gen: {prompt: y}}\n')
     s = checks.shots_of(str(ep))
     assert [x['clip'] for x in s] == [False, True]
+
+
+def test_captions_off_forms_and_unknown_styles(tmp_path):
+    import pytest
+    from vf import spec
+    ep = tmp_path / 'episode.yaml'
+    ep.write_text('captions: false\nshots:\n- {id: a, dur: 1}\n')
+    assert set(spec.load(str(ep))['captions'].values()) == {'none'}
+    ep.write_text('captions: {short: off}\nshots:\n- {id: a, dur: 1}\n')
+    assert spec.load(str(ep))['captions']['short'] == 'none'
+    ep.write_text('captions: {short: short}\nshots:\n- {id: a, dur: 1}\n')
+    with pytest.raises(ValueError, match='unknown style'):
+        spec.load(str(ep))
+
+
+def test_a_layer_pattern_that_matches_nothing_is_an_error(tmp_path):
+    import pytest
+    from vf import spec
+    ep = tmp_path / 'episode.yaml'
+    ep.write_text('shots:\n- {id: a, dur: 1, layers: [{type: video, src: frames/*.png}]}\n')
+    with pytest.raises(ValueError, match='matches no file'):
+        spec.load(str(ep))
+    (tmp_path / 'frames').mkdir()
+    (tmp_path / 'frames' / 'f1.png').write_bytes(b'x')
+    spec.load(str(ep))
+
+
+def test_lint_counts_each_spec_problem(tmp_path, capsys):
+    import json
+    from vf import build
+    ep = tmp_path / 'episode.yaml'
+    ep.write_text('shots:\n- {id: a, dur: 0}\n- {id: a, dur: 0}\n')
+    try:
+        build.main(['lint', str(ep), '--json'])
+    except SystemExit:
+        pass
+    assert len(json.loads(capsys.readouterr().out)) >= 3
+
+
+def test_cut_rebases_the_intro_music_shorthand(tmp_path):
+    from vf import cut
+    (tmp_path / 'assets').mkdir()
+    (tmp_path / 'assets' / 'pad.wav').write_bytes(b'x')
+    src = tmp_path / 'intro'
+    src.mkdir()
+    out = cut._rebase({'audio': {'music': '../assets/pad.wav'}}, str(src), str(tmp_path / 'ep01' / 'intro'))
+    assert out['audio']['music'] == '../../assets/pad.wav'
+
+
+def test_archive_recopies_a_new_take_of_the_same_length(tmp_path):
+    from vf import archive
+    a = tmp_path / 'a.wav'
+    a.write_bytes(b'1234')
+    archive._copy(str(a), str(tmp_path / 'arch' / 'voices'), 'x.wav')
+    a.write_bytes(b'5678')
+    archive._copy(str(a), str(tmp_path / 'arch' / 'voices'), 'x.wav')
+    assert (tmp_path / 'arch' / 'voices' / 'x.wav').read_bytes() == b'5678'
+
+
+def test_judge_image_keeps_same_named_files_apart(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    from vf import judge
+    seen, made = {}, []
+    monkeypatch.setattr(judge.subprocess, 'run', lambda args, **k: made.append(args[-1]))
+    monkeypatch.setattr(judge, '_vlm', lambda clips, q, n: seen.setdefault('clips', list(clips)))
+    judge.image(SimpleNamespace(files=['ep01/out/keyframes_sheet.jpg', 'ep02/out/keyframes_sheet.jpg'], q=[]))
+    assert len(set(seen['clips'])) == 2
+
+
+def test_finisher_lock_failure_keeps_the_real_error(monkeypatch):
+    import pytest
+    from vf import gpulock, k6
+
+    class Busy:
+        def __enter__(self):
+            raise TimeoutError('GPU busy: x')
+
+        def __exit__(self, *a):
+            raise AssertionError('released a lock it never took')
+    monkeypatch.setattr(gpulock, 'gpu_lock', lambda *a, **k: Busy())
+    f = k6._Finisher.__new__(k6._Finisher)
+    f.p = f.lock = None
+    with pytest.raises(TimeoutError, match='GPU busy'):
+        f._start()
+    f.close()
+
+
+def test_k6_batch_isolates_each_clip_and_uses_the_cache_root():
+    import ast
+    p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'vf', 'gen', 'k6_batch.py')
+    src = open(p).read()
+    assert "EMB = _cache_dir('k6_emb')" in src
+    main = next(n for n in ast.walk(ast.parse(src)) if isinstance(n, ast.FunctionDef) and n.name == 'main')
+    loop = next(n for n in ast.walk(main) if isinstance(n, ast.For) and ast.unparse(n.target) == 'j')
+    assert isinstance(loop.body[0], ast.Try) and any(ast.unparse(h.type) == 'Exception' for h in loop.body[0].handlers)
+
+
+def test_voicedir_reads_takes_through_the_section_guard():
+    import inspect
+    from vf import voicedir
+    assert "_section(spec['root'], 'takes')" in inspect.getsource(voicedir.direct)
+
+
+def test_gc_rechecks_for_a_live_build_before_moving(monkeypatch):
+    from vf import gc
+    calls = []
+    monkeypatch.setattr(gc, 'plan', lambda log: ([('/x/cache/k6/a.mp4', 10)], None))
+    monkeypatch.setattr(gc, '_live_build', lambda: calls.append(1) or 'another build is running (pid 1)')
+    assert gc.collect(apply=True, log=lambda *a: None) == -1 and calls
+
+
+def test_qwen_takes_are_written_atomically():
+    p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tools', 'act_voice.py')
+    src = open(p).read()
+    assert "sf.write(out + '.part.wav'" in src and "os.replace(out + '.part.wav', out)" in src

@@ -232,8 +232,9 @@ class _Finisher:
     def _start(self):
         import queue, sys, threading
         from .gpulock import gpu_lock
-        self.lock = gpu_lock('vf finish')
-        self.lock.__enter__()
+        lock = gpu_lock('vf finish')
+        lock.__enter__()   # held only once entered: a failed wait must not release a lock it never took
+        self.lock = lock
         self.q = queue.Queue()
         self.p = subprocess.Popen([GEN_PY, '-m', self.MODULE], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   text=True, cwd=ROOT, env=dict(os.environ))

@@ -3,7 +3,7 @@
 Any layer value may be a constant or keyframes [[t, value], ...] (seconds from shot start, eased in/out).
 Any layer may carry per-format overrides: `yt: {...}` / `short: {...}` merged over its base settings.
 """
-import copy, math, os
+import copy, glob, math, os
 import yaml
 
 FORMATS = {
@@ -31,6 +31,21 @@ def _camera(*levels):
             raise ValueError(f'{name} camera: {v!r} is not a mapping; write camera: {{move: '
                              f"{v if isinstance(v, str) else 'push_in'}}} or camera: false (locked)")
     return acc
+
+
+_CAPTION_STYLES = ('subtitle', 'shorts', 'none')
+
+
+def _caps(x):
+    """`captions:` as written -> {fmt: style}. false / off / none (all formats or one) = no captions."""
+    off = lambda v: v is False or v is None or (isinstance(v, str) and v.lower() in ('off', 'none', 'false'))
+    if isinstance(x, dict):
+        return {k: 'none' if off(v) else v for k, v in x.items()}
+    if x is None:
+        return None
+    if off(x):
+        return {f: 'none' for f in ('yt', 'short', 'yt4k')}
+    return {f: x for f in ('yt', 'short', 'yt4k')} if isinstance(x, str) else x
 
 
 def _merge(a, b):
@@ -116,8 +131,8 @@ def load(episode_path):
         models=_merge(_merge(style.get('models'), se.get('models')), ep.get('models')),
         fonts=_font_fallback(_merge({'title': 'bahnschrift.ttf', 'caption': 'segoeuib.ttf', 'body': 'segoeui.ttf'},
                                     _merge(se.get('fonts'), ep.get('fonts')))),
-        captions=_merge(_merge({'yt': 'subtitle', 'short': 'shorts', 'yt4k': 'subtitle'}, style.get('captions')),
-                        _merge(se.get('captions'), ep.get('captions'))),
+        captions=_merge(_merge({'yt': 'subtitle', 'short': 'shorts', 'yt4k': 'subtitle'}, _caps(style.get('captions'))),
+                        _merge(_caps(se.get('captions')), _caps(ep.get('captions')))),
         audio=ep.get('audio', {}) or {},
         dialogue=ep.get('dialogue', []) or [],
         shots=[],
@@ -159,8 +174,12 @@ def load(episode_path):
         for j, L in enumerate(s.get('layers', [])):
             for v in [L] + [L.get(f) or {} for f in FORMATS]:
                 p = v.get('src')
-                if p and not any(c in p for c in '*?') and not os.path.exists(resolve(spec, p)):
-                    problems.append(f"shot {s['id']} layer {j + 1} ({L.get('type')}): missing file {p}")
+                if p and not (glob.glob(resolve(spec, p)) if any(c in p for c in '*?') else os.path.exists(resolve(spec, p))):
+                    problems.append(f"shot {s['id']} layer {j + 1} ({L.get('type')}): missing file {p}"
+                                    + (' (the pattern matches no file)' if any(c in p for c in '*?') else ''))
+    for fmt, cs in spec['captions'].items():   # an unknown style rendered as subtitles without a word
+        if cs not in _CAPTION_STYLES:
+            problems.append(f"captions.{fmt}: unknown style {cs!r} (subtitle, shorts, none)")
     # audio: a bad shape failed only at the audio mix, after the voices and AI clips
     a = spec['audio']
     if not isinstance(a, dict):

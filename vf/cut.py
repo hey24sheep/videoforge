@@ -38,7 +38,7 @@ def _rebase(x, src_dir, dst_dir):
     """The intro spec copied into <ep>/intro: a relative file path that exists next to the series intro (its own
     `../assets/...`) is rewritten relative to the copy; anything else (series-relative, synth:, missing) is kept."""
     if isinstance(x, dict):
-        return {k: (_rebase_path(v, src_dir, dst_dir) if k in ('src', 'mask', 'depth', 'wav', 'image', 'last_image', 'ref', 'xvec_ref') else
+        return {k: (_rebase_path(v, src_dir, dst_dir) if k in ('src', 'music', 'mask', 'depth', 'wav', 'image', 'last_image', 'ref', 'xvec_ref') else
                     _rebase(v, src_dir, dst_dir)) for k, v in x.items()}
     if isinstance(x, list):
         return [_rebase(v, src_dir, dst_dir) for v in x]
@@ -199,7 +199,7 @@ def cut(episode_yaml, skip_build=False, no_check=False, phone_mb=28.0, log=print
         b_main = {f: _newest(root, f) for f in formats}
         b_outro = {f: _newest(os.path.dirname(opath), f) for f in formats} if opath else None
     else:
-        mark = ep.get('watermark', se.get('watermark', True)) is not False
+        mark = bool(ep.get('watermark', se.get('watermark', True)))   # false or empty = off, as vf/render.py reads it
         b_intro = _build(ipath, formats, log, mark) if ipath else None
         b_main = _build(episode_yaml, formats, log)
         b_outro = _build(opath, formats, log, mark) if opath else None

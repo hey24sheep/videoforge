@@ -113,7 +113,8 @@ def main():
         torch.cuda.synchronize()
         dt = time.time() - t0
         os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
-        sf.write(out, wavs[0], sr)
+        sf.write(out + '.part.wav', wavs[0], sr)   # a killed write must not leave a take that counts as made
+        os.replace(out + '.part.wav', out)
         rec = dict(jb, instruct=instruct, sec=round(dt, 2), dur=round(len(wavs[0]) / sr, 2),
                    vram_peak_gib=round(torch.cuda.max_memory_reserved() / 2**30, 2))
         log.append(rec)

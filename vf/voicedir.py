@@ -303,8 +303,8 @@ def direct(spec, lines, resolve, log=print):
                               dict(text=meta['text'], who=d.get('who'), direction=meta['direction'], takes=scored,
                                    **({'incomplete': (_tries(k) or 0) + 1} if short else {})))
         shutil.rmtree(work, ignore_errors=True)   # the run's job lists; every result is in the line JSONs
-    from .picks import load as _load_picks
-    pins = _load_picks(spec['root']).get('takes') or {}   # picks.yaml: a take kept by hand ("Use this take")
+    from .picks import section as _section
+    pins = _section(spec['root'], 'takes')   # picks.yaml: a take kept by hand ("Use this take")
     for d, k, takes, meta in P:
         r = json.load(open(os.path.join(_C(), k + '.json')))
         for t in r['takes']:

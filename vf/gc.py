@@ -132,20 +132,9 @@ def plan(log=print, now=None):
     CACHE = fhash.CACHE_ROOT
     if not any(os.path.isdir(os.path.join(CACHE, d)) and os.listdir(os.path.join(CACHE, d)) for d in GC_DIRS):
         return [], None   # nothing collectable exists (a fresh clone): no need to judge any episode
-    from .gpulock import owner, _alive
-    from .procid import builds_dir
-    for b in glob.glob(os.path.join(builds_dir(), '*.json')):  # other builds running: their new files are unlisted
-        try:
-            r = json.load(open(b))
-            if int(r['pid']) != os.getpid() and _alive(int(r['pid']), r.get('since')):
-                return [], f'another build is running (pid {r["pid"]})'
-            if int(r['pid']) != os.getpid():
-                os.remove(b)  # dead build's registration
-        except (OSError, ValueError, KeyError):
-            pass
-    o = owner()
-    if o and int(o.get('pid', -1)) != os.getpid() and _alive(int(o.get('pid', -1)), o.get('since')):
-        return [], f'GPU lock held by pid {o.get("pid")} ({o.get("what")}): a build is running'
+    why = _live_build()
+    if why:
+        return [], why
     manifests.flush()   # this process's own run so far
     eps = {}
     for m in manifests.load_all():
@@ -301,6 +290,25 @@ def _recycle(paths):
     return rc == 0 and not op.fAnyOperationsAborted
 
 
+def _live_build():
+    """Why gc must not run now (another build or GPU job is live: its new files are in no manifest yet), or None."""
+    from .gpulock import owner, _alive
+    from .procid import builds_dir
+    for b in glob.glob(os.path.join(builds_dir(), '*.json')):  # other builds running: their new files are unlisted
+        try:
+            r = json.load(open(b))
+            if int(r['pid']) != os.getpid() and _alive(int(r['pid']), r.get('since')):
+                return f'another build is running (pid {r["pid"]})'
+            if int(r['pid']) != os.getpid():
+                os.remove(b)  # dead build's registration
+        except (OSError, ValueError, KeyError):
+            pass
+    o = owner()
+    if o and int(o.get('pid', -1)) != os.getpid() and _alive(int(o.get('pid', -1)), o.get('since')):
+        return f'GPU lock held by pid {o.get("pid")} ({o.get("what")}): a build is running'
+    return None
+
+
 def collect(apply=False, log=print, quiet=False):
     junk, why = plan(log)
     if apply and not why:
@@ -331,6 +339,10 @@ def collect(apply=False, log=print, quiet=False):
         to = 'the Recycle Bin' if os.name == 'nt' else os.path.join(ROOT, '_trash')
         log(f'gc: {len(junk)} unused file(s), {total / 2**30:.2f} GB (dry run; --apply moves them to {to})')
         return total
+    why = _live_build()   # again just before moving: a build that started while gc was planning may use these files
+    if why:
+        log(f'gc: skipped - {why}')
+        return -1
     room = _bin_room(os.path.splitdrive(ROOT)[0]) if os.name == 'nt' else None
     paths = [p for p, _ in junk]
     if os.name == 'nt' and room is not None and room > total * 1.1 and _recycle(paths):

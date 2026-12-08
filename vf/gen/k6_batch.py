@@ -24,7 +24,8 @@ from PIL import Image
 torch.set_num_threads(THREADS)
 M = os.path.join(_AI, 'models', 'hf', 'kandinsky6-lite-distill')
 TAE = os.path.join(_AI, 'models', 'hf', 'taehv_hunyuan', 'taehv.pth')
-EMB = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'cache', 'k6_emb')
+from vf.fhash import cache_dir as _cache_dir   # VF_GLOBAL_CACHE, as every other cache (default <repo>/cache)
+EMB = _cache_dir('k6_emb')
 FFMPEG = os.environ.get('VF_FFMPEG') or 'ffmpeg'   # on PATH unless VF_FFMPEG names one
 H0, W0 = int(os.environ.get('K6_H', 672)), int(os.environ.get('K6_W', 384))  # per-job width/height override
 STEPS = int(os.environ.get('K6_STEPS', 6))
@@ -343,63 +344,69 @@ def main(path):
     print(f'loaded in {time.time() - t:.0f}s; {len(jobs)} clips; RAM {rss_gb():.1f} GB', flush=True)
     failed = []
     for j in jobs:
-        cool_down('before clip')
-        t0 = time.time()
-        W, H = int(j.get('width', W0)), int(j.get('height', H0))
-        img = Image.open(j['image']).convert('RGB')
-        sw, sh = img.size  # cover-crop to the clip aspect then resize
-        tw = min(sw, sh * W // H)
-        th = tw * H // W
-        img = img.crop(((sw - tw) // 2, (sh - th) // 2, (sw - tw) // 2 + tw, (sh - th) // 2 + th)).resize(
-            (W, H), Image.LANCZOS)
-        marks, paused, temps = [], [0.0], []
+        try:   # one bad clip (decode, keyframe, CUDA error) must not end the batch: the clips after it still run
+            cool_down('before clip')
+            t0 = time.time()
+            W, H = int(j.get('width', W0)), int(j.get('height', H0))
+            img = Image.open(j['image']).convert('RGB')
+            sw, sh = img.size  # cover-crop to the clip aspect then resize
+            tw = min(sw, sh * W // H)
+            th = tw * H // W
+            img = img.crop(((sw - tw) // 2, (sh - th) // 2, (sw - tw) // 2 + tw, (sh - th) // 2 + th)).resize(
+                (W, H), Image.LANCZOS)
+            marks, paused, temps = [], [0.0], []
 
-        def cb(p, i, ts, kw):
-            torch.cuda.synchronize()
-            temps.append(gpu_temp())
-            paused[0] += cool_down(f'step {i + 1}')
-            marks.append(time.time())
-            return kw
-        torch.cuda.reset_peak_memory_stats()
-        with torch.no_grad():
+            def cb(p, i, ts, kw):
+                torch.cuda.synchronize()
+                temps.append(gpu_temp())
+                paused[0] += cool_down(f'step {i + 1}')
+                marks.append(time.time())
+                return kw
+            torch.cuda.reset_peak_memory_stats()
+            with torch.no_grad():
+                try:
+                    lat, _ = pipe(prompt=j['prompt'], image=img, height=H, width=W, num_frames=int(j.get('frames', 121)),
+                                  num_inference_steps=int(j.get('steps', STEPS)), guidance_scale=1.0, sample_audio=False,
+                                  output_type='latent', generator=torch.Generator('cpu').manual_seed(int(j.get('seed', 7))),
+                                  return_dict=False, callback_on_step_end=cb)
+                except torch.OutOfMemoryError:  # skip this clip, keep the batch going; the parent reports the miss
+                    print(f"FAILED {j['id']}: {W}x{H}x{j.get('frames', 121)} does not fit in the {SAMPLE_CAP} GB sampling "
+                          f"cap (refusing to spill into shared RAM): use a smaller k6_size or fewer frames", flush=True)
+                    failed.append(j['id'])
+                    gc.collect()
+                    torch.cuda.empty_cache()
+                    continue
+                print(f'  sampled in {time.time() - t0:.0f}s, {_vram_line()}', flush=True)
+                peak_sample = torch.cuda.max_memory_allocated()
+                fv = full_decode(pipe, lat) if DECODE in ('vae', 'both') else None
+                if DECODE == 'vae':
+                    frames = fv
+                else:
+                    frames = tae.decode((lat / pipe.vae.config.scaling_factor).float())[0]
+                if DECODE == 'both':
+                    write(fv, j['out'][:-4] + '.vae.mp4')
+                del fv
+            del lat
+            os.makedirs(os.path.dirname(j['out']), exist_ok=True)
             try:
-                lat, _ = pipe(prompt=j['prompt'], image=img, height=H, width=W, num_frames=int(j.get('frames', 121)),
-                              num_inference_steps=int(j.get('steps', STEPS)), guidance_scale=1.0, sample_audio=False,
-                              output_type='latent', generator=torch.Generator('cpu').manual_seed(int(j.get('seed', 7))),
-                              return_dict=False, callback_on_step_end=cb)
-            except torch.OutOfMemoryError:  # skip this clip, keep the batch going; the parent reports the miss
-                print(f"FAILED {j['id']}: {W}x{H}x{j.get('frames', 121)} does not fit in the {SAMPLE_CAP} GB sampling "
-                      f"cap (refusing to spill into shared RAM): use a smaller k6_size or fewer frames", flush=True)
+                write(frames, j['out'])
+            except RuntimeError as e:  # keep the batch going: one bad encode must not throw away the clips after it
+                print(f"FAILED {j['id']}: {e}", flush=True)
                 failed.append(j['id'])
-                gc.collect()
+                del frames
                 torch.cuda.empty_cache()
                 continue
-            print(f'  sampled in {time.time() - t0:.0f}s, {_vram_line()}', flush=True)
-            peak_sample = torch.cuda.max_memory_allocated()
-            fv = full_decode(pipe, lat) if DECODE in ('vae', 'both') else None
-            if DECODE == 'vae':
-                frames = fv
-            else:
-                frames = tae.decode((lat / pipe.vae.config.scaling_factor).float())[0]
-            if DECODE == 'both':
-                write(fv, j['out'][:-4] + '.vae.mp4')
-            del fv
-        del lat
-        os.makedirs(os.path.dirname(j['out']), exist_ok=True)
-        try:
-            write(frames, j['out'])
-        except RuntimeError as e:  # keep the batch going: one bad encode must not throw away the clips after it
-            print(f"FAILED {j['id']}: {e}", flush=True)
-            failed.append(j['id'])
             del frames
             torch.cuda.empty_cache()
-            continue
-        del frames
-        torch.cuda.empty_cache()
-        step = (marks[-1] - marks[0] - paused[0]) / max(1, len(marks) - 1) if len(marks) > 1 else float('nan')
-        print(f"DONE {j['id']} {time.time() - t0:.0f}s  {W}x{H}  step {step:.1f}s  VRAM peak "
-              f"{max(peak_sample, torch.cuda.max_memory_allocated()) / 2**30:.1f} GB  RAM {rss_gb():.1f} GB  GPU max "
-              f"{max([x for x in temps if x is not None] or [0])} C  paused {paused[0]:.0f}s -> {j['out']}", flush=True)
+            step = (marks[-1] - marks[0] - paused[0]) / max(1, len(marks) - 1) if len(marks) > 1 else float('nan')
+            print(f"DONE {j['id']} {time.time() - t0:.0f}s  {W}x{H}  step {step:.1f}s  VRAM peak "
+                  f"{max(peak_sample, torch.cuda.max_memory_allocated()) / 2**30:.1f} GB  RAM {rss_gb():.1f} GB  GPU max "
+                  f"{max([x for x in temps if x is not None] or [0])} C  paused {paused[0]:.0f}s -> {j['out']}", flush=True)
+        except Exception as e:
+            print(f"FAILED {j['id']}: {type(e).__name__}: {e}", flush=True)
+            failed.append(j['id'])
+            gc.collect()
+            torch.cuda.empty_cache()
     if failed:  # exit 0: a single clip failure is the caller's decision (vf/k6.clips sees the missing out files)
         print(f'k6: {len(failed)} clip(s) failed (see the FAILED lines above: VRAM cap or encoder): {failed}', flush=True)
 

@@ -14,7 +14,8 @@ commit. Run it after the final build (out/voices.json, out/shots.json, out/talk.
 To remake a shot exactly: pin `gen.image` to keyframes/<shot>.png and `gen.seed` to the kept seed (a clip is the same
 when the model files and settings are the same). A voice line: the take in voices/ is the audio itself.
 """
-import json, os, shutil, subprocess, sys, time
+import filecmp, json, os, shutil, subprocess, sys, time
+import yaml
 from .spec import is_kokoro
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -25,7 +26,7 @@ def _copy(src, dst_dir, name):
         return None
     os.makedirs(dst_dir, exist_ok=True)
     dst = os.path.join(dst_dir, name)
-    if not (os.path.exists(dst) and os.path.getsize(dst) == os.path.getsize(src)):
+    if not (os.path.exists(dst) and filecmp.cmp(src, dst, shallow=False)):   # a new take of the same length too
         shutil.copy2(src, dst)
     return os.path.relpath(dst, os.path.dirname(dst_dir)).replace('\\', '/')
 
@@ -103,7 +104,7 @@ def archive(yaml_path, out_dir=None, log=print):
     except OSError:
         commit = ''
     from . import config
-    lock = dict(episode=spec.get('episode'), title=spec.get('title'), made=time.strftime('%Y-%m-%d %H:%M'),
+    lock = dict(episode=(yaml.safe_load(open(yaml_path, encoding='utf-8')) or {}).get('episode'), title=spec.get('title'), made=time.strftime('%Y-%m-%d %H:%M'),
                 videoforge=commit, settings={r[0]: r[1] for r in config.rows()},
                 voices=spec.get('voices'), voice_refs=refs, lines=lines,
                 cast=cast, shots=shot_rows, talk=talk.get('shots') if isinstance(talk, dict) else talk,

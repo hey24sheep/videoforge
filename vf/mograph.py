@@ -96,14 +96,14 @@ def _text_layer(W, H, title, t, accent):
         rows.append((title['small'], _font(H * float(title.get('small_size', 0.035)), 'SemiBold Condensed'), (235, 232, 226)))
     if title.get('big'):
         rows.append((title['big'], _font(H * float(title.get('big_size', 0.13))), tuple(int(v * 255) for v in accent)))
-    for text, f, col in rows:
+    for n, (text, f, col) in enumerate(rows):
         ws = [f.getlength(ch) for ch in text]
         sp = f.size * 0.08 * track
         full = sum(ws) + sp * (len(text) - 1)
         if full > W * 0.86:                                             # never run off the frame: shrink to fit
             f = _tt(FONT, f.size * W * 0.86 / full, bold=True)
             try:
-                f.set_variation_by_name('Bold Condensed' if f is not rows[0][1] else 'SemiBold Condensed')
+                f.set_variation_by_name('SemiBold Condensed' if n == 0 and title.get('small') else 'Bold Condensed')
             except Exception:
                 pass
             ws = [f.getlength(ch) for ch in text]
