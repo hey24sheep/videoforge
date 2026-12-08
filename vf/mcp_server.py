@@ -326,7 +326,8 @@ def job_status(job: str = '') -> dict:
     d = collect(48, show_all=True)
     if job:
         from .status import _jobwatch
-        d['jobs'] = [r for r in d['jobs'] if _jobwatch().match_id(job, r['id'])]   # as the CLI: no bare substring
+        k = job.replace('pid', '').strip()   # `12345` / `pid 12345`: a terminal command, as job_log and job_stop
+        d['jobs'] = [r for r in d['jobs'] if (r['id'] == f'pid {k}' if k.isdigit() else _jobwatch().match_id(job, r['id']))]
         if not d['jobs']:
             return dict(ok=False, error=f'no job matching {job!r} in the last 48 h', hint='job_status() lists them')
     return dict(ok=True, **d)

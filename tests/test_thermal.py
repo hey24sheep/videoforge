@@ -206,3 +206,20 @@ def test_posix_cpu_prefers_psutil_core_sensors(tmp_path, monkeypatch):
     fake.sensors_temperatures = lambda: {}
     _zone(tmp_path / 'none', 0, 'cpu-thermal', 55000)   # psutil has nothing: the kernel zones
     assert thermal._posix_cpu(8)['cpu'][0] == 55.0
+
+
+@posix
+def test_a_job_paused_for_a_lost_sensor_is_still_killed_at_crit(env, monkeypatch, job):
+    """Paused because the CPU reader went away, the GPU then reaches 99 C: the emergency kill still fires."""
+    temps = Temps(cpu=50.0, gpu=50.0)
+    monkeypatch.setattr(thermal, 'read', temps)
+    log = []
+    g = thermal.Guard(job.pid, log.append).start()
+    try:
+        del temps.c['cpu']
+        assert until(lambda: g.paused is not None), log
+        temps.c['gpu'] = 99.0
+        assert until(lambda: g.killed is not None), log
+        assert any('THERMAL KILL' in s for s in log)
+    finally:
+        g.close()

@@ -273,6 +273,14 @@ def main(argv):
     return 0
 
 
+def _default_shell():
+    """No job named: a running terminal build, when no jobwatch job is running (it is the newest work then)."""
+    jw = _jobwatch()
+    if any(jw.classify(j, 10 ** 9)['alive'] for j in jw._recent(48)):
+        return None
+    return next(iter(_shell_builds()), None)
+
+
 def _join_pid(argv):
     """`vf logs pid 19360` as vf status prints the id: one argument, as if it were quoted."""
     argv = list(argv if argv is not None else sys.argv[1:])
@@ -338,7 +346,7 @@ def logs_main(argv):
     if a.lines < 1:
         from .ui import UsageError
         raise UsageError(f'-n {a.lines}: give the number of lines from the end, 1 or more')
-    sh = _shell(a.job) if a.job else None
+    sh = _shell(a.job) if a.job else _default_shell()
     if sh:
         return _shell_log(sh, a.lines, a.follow)
     jw = _jobwatch()
@@ -398,8 +406,14 @@ def _shell_log(b, n=40, follow=False, quiet=False):
     import glob
     from .procid import builds_dir
     d = builds_dir()   # its record is left behind, or vf status already moved it to a KILLED job
-    if glob.glob(os.path.join(d, f"{b['pid']}.json*")) + glob.glob(os.path.join(d, f"{b['pid']}.term*")) + \
-            glob.glob(os.path.join(_jobwatch().JOBS, f"*_pid{b['pid']}_*.json")):   # _create adds a suffix
+    moved = []   # an evidence record of THIS run (a reused pid's older record is not proof)
+    for p in glob.glob(os.path.join(_jobwatch().JOBS, f"*_pid{b['pid']}_*.json")):   # _create adds a suffix
+        try:
+            if abs(float(json.load(open(p)).get('pid_since') or 0) - float(b.get('since') or 0)) < 2:
+                moved.append(p)
+        except (OSError, ValueError, TypeError):
+            pass
+    if glob.glob(os.path.join(d, f"{b['pid']}.json*")) + glob.glob(os.path.join(d, f"{b['pid']}.term*")) + moved:
         ui.info(f"{b['id']} was killed (it ended without cleaning up; vf status lists it as KILLED)")
         return 1
     ui.info(f"{b['id']} ended (a terminal build: its own terminal shows whether it passed)")
@@ -412,7 +426,7 @@ def wait_main(argv):
                                  'is the job\'s (0 ok, 1 failed or stopped; a terminal build: 1 when it was killed)')
     ap.add_argument('job', nargs='?', default='', help='job id or a unique part of it (default: newest job)')
     a = ap.parse_args(_join_pid(argv))
-    sh = _shell(a.job) if a.job else None
+    sh = _shell(a.job) if a.job else _default_shell()
     if sh:
         from . import ui
         ui.info(f"waiting for {sh['id']} (Ctrl+C stops waiting, not the build)")

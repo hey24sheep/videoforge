@@ -251,6 +251,9 @@ GPU_CMDS = ('build', 'keyframes', 'voices', 'cut', 'run', 'check')   # check: Sy
 _GUARD = {}
 
 
+_UNREADABLE = ('a text layer value cannot be read', 'captions cannot be timed')
+
+
 def _check_needs_gpu(episode):
     from .checks import needs_gpu
     return needs_gpu(episode)
@@ -357,6 +360,10 @@ def _build(path, formats, preview=False, force=False):
     from .lint import report as lint_report
     lerrs = lint_report(spec, formats=())  # authoring mistakes that cause artifacts: stop before GPU time
     # (the safe-area layout check runs below for the formats being built)
+    from .lint import layout as _layout   # values the layout cannot read stop here, not after voices and clips
+    lerrs += [i for i in _layout(spec, formats) if i[0] == 'error' and i[2].startswith(_UNREADABLE)]
+    for lvl, where, msg in lerrs[len(lerrs) - sum(1 for i in lerrs if i[2].startswith(_UNREADABLE)):]:
+        print(f'  [{lvl}] {where}: {msg}')
     if lerrs and not force:
         sys.exit(f'{len(lerrs)} lint error(s): fix the episode (or rebuild with --force)')
     _step(1, n_steps, 'voices' + ('' if any(d.get('wav') or voice_of(spec, d) for d in spec['dialogue'])

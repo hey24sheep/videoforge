@@ -635,7 +635,8 @@ def test_wait_finds_the_moved_record_of_a_killed_build(tmp_path, monkeypatch):
     monkeypatch.setattr(status, '_pid_alive', lambda *a: False)
     log = d / '4242.log'
     log.write_text('x\n')
-    (jobs / '20261208_170000_build_demo_ep01_pid4242_b642.json').write_text('{}')   # vf status moved it (suffix)
+    (jobs / '20261208_170000_build_demo_ep01_pid4242_b642.json').write_text('{"pid_since": 1.0}')   # moved (suffix)
+    (jobs / '20261101_100000_build_demo_ep01_pid4343_c001.json').write_text('{"pid_since": 1.0}')
     b = dict(id='pid 4242', name='build', pid=4242, since=1.0, log=str(log))
     assert status._shell_log(b, follow=True, quiet=True) == 1
 
@@ -820,3 +821,100 @@ def test_spec_catches_more_late_crashes(tmp_path):
             spec.load(str(ep))
     ep.write_text('shots:\n- {id: a, dur: 1}\n- {id: b, dur: 1, transition: {type: fade, dur: null}}\n')
     assert 'dur' not in spec.load(str(ep))['shots'][1]['transition']
+
+
+def test_unreadable_layer_values_are_lint_errors_naming_the_shot(tmp_path):
+    from vf import lint, spec
+    ep = tmp_path / 'episode.yaml'
+    ep.write_text('shots:\n- {id: a, dur: 2, layers: [{type: text, text: hi, x: center}]}\n')
+    errs = [(w, m) for lvl, w, m in lint.layout(spec.load(str(ep)), formats=('short',)) if lvl == 'error']
+    assert errs and errs[0][0] == 'a' and 'cannot be read' in errs[0][1]
+
+
+def test_flash_shape_and_dialogue_dur_are_checked(tmp_path):
+    import pytest
+    from vf import spec
+    ep = tmp_path / 'episode.yaml'
+    for y in ('shots:\n- {id: a, dur: 1, flash: [0.0, 0.8]}\n',
+              "shots:\n- {id: a, dur: 2}\ndialogue:\n- {who: a, at: 0.1, text: hi, dur: 3s}\n"):
+        ep.write_text(y)
+        with pytest.raises(ValueError):
+            spec.load(str(ep))
+
+
+def test_yt4k_captions_follow_yt(tmp_path):
+    from vf import spec
+    ep = tmp_path / 'episode.yaml'
+    ep.write_text('captions: {yt: none}\nshots:\n- {id: a, dur: 1}\n')
+    assert spec.load(str(ep))['captions']['yt4k'] == 'none'
+
+
+def test_cold_open_splits_half_a_frame_before_the_next_shot():
+    import inspect
+    from vf import cut
+    assert 't = round((n - 0.5) / fps, 6)' in inspect.getsource(cut.cut)
+
+
+def test_series_relative_layer_pattern_resolves(tmp_path):
+    from vf import spec
+    (tmp_path / 'assets' / 'seq').mkdir(parents=True)
+    (tmp_path / 'assets' / 'seq' / 'f1.png').write_bytes(b'x')
+    ep = tmp_path / 'ep01'
+    ep.mkdir()
+    sp = dict(root=str(ep), series_dir=str(tmp_path))
+    assert spec.resolve(sp, 'assets/seq/*.png') == os.path.join(str(tmp_path), 'assets', 'seq', '*.png')
+
+
+def test_cut_gives_the_outro_the_episode_watermark(tmp_path, monkeypatch):
+    import yaml
+    from vf import cut
+    s = tmp_path / 'series' / 'x'
+    (s / 'ep01').mkdir(parents=True)
+    (s / 'outro').mkdir()
+    (s / 'series.yaml').write_text('outro: outro/episode.yaml\n')
+    (s / 'outro' / 'episode.yaml').write_text('shots:\n- {id: o, dur: 1}\n')
+    (s / 'ep01' / 'episode.yaml').write_text('watermark: {text: my.site}\nshots:\n- {id: a, dur: 1}\n')
+    built = []
+
+    class Stop(Exception):
+        pass
+
+    def fake_build(y, formats, log, mark=True):
+        built.append(y)
+        if len(built) == 2:
+            raise Stop
+        return {f: y for f in formats}
+    monkeypatch.setattr(cut, '_build', fake_build)
+    try:
+        cut.cut(str(s / 'ep01' / 'episode.yaml'), formats=('short',), log=lambda *a: None)
+    except Stop:
+        pass
+    assert built[-1] == str(s / 'ep01' / 'outro' / 'episode.yaml')
+    assert yaml.safe_load(open(built[-1]))['watermark'] == {'text': 'my.site'}
+
+
+
+def test_a_reused_pid_old_record_is_no_proof_of_a_kill(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from vf import procid, status
+    d, jobs = tmp_path / 'builds', tmp_path / 'jobs'
+    d.mkdir()
+    jobs.mkdir()
+    monkeypatch.setattr(procid, 'builds_dir', lambda: str(d))
+    monkeypatch.setattr(status, '_jobwatch', lambda: SimpleNamespace(JOBS=str(jobs)))
+    monkeypatch.setattr(status, '_pid_alive', lambda *a: False)
+    log = d / '4242.log'
+    log.write_text('x\n')
+    (jobs / '20261101_100000_build_demo_ep01_pid4242_aaaa.json').write_text('{"pid_since": 5.0}')   # weeks ago
+    b = dict(id='pid 4242', name='build', pid=4242, since=99999.0, log=str(log))
+    assert status._shell_log(b, follow=True, quiet=True) == 0
+
+
+def test_config_export_writes_settings_only(tmp_path, monkeypatch):
+    import json
+    from vf import config
+    monkeypatch.setenv('VF_DEBUG', '1')
+    monkeypatch.setenv('VF_CONFIG_FILE', str(tmp_path / 'c.json'))
+    out = tmp_path / 'x.json'
+    assert config.main(['export', str(out)]) == 0
+    assert 'VF_DEBUG' not in json.loads(out.read_text())

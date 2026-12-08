@@ -360,7 +360,8 @@ def main(argv):
         dst = a.name or 'vf.settings.json'
         try:
             with open(dst, 'w', encoding='utf-8') as f:
-                json.dump({n: v for n, v, s, d, g, h in rows() if n != 'VF_CONFIG_FILE'}, f, indent=1, sort_keys=True)
+                json.dump({n: v for n, v, s, d, g, h in rows() if n in NAMES and n != 'VF_CONFIG_FILE'}, f, indent=1,
+                          sort_keys=True)   # settings only: VF_CWD, VF_DEBUG and job variables are no settings
         except OSError as e:
             raise ui.UsageError(f'cannot write {os.path.abspath(dst)}: {e.strerror} (does its folder exist?)')
         ui.ok(f'{len(rows())} settings exported to {os.path.abspath(dst)}')

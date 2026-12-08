@@ -1,6 +1,16 @@
 # videoforge changelog
 
 ## Unreleased
+- Review 31i (eighth scoring round). **One-time cost: every render segment re-renders once** (spec.resolve, which
+  the renderer reaches, now finds layer patterns such as `assets/seq/*.png` next to series.yaml); AI clips, voices,
+  key frames and K6 finishing are reused. `vf cut` gives the series outro (and intro) the episode's own
+  `watermark: {text: ...}`, splits a cold open half a frame before the next shot (one frame of it showed before the
+  intro), and notes that a finished intro video keeps its own mark. Layer values the layout cannot read (`x: center`),
+  a flat `flash: [t, k]` and a non-numeric dialogue `dur` stop `vf lint` and the build before the voices, naming the
+  shot; `captions: {yt: ...}` also sets yt4k. Thermal guard: a job paused for a lost sensor is still killed at
+  VF_TEMP_CRIT / after VF_TEMP_HOT_MIN. `vf wait` / `vf logs` with no job take a running terminal build; a reused
+  pid's old record no longer reads as a kill; `vf config export` writes settings only; MCP `job_status` finds a
+  terminal build by its pid.
 - Review 31h (seventh scoring round). Spec: `music.start` / `duck_db`, dialogue and voice `gain_db` must be numbers;
   an image / video / sprite layer without `src` and a text layer without `text` are errors; an unknown format under
   `captions:` is an error; `transition: {dur: null}` is a hard cut (it crashed the render). CLI: `vf wait` / `vf logs`

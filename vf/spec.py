@@ -3,7 +3,7 @@
 Any layer value may be a constant or keyframes [[t, value], ...] (seconds from shot start, eased in/out).
 Any layer may carry per-format overrides: `yt: {...}` / `short: {...}` merged over its base settings.
 """
-import copy, glob, math, os
+import copy, glob, math, os, re
 import yaml
 
 FORMATS = {
@@ -41,10 +41,14 @@ def _isnum(v):
 
 
 def _caps(x):
-    """`captions:` as written -> {fmt: style}. false / off / none (all formats or one) = no captions."""
+    """`captions:` as written -> {fmt: style}. false / off / none (all formats or one) = no captions. yt4k follows yt
+    unless it is named (as layers do)."""
     off = lambda v: v is False or v is None or (isinstance(v, str) and v.lower() in ('off', 'none', 'false'))
     if isinstance(x, dict):
-        return {k: 'none' if off(v) else v for k, v in x.items()}
+        d = {k: 'none' if off(v) else v for k, v in x.items()}
+        if 'yt' in d and 'yt4k' not in d:
+            d['yt4k'] = d['yt']
+        return d
     if x is None:
         return None
     if off(x):
@@ -222,6 +226,14 @@ def load(episode_path):
     for who, v in (spec['voices'] or {}).items():
         if isinstance(v, dict) and v.get('gain_db') is not None and not _isnum(v['gain_db']):
             problems.append(f"voices.{who}: `gain_db` must be a number, not {v['gain_db']!r}")
+    for s in spec['shots']:   # flash: [[t, strength], ...] (one flat pair crashed the render)
+        fl = s.get('flash')
+        if fl is not None and not (isinstance(fl, list) and all(isinstance(p, (list, tuple)) and len(p) == 2
+                                                                  and all(_isnum(v) for v in p) for p in fl)):
+            problems.append(f"shot {s['id']}: flash must be a list of [time, strength] pairs, e.g. [[0.5, 0.8]]")
+    for i, d in enumerate(spec['dialogue']):
+        if isinstance(d, dict) and d.get('dur') is not None and not _isnum(d['dur']):
+            problems.append(f"dialogue line {i + 1}: `dur` must be a number of seconds, not {d['dur']!r}")
     for fmt in spec['captions']:
         if fmt not in FORMATS:   # `captions: {youtube: none}` was accepted and did nothing
             problems.append(f"captions.{fmt}: unknown format (one of {', '.join(FORMATS)})")
@@ -276,12 +288,13 @@ _VOICE_FX = (None, False, 'phone', 'radio', 'room')   # vf/audio.py voice_fx
 
 
 def resolve(spec, p):
-    """Paths in specs are relative to the episode folder, then the series folder."""
+    """Paths in specs are relative to the episode folder, then the series folder (patterns too: `*`, `%04d`)."""
     if p is None or os.path.isabs(p):
         return p
+    pat = any(c in p for c in '*%')
     for base in (spec['root'], spec['series_dir']):
         q = os.path.normpath(os.path.join(base, p))
-        if os.path.exists(q) or any(c in p for c in '*%'):
+        if os.path.exists(q) or (pat and glob.glob(re.sub(r'%0?\d*d', '*', q))):
             return q
     return os.path.normpath(os.path.join(spec['root'], p))
 

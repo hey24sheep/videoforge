@@ -239,14 +239,23 @@ def layout(spec, formats=LAYOUT_FORMATS):
     out = []
     try:
         sp = dict(spec, _captions=captions.build(spec))   # captions timed from the voice files there are, else estimated
-        for fmt in formats:
-            if fmt not in SAFE:
+    except Exception as e:   # a dialogue value the caption timing cannot read: the build stops on it after the voices
+        return [('error', 'dialogue', f'captions cannot be timed: {type(e).__name__}: {e} (check `at` / `dur` / `text`)')]
+    for fmt in formats:
+        if fmt not in SAFE:
+            continue
+        for s in spec['shots']:   # one shot at a time, so a bad value names its shot
+            q = QC(dict(sp, shots=[s]), fmt)
+            try:
+                q.layout()
+            except (ValueError, TypeError, KeyError) as e:   # a layer value the renderer cannot read either
+                out.append(('error', s['id'], f'a text layer value cannot be read: {type(e).__name__}: {e} '
+                                              '(numbers for x, y, size, at, until; a colour like #ffffff)'))
                 continue
-            q = QC(sp, fmt)
-            q.layout()
+            except Exception as e:   # a font or layer lint cannot draw: say so, the build still checks
+                out.append(('warn', s['id'], f'safe-area check not run: {type(e).__name__}: {e}'))
+                continue
             out += [(i['severity'], i['where'], i['msg']) for i in q.items]
-    except Exception as e:   # a font or layer lint cannot draw: say so, the build still checks
-        out.append(('warn', 'layout', f'safe-area check not run: {type(e).__name__}: {e}'))
     return out
 
 

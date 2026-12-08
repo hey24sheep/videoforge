@@ -782,9 +782,10 @@ class Guard:
                 what = ("no temperature sensor readable" if hi is None else
                         f"sensor {', '.join(missing)} unreadable (others: {describe(t)})")
                 self._pause(f"{what} for {self.blind} polls (fail closed)")
-            if hi is None or self.paused:   # never resume while a sensor is missing
+            if hi is None:
                 return L['poll']
-            # not paused yet: the sensors that still read keep the limits below in force
+            # the sensors that still read keep the kill limits below in force, paused or not (a job paused for a
+            # lost sensor was never killed at 88 C); it is not resumed while one is missing
         else:
             self.blind = 0
         # warm: read every VF_TEMP_FAST_POLL s (a 10 s poll let a CPU spike pass 80 C between two reads)
@@ -809,7 +810,7 @@ class Guard:
             st['last_note'] = max(st['last_note'], self.paused[0])
             if hi >= L['max'] and self.over_since is None:
                 self.over_since = now
-            if hi <= L['resume']:
+            if hi <= L['resume'] and not missing:   # never resume while a sensor is missing
                 self._resume(t)
             elif now - st['last_note'] > 300:
                 st['last_note'] = now
