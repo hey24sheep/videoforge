@@ -105,3 +105,9 @@ def test_generator_cam_false_locks_and_first_shot_transition_warns():
     spec = _spec([first, second])
     assert _has(spec, 'first shot is ignored', level='warn')
     assert not _has(spec, 'first shot is ignored', sid='s2')
+
+
+def test_first_shot_cut_needs_no_warning():
+    for tr in (dict(type='cut'), dict(type='cut', dur=0.5)):
+        assert not _has(_spec([_shot(extra=dict(transition=tr))]), 'first shot is ignored')
+    assert not _has(_spec([_shot()]), 'first shot is ignored')
