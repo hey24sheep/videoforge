@@ -77,7 +77,7 @@ def _key_spec(clip, reason):
                 gen=dict(keyframe='a room', seed=3, _image='kf.png',
                          _take=dict(seed=3, clip=clip, unjudged=True, flags=[f'unjudged: {reason}']),
                          _kf_pick=dict(chosen=1), _cast_r0=['c.png']))
-    return dict(shots=[shot], look={}, fonts={}, _captions={})
+    return dict(root='/ep', series_dir='/s', shots=[shot], look={}, fonts={}, _captions={})
 
 
 def test_shot_key_ignores_build_records_but_not_the_clip():

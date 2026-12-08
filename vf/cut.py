@@ -86,10 +86,41 @@ def _size(p):
         return None
 
 
+def _has_audio(p):
+    r = subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=index',
+                        '-of', 'csv=p=0', p], capture_output=True, text=True)
+    return bool(r.stdout.strip())
+
+
+def _part_dur(part):
+    """Seconds a joined part lasts: its -t, or the file minus its -ss."""
+    path, args = part if isinstance(part, tuple) else (part, [])
+    a = dict(zip(args[::2], args[1::2]))
+    if '-t' in a:
+        return float(a['-t'])
+    return _dur(path) - float(a.get('-ss', 0))
+
+
 def _dur(p):
     r = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', p],
                        capture_output=True, text=True)
     return float(r.stdout.strip())
+
+
+def _join(parts, W, H, full, log=print):
+    """Join the parts (paths, or (path, input args)) into one file; a part with no audio gets silence."""
+    n = len(parts)
+    fit = f'scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,setsar=1'
+    silent = [not _has_audio(p[0] if isinstance(p, tuple) else p) for p in parts]  # e.g. a title with no music
+    fc = ';'.join(f'[{i}:v]{fit},fps=60,format=yuv420p[v{i}]' for i in range(n)) + ';' + ''.join(
+        f'anullsrc=r=48000:cl=stereo,atrim=duration={_part_dur(parts[i]):.3f}[s{i}];' for i in range(n) if silent[i]) + \
+        ''.join(f'[v{i}][{"s" if silent[i] else ""}{i}{"" if silent[i] else ":a"}]' for i in range(n)) + \
+        f'concat=n={n}:v=1:a=1[v][a]'
+    log(f'=== join {n} part(s) -> {full}')
+    inputs = sum([(list(p[1]) + ['-i', p[0]]) if isinstance(p, tuple) else ['-i', p] for p in parts], [])
+    subprocess.run(['ffmpeg', '-v', 'error', '-y'] + inputs +
+                   ['-filter_complex', fc, '-map', '[v]', '-map', '[a]'] + enc.join() + [
+                    '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', full], check=True)
 
 
 def cut(episode_yaml, skip_build=False, no_check=False, phone_mb=28.0, log=print, formats=('short',)):
@@ -175,15 +206,7 @@ def cut(episode_yaml, skip_build=False, no_check=False, phone_mb=28.0, log=print
             ok = subprocess.run([PY, '-m', 'vf', 'check', episode_yaml, '--video', main]).returncode == 0
         # short keeps the old name (<...>_FULL.mp4); other formats add their own
         full = os.path.join(root, 'out', f'{name}_{tag}{title}_FULL' + ('' if fmt == 'short' else f'_{fmt}') + '.mp4')
-        n = len(parts)
-        fit = f'scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,setsar=1'
-        fc = ';'.join(f'[{i}:v]{fit},fps=60,format=yuv420p[v{i}]' for i in range(n)) + ';' + \
-             ''.join(f'[v{i}][{i}:a]' for i in range(n)) + f'concat=n={n}:v=1:a=1[v][a]'
-        log(f'=== join {n} part(s) -> {full}')
-        inputs = sum([(list(p[1]) + ['-i', p[0]]) if isinstance(p, tuple) else ['-i', p] for p in parts], [])
-        subprocess.run(['ffmpeg', '-v', 'error', '-y'] + inputs +
-                       ['-filter_complex', fc, '-map', '[v]', '-map', '[a]'] + enc.join() + [
-                        '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', full], check=True)
+        _join(parts, W, H, full, log)
         dur = _dur(full)
         kbps = int(min(4000, max(500, (phone_mb * 8 * 1024 * enc.phone_overshoot()) / dur - 128)))
         phone = full[:-4] + '_phone.mp4'

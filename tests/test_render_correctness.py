@@ -165,3 +165,17 @@ def test_cut_refuses_a_stale_render(tmp_path, monkeypatch):
         cut._build(str(ep / 'episode.yaml'), ['short'], lambda m: None)
     os.utime(old, None)   # a build that rewrote it
     assert cut._build(str(ep / 'episode.yaml'), ['short'], lambda m: None) == {'short': str(old)}
+
+
+def test_render_key_does_not_depend_on_cwd_or_cast_records(tmp_path, monkeypatch):
+    os.makedirs(tmp_path / 'ep' / 'assets')
+    (tmp_path / 'ep' / 'assets' / 'bg.png').write_bytes(b'png')
+    spec = _spec(tmp_path / 'ep', [dict(dur=1.0, layers=[dict(type='image', src='assets/bg.png')])])
+    monkeypatch.chdir(tmp_path)
+    a = _key(spec, 0)
+    monkeypatch.chdir(tmp_path / 'ep')   # assets/bg.png now also exists relative to the cwd
+    assert _key(spec, 0) == a
+    spec['shots'][0]['gen'] = dict(prompt='x', _cast=dict(chosen=str(tmp_path / 'c1.png'), scores=[0.5]))
+    b = _key(spec, 0)
+    spec['shots'][0]['gen']['_cast'] = dict(chosen=str(tmp_path / 'c2.png'), scores=[0.7])
+    assert _key(spec, 0) == b

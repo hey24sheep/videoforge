@@ -236,3 +236,17 @@ def test_apply_off_windows_says_where_files_went(gcenv):
     msg = logs[-1]
     assert 'Recycle Bin has no room' not in msg and 'no Recycle Bin on this system' in msg
     assert os.path.join(str(gcenv), '_trash') in msg and 'moved 1 unused file(s)' in msg
+
+
+def test_stray_leftovers_of_a_kept_clip_are_collected(gcenv):
+    """A hard-killed make leaves <kept>.part.mp4 / <kept>.<pid>...tmp.mp4 beside the kept clip: not its sidecars."""
+    now = time.time()
+    ep = _episode(gcenv, 'series/s/ep01')
+    d = fhash.cache_dir('k6')
+    kept = _f(os.path.join(d, 'key.mp4'), 0, now)
+    _manifest(ep, [kept], now)
+    for n in ('key.mp4.part.mp4', 'key.mp4.12t34r5678ab.tmp.mp4'):
+        p = _f(os.path.join(d, n), 0, now)
+        os.utime(p, (now - 7200, now - 7200))
+    _f(os.path.join(d, 'key.mp4.qc.json'), 40, now)   # a real sidecar stays
+    assert _junk(now) == {'key.mp4.part.mp4', 'key.mp4.12t34r5678ab.tmp.mp4'}

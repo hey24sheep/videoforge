@@ -104,3 +104,15 @@ def test_framecheck_default_pick_keeps_a_title_with_phone(tmp_path):
     _touch(d / 'out', ['the_phone_booth_yt.mp4', 'Demo_ep01_ThePhoneBooth_FULL_yt.mp4',
                        'Demo_ep01_ThePhoneBooth_FULL_yt_phone.mp4'])
     assert os.path.basename(framecheck._video(str(d / 'episode.yaml'), None)) == 'the_phone_booth_yt.mp4'
+
+
+def test_join_gives_a_part_without_audio_silence(tmp_path):
+    talk, title = tmp_path / 'talk.mp4', tmp_path / 'title.mp4'
+    _clip(talk, ['red'])
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=blue:s=160x90:r=30:d=0.5',
+                    '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', str(title)], check=True)
+    assert not C._has_audio(str(title)) and C._has_audio(str(talk))
+    out = tmp_path / 'full.mp4'
+    C._join([str(title), str(talk), (str(talk), ['-ss', '0.2'])], 160, 90, str(out), log=lambda m: None)
+    assert C._has_audio(str(out))
+    assert abs(C._dur(str(out)) - 1.3) < 0.15

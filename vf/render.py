@@ -74,20 +74,37 @@ def watermark(spec):
                 anchor=(1.0, 1.0), x=1 - m, y=1 - m, margin=m)
 
 
-def _keyed_shot(s):
+def _keyed_shot(s, spec=None):
     """The shot without build records in `gen` (`_take` holds QC reasons and judge errors with pids, `_kf_pick`,
-    `_cast_*`): no pixel depends on them. The chosen clip still keys the shot through its video layer's `src`."""
+    `_cast`, `_cast_*`): no pixel depends on them. The chosen clip still keys the shot through its video layer's `src`.
+    With spec, layer paths are resolved against the episode, so the key does not depend on the process cwd."""
     g = s.get('gen')
-    if not isinstance(g, dict) or not any(k in ('_take', '_kf_pick') or k.startswith('_cast_') for k in g):
-        return s
-    return dict(s, gen={k: v for k, v in g.items() if not (k in ('_take', '_kf_pick') or k.startswith('_cast_'))})
+    if isinstance(g, dict) and any(_build_rec(k) for k in g):
+        s = dict(s, gen={k: v for k, v in g.items() if not _build_rec(k)})
+    if spec is not None and s.get('layers'):
+        s = dict(s, layers=[_abs_layer(spec, L) for L in s['layers']])
+    return s
+
+
+def _build_rec(k):
+    return k in ('_take', '_kf_pick', '_cast') or k.startswith('_cast_')
+
+
+def _abs_layer(spec, L):
+    if not isinstance(L, dict):
+        return L
+    out = {f: resolve(spec, v) if f in ('src', 'mask', 'depth') and isinstance(v, str) else v for f, v in L.items()}
+    for f in FORMATS:
+        if isinstance(out.get(f), dict):
+            out[f] = _abs_layer(spec, out[f])
+    return out
 
 
 def shot_key(spec, i, fmt):
     """Everything that decides shot i's pixels in format fmt (the previous shot too when it transitions in)."""
     s = spec['shots'][i]
     caps = spec['_captions'].get(fmt, {})
-    k = dict(shot=_keyed_shot(s), look=spec['look'], fonts=spec['fonts'], captions=caps.get(s['id']))
+    k = dict(shot=_keyed_shot(s, spec), look=spec['look'], fonts=spec['fonts'], captions=caps.get(s['id']))
     wm = watermark(spec)
     if wm:
         k['watermark'] = wm
@@ -95,7 +112,7 @@ def shot_key(spec, i, fmt):
     if cam:
         k['camera'] = cam
     if i > 0 and (s.get('transition') or {}).get('dur', 0) > 0:
-        k['prev'] = _keyed_shot(spec['shots'][i - 1])
+        k['prev'] = _keyed_shot(spec['shots'][i - 1], spec)
         pcam = camera.settings(spec, spec['shots'][i - 1])
         if pcam:
             k['prev_camera'] = pcam

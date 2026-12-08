@@ -204,16 +204,16 @@ def plan(log=print, now=None):
 
     def consider(p):
         n = _norm(p)
-        if n in keep or any(n.startswith(k + '.') for k in _prefixes(n, keep)):
-            return  # kept, or a sidecar (<file>.qc.json ...) of a kept file
         try:
             st = os.stat(p)
         except OSError:
             return
-        if STRAY.search(p):
+        if STRAY.search(p):   # before the keep test: <kept>.part.mp4 / <kept>.<pid>...tmp.mp4 are not sidecars
             if st.st_mtime < now - 3600:
                 junk.append((p, st.st_size))   # crash leftovers after 1 h
             return
+        if n in keep or any(n.startswith(k + '.') for k in _prefixes(n, keep)):
+            return  # kept, or a sidecar (<file>.qc.json ...) of a kept file
         if recent(st.st_mtime):
             return  # used/written within the grace period, or after the newest manifest (a build in progress)
         junk.append((p, st.st_size))

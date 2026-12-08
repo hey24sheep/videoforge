@@ -656,3 +656,11 @@ def test_zimage_precision_is_validated():
         image._prec('int9')
     with pytest.raises(ValueError):
         image._prec('FP8')
+
+
+@pytest.mark.parametrize('key', ['lip_sync', 'lipsync'])
+def test_lip_synced_shots_do_not_fail_qc_for_mouth_motion(key):
+    from vf import stages
+    spec = dict(gen={}, shots=[])
+    s = dict(gen={'keyframe': 'a woman at a desk', 'motion': 'she speaks', key: True})
+    assert stages.qc_hints(spec, s)['faces_speaking']

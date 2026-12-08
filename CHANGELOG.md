@@ -1,6 +1,12 @@
 # videoforge changelog
 
 ## Unreleased
+- `vf cut` joins a part with no audio track (a title or episode with no voice, music or sound) with silence; before,
+  ffmpeg failed after every build had run.
+- A K6 shot with `gen: {lipsync: true}` is no longer re-rolled for moving its mouth (only `lip_sync:` was read).
+- Render keys resolve layer paths against the episode, so a build started from the episode folder and one started from
+  the repo root share segments; the cast record (`_cast`) is left out of the key. Segments re-render once.
+- `vf gc` collects crash leftovers (`<clip>.part.mp4`, `<clip>.<pid>...tmp.mp4`) next to a kept clip.
 - `vf build` exits 1 when a QC error stops a format's final file (before, it exited 0, so jobwatch and MCP reported
   the job done). `vf cut` also refuses a render older than its own build instead of releasing the previous one.
 - The episode / series / style `camera:` default is part of each shot's render key: changing it re-renders the shots

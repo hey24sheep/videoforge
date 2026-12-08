@@ -226,7 +226,7 @@ def qc_hints(spec, s):
     text = ' '.join(str(g.get(k, '')) for k in ('keyframe', 'motion')).lower()
     h = dict(locked=True, people=bool(re.search(_HINT_WORDS['people'], text)),
              smoke=bool(re.search(_HINT_WORDS['smoke'], text)), water=bool(re.search(_HINT_WORDS['water'], text)),
-             faces_speaking=bool(g.get('lip_sync')))
+             faces_speaking=bool(g.get('lip_sync') or g.get('lipsync') or g.get('talk')))
     if profile_of(spec, dict((spec.get('gen') or {}), **g)) == 'k6':
         h['skip_start'] = K6_SKIP  # these frames are cut from the edit, so QC must not re-roll for them
     h.update(g.get('qc') or {})
@@ -633,7 +633,7 @@ def generate(spec, formats, log=print, retries=None):
             sp_new = max(0.6, span / s['dur'])
             log(f"    {s['id']}: clip covers {span:.2f}s of a {s['dur']:.2f}s shot -> speed {sp:.2f} -> {sp_new:.2f}")
             g['speed'] = sp = sp_new
-        if jobs[i].get('profile') == 'k6':  # lip-sync -> denoise -> exposure -> NVIDIA frame gen -> 4x RTX VSR
+        if jobs[i].get('profile') == 'k6':  # lip-sync -> denoise -> exposure -> NVIDIA frame gen -> RTX VSR upscale (VF_UP)
             from . import k6
             from .interp import target_fps
             ft = round(target_fps(spec.get('fps', 60), sp), 4)
