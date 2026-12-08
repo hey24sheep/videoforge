@@ -1,3 +1,5 @@
+# The README showreel. Its music (music/pick.wav) is an ACE-Step 1.5 track made from music/jobs.json and is not in
+# git (*.wav): put your own track there, or use a synth source (src: "synth:drone?root=A1"), before building.
 title: videoforge showreel
 release:
   wrap: false

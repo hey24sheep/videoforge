@@ -73,8 +73,9 @@ _NUMBERED = re.compile(r'%0?\d*d')   # f%04d.png: a numbered frame sequence
 
 
 def is_pattern(path):
-    """A frame pattern: `*`, `?` or a printf number (`f%04d.png`)."""
-    return any(c in path for c in '*?') or bool(_NUMBERED.search(path))
+    """A frame pattern: `*`, `?` or a printf number (`f%04d.png`); a file that exists under that very name
+    (`teaser_100%done.mp4`) is a file."""
+    return (any(c in path for c in '*?') or bool(_NUMBERED.search(path))) and not os.path.isfile(path)
 
 
 def vglob(pattern):

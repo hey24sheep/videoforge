@@ -50,7 +50,7 @@ def _norm(p):
 
 def _episodes():
     """episode.yaml files under series/ at any depth (nested intro/outro episodes too)."""
-    return sorted(glob.glob(os.path.join(ROOT, 'series', '**', 'episode.yaml'), recursive=True))
+    return sorted(glob.glob(os.path.join(glob.escape(ROOT), 'series', '**', 'episode.yaml'), recursive=True))
 
 
 _WIN_ABS = re.compile(r'^[A-Za-z]:[\\/]')
@@ -88,7 +88,7 @@ def _yaml_paths(yamls=None):
     its parent (the series folder), the repo or the cache root (picks.yaml src/raw of a pinned take)."""
     keep = set()
     if yamls is None:
-        yamls = glob.glob(os.path.join(ROOT, 'series', '**', '*.yaml'), recursive=True)
+        yamls = glob.glob(os.path.join(glob.escape(ROOT), 'series', '**', '*.yaml'), recursive=True)
     for y in yamls:
         try:
             txt = open(y, encoding='utf-8', errors='ignore').read()
@@ -181,7 +181,7 @@ def plan(log=print, now=None):
                     f'{unknown[0]} in {where}): the repo or the cache moved, or VF_GLOBAL_CACHE changed, so gc '
                     f'cannot tell which files they protect. Rebuild those episodes (every format), then remove the old '
                     f'manifests named here, or point VF_GLOBAL_CACHE back')
-    yamls = set(glob.glob(os.path.join(ROOT, 'series', '**', '*.yaml'), recursive=True))
+    yamls = set(glob.glob(os.path.join(glob.escape(ROOT), 'series', '**', '*.yaml'), recursive=True))
     for ep in roots.values():
         yamls |= set(glob.glob(os.path.join(glob.escape(ep), '**', '*.yaml'), recursive=True))
         yamls |= set(glob.glob(os.path.join(glob.escape(os.path.dirname(ep)), '*.yaml')))

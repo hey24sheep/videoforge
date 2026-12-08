@@ -1386,3 +1386,28 @@ def test_round_31u_numbered_patterns_everywhere_image_from_image_smoke_ink_text_
     errs = [(str(w), m) for lvl, w, m in lint.lint(s, formats=()) if lvl == 'error']
     assert not [m for w, m in errs if w == 'b'] and any('image layer reads one image' in m for w, m in errs
                                                         if w.startswith('i'))
+
+
+def test_round_31v_percent_names_octal_float_text_gc_brackets(tmp_path, monkeypatch):
+    import os
+    import pytest
+    from vf import gc, layers, lint, spec
+    f = tmp_path / 'teaser_100%done.mp4'
+    f.write_bytes(b'x')
+    assert not layers.is_pattern(str(f)) and layers.is_pattern(str(tmp_path / 'f%04d.png'))
+    ep = _ep2(tmp_path / 'x', shots=[dict(id='a', dur=2, layers=[dict(type='image', src='sale_50%discount.png'),
+                                                                  dict(type='text', text='x')])])
+    open(os.path.join(os.path.dirname(ep), 'sale_50%discount.png'), 'wb').write(b'x')
+    doc = open(ep).read().replace("text: x", "text: 0700")
+    open(ep, 'w').write(doc)
+    s = spec.load(ep)
+    assert s['shots'][0]['layers'][1]['text'] == '0700'
+    assert not [m for lvl, w, m in lint.lint(s, formats=()) if lvl == 'error']
+    open(ep, 'w').write(doc.replace("text: '0700'", "text: 4.50").replace('text: 0700', 'text: 4.50'))
+    with pytest.raises(Exception, match='put it in quotes'):
+        spec.load(ep)
+    root = tmp_path / 'repo [v2]'
+    (root / 'series' / 's' / 'e').mkdir(parents=True)
+    (root / 'series' / 's' / 'e' / 'episode.yaml').write_text('{}')
+    monkeypatch.setattr(gc, 'ROOT', str(root))
+    assert gc._episodes() == [str(root / 'series' / 's' / 'e' / 'episode.yaml')]

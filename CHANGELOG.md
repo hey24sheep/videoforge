@@ -50,6 +50,10 @@
   `vglob`): sprites and image-layer checks, the segment cache key (edited frames re-render), RGBA frames. An
   `image_from:` chain that ends at a supplied `image:` reads its motion prompt for the smoke / wet checks (a false
   error). `gen.ink` text YAML reads as a date or number is kept as written; as true / false it is an error.
+- Review 31v. A real file named with `%` (`teaser_100%done.mp4`) is a file, not a frame pattern. Unquoted `0700`
+  stays "0700" (YAML 1.1 read octal 448); a text written as a number with trailing zeros (`text: 4.50`) is an error
+  that asks for quotes (it drew 4.5). `vf gc` finds the episodes when the repo path holds a `[`. The README
+  showreel's episode says where its music file comes from.
 - Review 31l (eleventh scoring round). A text layer YAML reads as something else is fixed at load: `text: 11:45`
   stays "11:45" (YAML 1.1 read it as the number 705; episode and series files now load without base-60 numbers),
   `text: 2026-01-01` stays the date as written, and `text: NO` / `YES` / `ON` / `OFF` is an error that says to quote

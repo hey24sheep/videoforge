@@ -453,7 +453,7 @@ def _value_problems(spec):
                 from .layers import is_pattern as _is_pattern
                 for f in ('mask', 'depth'):   # one still per layer: the renderer reads a single file
                     p = v.get(f)
-                    if isinstance(p, str) and _is_pattern(p):
+                    if isinstance(p, str) and _is_pattern(resolve(spec, p) if spec.get('root') else p):
                         out.append((where, f'`{f}` must be one image file, not a pattern ({p})'))
                     elif isinstance(p, str) and spec.get('root') and not os.path.exists(resolve(spec, p)):
                         out.append((where, f'missing {f} file {p}'))
@@ -462,7 +462,7 @@ def _value_problems(spec):
                         os.path.splitext(p)[1].lower() in _VIDEO_EXT:
                     out.append((where, f'{p} is a video: use `type: video` for a clip' + (
                         '' if L.get('type') == 'image' else ' (a sprite reads one image, a frame folder or a pattern)')))
-                elif L.get('type') == 'image' and isinstance(p, str) and (_is_pattern(p) or (
+                elif L.get('type') == 'image' and isinstance(p, str) and (_is_pattern(resolve(spec, p) if spec.get('root') else p) or (
                         spec.get('root') and os.path.isdir(resolve(spec, p)))):
                     out.append((where, f'an image layer reads one image file, not {p}: use `type: video` or '
                                        '`type: sprite` for a frame folder or pattern'))

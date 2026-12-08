@@ -123,8 +123,9 @@ class _Loader(yaml.SafeLoader):
     """YAML without base-60 numbers: `text: 11:45` stays "11:45" (YAML 1.1 read it as 705)."""
 
 
-_Loader.yaml_implicit_resolvers = {
-    k: [(tag, re.compile(r'(?!.*:)(?:' + rx.pattern + ')', rx.flags)
+_Loader.yaml_implicit_resolvers = {   # no base-60 numbers; no octal `0700` (448): both stay strings
+    k: [(tag, re.compile(r'(?!.*:)' + (r'(?![-+]?0[0-7_]+$)' if tag == 'tag:yaml.org,2002:int' else '') +
+                         '(?:' + rx.pattern + ')', rx.flags)
          if tag in ('tag:yaml.org,2002:int', 'tag:yaml.org,2002:float') else rx) for tag, rx in v]
     for k, v in yaml.SafeLoader.yaml_implicit_resolvers.items()}
 
@@ -219,7 +220,10 @@ def load(episode_path):
             v = L.get('text')
             if isinstance(v, bool):   # `text: NO` / YES / ON / OFF: YAML reads a bare word as true/false
                 problems.append(f"{where}: YAML read the text as {v}: put it in quotes, e.g. text: \"NO\"")
-            elif isinstance(v, (int, float)):   # `text: 1.50` stays as written only in quotes
+            elif isinstance(v, float):   # `text: 4.50` reads as 4.5: the trailing zero is gone before we see it
+                problems.append(f"{where}: YAML read the text as the number {v}: put it in quotes to keep it as "
+                                f"written, e.g. text: \"{v}0\"")
+            elif isinstance(v, int):
                 L['text'] = str(v)
             elif isinstance(v, (datetime.date, datetime.datetime)):   # `text: 2026-01-01`
                 L['text'] = v.isoformat()
@@ -229,7 +233,7 @@ def load(episode_path):
             for v in [L] + [L.get(f) or {} for f in FORMATS]:
                 p = v.get('src')
                 from .layers import is_pattern
-                if p and not (_glob(spec, p) if is_pattern(p) else os.path.exists(resolve(spec, p))):
+                if p and not (os.path.exists(resolve(spec, p)) or is_pattern(p) and _glob(spec, p)):
                     problems.append(f"shot {s['id']} layer {j + 1} ({L.get('type')}): missing file {p}"
                                     + (' (the pattern matches no file)' if any(c in p for c in '*?') else ''))
     for fmt, cs in spec['captions'].items():   # an unknown style rendered as subtitles without a word
