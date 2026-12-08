@@ -32,8 +32,9 @@ shots:
     engine: fastwan
     seed: 11
     motion: >-
-      a typed film script page lies on a dark walnut desk, tiny paper houses, trees and street lamps fold up out of
-      the page into a little town, warm desk-lamp light, soft pink and violet rim light, crisp paper texture
+      a still life on an empty dark walnut desk: a typed film script page lies flat, tiny paper houses, trees and street
+      lamps fold up out of the page into a little town, warm desk-lamp light, soft pink and violet rim light, crisp
+      paper texture
 - id: set
   dur: 3.2
   transition: {type: fade, dur: 0.35}
