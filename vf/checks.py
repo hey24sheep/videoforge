@@ -17,6 +17,11 @@ check:
                  the floating one, 3 false alarms (a lamp on a wall, a lamp on a crate), so it flags for a human look:
                  out/prop_review.jpg holds a frame of every flagged shot.
   - loudness     (WARN) integrated LUFS and true peak of the whole video (ffmpeg ebur128): true peak > -1 dBTP warns.
+  - colour_jump  (WARN) mean Lab colour across a cut between two shots of one scene run moves > 10 dE (est).
+  - keyframe_colour (WARN) a keyframe > 8 dE from its scene's median keyframe colour (est; scenes of 3+ stills):
+                 the approved still is never changed, re-roll it (`vf pick keyframe`) or restage.
+                 Scene run = explicit `scene:` key, else consecutive gen shots with no card between, joined by
+                 `image_from` links (docs/design/smart-harness.md).
   Shot times come from out/timeline.json (the build writes it; vf/talk.py moves cut points), else the yaml.
 script-qa: Qwen3.5-9B answers a yes/no rubric about each script (vf/gen/scriptqa.py); a script must reach the mean of the
   reference script minus 0.25 (0-10 scale) to go on. Blind Opus + Sonnet critics (prompts/script_critic.md) are the second gate.
@@ -29,7 +34,8 @@ import numpy as np
 import yaml
 
 GATES = dict(dip_drop=0.18, dip_frames=14, frozen_run=6, frozen_diff=0.03, sync_frames=4, sync_conf=4.0,
-             script_margin=0.25, silent_mouth_ms=100)
+             script_margin=0.25, silent_mouth_ms=100,
+             colour_jump_de=10.0, keyframe_outlier_de=8.0)   # WARN only, estimates (calibrate on the GPU PC)
 TALK_PY = _venvs.python('talk')
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -46,9 +52,12 @@ def shots_of(yaml_path):
     for i, s in enumerate(ep.get('shots', [])):
         d = float(s.get('dur', 0))
         g = s.get('gen') or {}
+        tr = s.get('transition')
         out.append(dict(id=s.get('id', f'shot{i + 1:02d}'), start=t, end=t + d, allow_black=bool(s.get('allow_black')),
                         allow_dip=bool(s.get('allow_dip')), lipsync=bool(g.get('lipsync') or g.get('talk')),
-                        talk=bool(g.get('talk'))))
+                        talk=bool(g.get('talk')), gen=bool(g), scene=s.get('scene') or g.get('scene'),
+                        image_from=g.get('image_from'), image=g.get('image'),
+                        trans=float(tr.get('dur', 0) or 0) if isinstance(tr, dict) else 0.0))
         t += d
     tl = os.path.join(os.path.dirname(os.path.abspath(yaml_path)), 'out', 'timeline.json')
     if os.path.exists(tl):
@@ -70,7 +79,8 @@ def _check_dir():
 # keys held the shot only, so a fixed checker kept serving its old PASS/BLOCK).
 CHECKER_SRC = {'silent_mouth': ('tools/silent_mouth.py', 'tools/mouth_sync.py'),
                'syncnet': ('vf/gen/syncnet.py',),
-               'props': ('vf/gen/judge.py',)}
+               'props': ('vf/gen/judge.py',),
+               'colour': ('vf/checks.py',)}   # colour_jump + keyframe outliers: the per-frame Lab series lives here
 
 
 def _checker(gate, extra=''):
@@ -335,6 +345,125 @@ def loudness(video):
                 detail=f'{lufs} LUFS, true peak {peak} dBTP' + ('' if ok else ' (> -1 dBTP)'))
 
 
+def scenes(shots):
+    """{shot id: scene key} for the gen shots. An explicit `scene:` (shot or gen) wins; the other gen shots are
+    joined with their neighbours when no card (non-gen shot) or explicit-scene shot sits between, and with the shot
+    their `image_from` names."""
+    par = {}
+
+    def root(a):
+        while par[a] != a:
+            par[a] = par[par[a]]
+            a = par[a]
+        return a
+    gen = [s for s in shots if s.get('gen')]
+    for s in gen:
+        par[s['id']] = s['id']
+    explicit = {s['id']: str(s.get('scene') or (s['gen'] if isinstance(s['gen'], dict) else {}).get('scene') or '')
+                for s in gen}
+    prev = None
+    for s in shots:
+        sid = s.get('id')
+        if not s.get('gen') or explicit[sid]:
+            prev = None
+            continue
+        if prev:
+            par[root(sid)] = root(prev)
+        prev = sid
+    for s in gen:
+        src = s.get('image_from') or (s['gen'] if isinstance(s['gen'], dict) else {}).get('image_from')
+        if src in par and not explicit[s['id']] and not explicit[src]:
+            par[root(s['id'])] = root(src)
+    return {sid: ('scene:' + explicit[sid]) if explicit[sid] else 'run:' + root(sid) for sid in par}
+
+
+def _lab_mean(bgr):
+    import cv2
+    return cv2.cvtColor(bgr.astype(np.float32) / 255.0, cv2.COLOR_BGR2LAB).reshape(-1, 3).mean(0)
+
+
+def _colour_series(video):
+    """(fps, per-frame Lab mean [n, 3]) of a render at 96x96 (a colour mean needs no detail). Cached on the file's
+    content + this checker's code."""
+    import cv2
+    ck = _ckey('colour_v1', video, code=_checker('colour'))
+    got = _cget(ck)
+    if got:
+        return got['fps'], np.asarray(got['lab'], float)
+    cap = cv2.VideoCapture(video)
+    fps = cap.get(cv2.CAP_PROP_FPS) or 60.0
+    cap.release()
+    r = subprocess.run(['ffmpeg', '-v', 'error', '-i', video, '-an', '-vf', 'scale=96:96:flags=area', '-pix_fmt', 'bgr24',
+                        '-f', 'rawvideo', '-'], capture_output=True)
+    fr = np.frombuffer(r.stdout, np.uint8)
+    fr = fr[:len(fr) // (96 * 96 * 3) * 96 * 96 * 3].reshape(-1, 96, 96, 3)
+    lab = np.array([_lab_mean(f) for f in fr]).reshape(-1, 3)
+    if r.returncode == 0 and len(lab):
+        _cput(ck, dict(fps=fps, lab=lab.round(3).tolist()))
+    return fps, lab
+
+
+def colour(video, shots, root=None):
+    """colour_jump (WARN): Lab mean of the last 0.3 s of a shot vs the first 0.3 s of the next one, for adjacent shots
+    of one scene run (outside any transition). -> [dict(gate, shot, t, ok, warn, de, detail)]"""
+    sc = scenes(shots)
+    pairs = [(a, b) for a, b in zip(shots, shots[1:]) if a['id'] in sc and sc.get(b['id']) == sc[a['id']]]
+    if not pairs:
+        return []
+    fps, lab = _colour_series(video)
+    out = []
+    for a, b in pairs:
+        m = 0.1 + b.get('trans', 0.0)
+        ia = (int(round((a['end'] - m - 0.3) * fps)), int(round((a['end'] - m) * fps)))
+        ib = (int(round((b['start'] + m) * fps)), int(round((b['start'] + m + 0.3) * fps)))
+        if ia[0] < int(a['start'] * fps) or ib[1] > min(len(lab), int(b['end'] * fps)) or ia[1] <= ia[0]:
+            continue
+        de = float(np.linalg.norm(np.median(lab[ia[0]:ia[1]], 0) - np.median(lab[ib[0]:ib[1]], 0)))
+        ok = de <= GATES['colour_jump_de']
+        out.append(dict(gate='colour_jump', shot=b['id'], t=round(b['start'], 2), ok=ok, warn=True, de=round(de, 2),
+                        detail=f"colour across the cut from {a['id']}: dE {de:.1f}"
+                               + ('' if ok else f" (> {GATES['colour_jump_de']:g}, same scene: grade or re-roll)")))
+    return out
+
+
+def keyframe_outliers(shots, root):
+    """keyframe_colour (WARN): per scene of 3+ different keyframes, each keyframe's Lab mean vs the scene median.
+    Keyframes from out/shots.json (`_image`), else the shot's `gen.image`."""
+    import cv2
+    p = os.path.join(root, 'out', 'shots.json')
+    made = {}
+    try:
+        made = (json.load(open(p, encoding='utf-8')) or {}).get('shots') or {} if os.path.exists(p) else {}
+    except Exception:
+        pass
+    sc = scenes(shots)
+    groups = {}
+    for s in shots:
+        if s['id'] not in sc:
+            continue
+        img = (made.get(s['id']) or {}).get('_image') or s.get('image')
+        if img and not os.path.isabs(img):
+            img = os.path.join(root, img)
+        im = cv2.imread(img) if img and os.path.exists(img) else None
+        if im is None:
+            continue
+        lab = _lab_mean(cv2.resize(im, (96, 96), interpolation=cv2.INTER_AREA))
+        groups.setdefault(sc[s['id']], {})[os.path.abspath(img)] = (s, lab)
+    out = []
+    for g in groups.values():
+        if len(g) < 3:
+            continue
+        med = np.median([lab for _, lab in g.values()], 0)
+        for s, lab in g.values():
+            de = float(np.linalg.norm(lab - med))
+            ok = de <= GATES['keyframe_outlier_de']
+            out.append(dict(gate='keyframe_colour', shot=s['id'], t=round(s['start'], 2), ok=ok, warn=True,
+                            de=round(de, 2), detail=f'keyframe dE {de:.1f} from its scene median' + (
+                                '' if ok else f" (> {GATES['keyframe_outlier_de']:g}): re-roll it with "
+                                f"`vf pick {root} keyframe {s['id']} 1` or restage")))
+    return out
+
+
 def check(yaml_path, video=None, do_sync=True, log=print):
     root = os.path.dirname(os.path.abspath(yaml_path))
     if not video:
@@ -350,6 +479,10 @@ def check(yaml_path, video=None, do_sync=True, log=print):
     os.makedirs(os.path.join(root, 'out'), exist_ok=True)
     names = (_series_yaml(root).get('check_props') or []) if do_sync else []
     warns = (props(video, shots, names, os.path.join(root, 'out'), log) if names else []) + [loudness(video)]
+    try:   # report only: a colour measurement never blocks and never stops the check
+        warns += colour(video, shots, root) + keyframe_outliers(shots, root)
+    except Exception as e:
+        log(f'  colour checks skipped: {type(e).__name__}: {e}')
     log(f'[check] {os.path.basename(video)}: {len(shots)} shots')
     for f in flags:
         log(f"  FAIL {f['gate']:9s} {f['shot']:14s} {f['t']:6.2f}s  {f['detail']}")

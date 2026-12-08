@@ -65,7 +65,12 @@ not and the mouth drifted 440 ms. Never go back to the 20-step default: it spill
 - `vf check <episode.yaml>` (every rendered format; `--formats` narrows it): brightness dips (> 18 % and back within 14 frames), frozen frames, SyncNet
   lip-sync offset (|offset| <= 4 frames = 160 ms, confidence >= 4) on every lip-synced shot, open mouth without voice.
   Exit code 1 = BLOCK. WARN gates to look at yourself: floating props on talk shots (out/prop_review.jpg; series
-  `check_props`) and loudness (true peak > -1 dBTP).
+  `check_props`), loudness (true peak > -1 dBTP), colour jumps across a cut inside one scene run and keyframe colour
+  outliers within a scene (`scene:` shot key; else gen shots between cards, joined by `image_from`).
+  The build adds report-only notes per AI shot to out/clip_qc.json (`smart`): AI camera move, colour off the
+  keyframe or drifting, luma dips/pumping, no motion, structure wobble, identity curve. They never re-roll or fail;
+  `gen: {qc: {smart: false}}` or one group (`camera_move`, `colour`, `pump`, `motion`, `wobble`, `identity_curve`:
+  false) turns them off.
   A shot that really wants a dip says `allow_dip: true` (only when it was asked for).
 - Review harness for a revised cut against the approved base (`vf/qa.py`, qa-11): RAFT flicker/motion, director vote
   (Qwen3.5-9B), face-quality drop (VisualQuality-R1), blind Opus + Sonnet critics (optional), see [lab-notes/review_workflow.md](lab-notes/review_workflow.md).
