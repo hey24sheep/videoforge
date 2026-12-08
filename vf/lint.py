@@ -247,12 +247,19 @@ def _render_names(spec, s):
         t = L.get('type') if isinstance(L, dict) else None
         if not isinstance(t, str) or t not in layers.DRAW:
             out.append(('error', sid, f'layer type {t!r} is unknown; one of ' + ', '.join(sorted(layers.DRAW))))
+    c = s.get('camera')
+    if c is not None and c is not False and not isinstance(c, dict):   # camera.settings drops it: no move at all
+        out.append(('error', sid, f'camera: {c!r} is not a mapping (it would render with no move); write '
+                                  f"camera: {{move: {c if isinstance(c, str) else 'push_in'}}} or camera: false"))
     cam = camera.settings(spec, s) or {}
     mv = cam.get('move', 'none') or 'none'
     if not isinstance(mv, str) or mv not in camera.MOVES:
         out.append(('error', sid, f"camera move {cam['move']!r} is unknown; one of " + ', '.join(camera.MOVES)))
     tr = s.get('transition')
-    if isinstance(tr, dict) and (not isinstance(tr.get('type', 'fade'), str) or tr.get('type', 'fade') not in TRANSITIONS):
+    if tr is not None and not isinstance(tr, dict):   # the renderer reads it as a mapping: a late crash
+        out.append(('error', sid, f'transition: {tr!r} is not a mapping; write transition: '
+                                  f"{{type: {tr if isinstance(tr, str) else 'fade'}, dur: 0.5}}"))
+    elif isinstance(tr, dict) and (not isinstance(tr.get('type', 'fade'), str) or tr.get('type', 'fade') not in TRANSITIONS):
         out.append(('error', sid, f"transition type {tr['type']!r} is unknown (it would render as a hard cut); "
                                   'one of ' + ', '.join(TRANSITIONS)))
     return out
@@ -286,7 +293,7 @@ def lint(spec, formats=LAYOUT_FORMATS):
             m = next((mm for mm in re.finditer(GAIT, mot) if _is_gait(mot, mm)), None)
             if m:
                 out.append(('warn', sid, f'gait ("{m.group(0)}"): legs skate/blur at 480p. Restage: legs out of frame, '
-                                         'a static wide silhouette, or the move done by `camera: truck_*`'))
+                                         'a static wide silhouette, or the move done by `camera: {move: truck_left}` (or truck_right)'))
             m = re.search(HAND_ACTIONS, mot)
             if m:
                 out.append(('warn', sid, f'hand/prop action ("{m.group(0)}"): props teleport and hands melt in small '

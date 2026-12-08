@@ -2,7 +2,7 @@
 
 ## Unreleased
 - `vf lint` reports unknown layer types, camera moves and transition types (`cut`, `fade`, `dip`, `dip_white`,
-  `flash` are known) as errors (they failed only at the render
+  `flash` are known), and a `transition:` or `camera:` that is not a mapping, as errors (they failed only at the render
   stage, or an unknown transition cut hard); `vf cut` no longer stops when a hand-edited picks.yaml has a bad
   `released:` row. The CPU compositor's differences (no depth parallax, stronger grain) are documented.
 - `vf cut` pins released takes under `released:`, keyed by the clip job they released: a release for another

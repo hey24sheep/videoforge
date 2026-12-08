@@ -22,7 +22,7 @@ Series bible (characters, world, tone) if any: {bible}
 [DELIVER]
 1. Style choice + one-paragraph justification.
 2. Shot list of {n: 10-14} shots (each needs <= 5 s of AI clip; dur x speed <= 5), each with:
-   - id, dur, transition, and `camera:` (the move is made by the compositor, never by the video model):
+   - id, dur, transition (a mapping: `{type: cut|fade|dip|dip_white|flash, dur: 0.5}`), and `camera:` (a mapping) (the move is made by the compositor, never by the video model):
      {move: push_in|pull_out|pan_left|pan_right|tilt_up|tilt_down|truck_left|truck_right|drift|crash_zoom|
       dolly_zoom|orbit_left|orbit_right|rise|settle, amount: 0.03-0.12, handheld: 0-0.4, ease: io|out}
    - KEYFRAME prompt: the complete first frame. Every prop, light source, wet/dry/smoke state the motion will use

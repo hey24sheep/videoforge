@@ -66,3 +66,12 @@ def test_lint_names_match_the_reference_doc():
              [x.split('/')[0]] + [x.split('_')[0] + '_' + y for y in x.split('_', 1)[1].split('/')[1:]])}
     assert names == set(camera.MOVES)
     assert _has(_spec([_shot(extra=dict(layers=[dict(type=['gradient'])]))]), "layer type ['gradient']", level='error')
+
+
+def test_lint_reports_scalar_transition_and_camera():
+    """`transition: fade` crashed the render after voices and clips; `camera: truck_left` silently made no move"""
+    errs = _hits(_spec([_shot(extra=dict(transition='fade', camera='truck_left'))]), level='error')
+    assert any('transition: ' in m and 'not a mapping' in m for m in errs)
+    assert any('camera: ' in m and 'camera: {move: truck_left}' in m for m in errs)
+    ok = _shot(extra=dict(transition=None, camera=False))
+    assert not _has(_spec([ok]), 'not a mapping')
