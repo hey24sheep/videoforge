@@ -607,3 +607,72 @@ def test_mcp_start_parse_needs_jobwatch_own_line():
     import inspect
     from vf import mcp_server
     assert "r'^started (\\S+)', out, re.M" in inspect.getsource(mcp_server._job)
+
+
+def test_config_import_drops_a_stale_force_flag(tmp_path, monkeypatch):
+    import json
+    from vf import config
+    for k in list(os.environ):
+        if k.startswith('VF_TEMP_'):
+            monkeypatch.delenv(k)
+    f = tmp_path / 'c.json'
+    f.write_text(json.dumps({'VF_TEMP_MAX': '85', 'VF_TEMP_FORCE': '1'}))
+    monkeypatch.setenv('VF_CONFIG_FILE', str(f))
+    src = tmp_path / 's.json'
+    src.write_text(json.dumps({'VF_TEMP_MAX': '80'}))
+    assert config.main(['import', str(src)]) == 0
+    assert 'VF_TEMP_FORCE' not in json.loads(f.read_text())
+
+
+def test_wait_finds_the_moved_record_of_a_killed_build(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from vf import procid, status
+    d, jobs = tmp_path / 'builds', tmp_path / 'jobs'
+    d.mkdir()
+    jobs.mkdir()
+    monkeypatch.setattr(procid, 'builds_dir', lambda: str(d))
+    monkeypatch.setattr(status, '_jobwatch', lambda: SimpleNamespace(JOBS=str(jobs)))
+    monkeypatch.setattr(status, '_pid_alive', lambda *a: False)
+    log = d / '4242.log'
+    log.write_text('x\n')
+    (jobs / '20261208_170000_build_demo_ep01_pid4242_b642.json').write_text('{}')   # vf status moved it (suffix)
+    b = dict(id='pid 4242', name='build', pid=4242, since=1.0, log=str(log))
+    assert status._shell_log(b, follow=True, quiet=True) == 1
+
+
+def test_restart_by_episode_hands_jobwatch_the_key():
+    import inspect
+    from vf import status
+    src = inspect.getsource(status.restart_main)
+    assert "key = a.job if _jobwatch().match_id(a.job, j['id'])" in src
+
+
+def test_talk_cut_solver_handles_an_off_grid_gap():
+    """lo off the 25 fps grid with hi = lo (the 1-2 frame gap fix): no frame lies in [lo, hi]; the cut goes at lo
+    instead of indexing None (TypeError after every InfiniteTalk take was made)."""
+    import inspect
+    from vf import talk
+    src = inspect.getsource(talk.stage)
+    assert 'for t in ts or [lo]:' in src
+
+
+def test_voice_checks_keep_going_after_a_bad_take():
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    qc = open(os.path.join(root, 'tools', 'voice_qc.py')).read()
+    jv = open(os.path.join(root, 'tools', 'judge_voice.py')).read()
+    assert "[qc] take failed" in qc and "[judge] take failed" in jv
+
+
+def test_numbers_as_title_and_text_are_strings(tmp_path):
+    from vf import spec
+    ep = tmp_path / 'episode.yaml'
+    ep.write_text('title: 1984\nshots:\n- {id: a, dur: 1, layers: [{type: text, text: 2026}]}\n')
+    sp = spec.load(str(ep))
+    assert sp['title'] == '1984' and sp['shots'][0]['layers'][0]['text'] == '2026'
+
+
+def test_lint_warns_on_a_transition_longer_than_its_shot(tmp_path):
+    from vf import lint, spec
+    ep = tmp_path / 'episode.yaml'
+    ep.write_text('shots:\n- {id: a, dur: 2}\n- {id: b, dur: 1, transition: {type: fade, dur: 3}}\n')
+    assert any('cut off part way' in m for _, _, m in lint.lint(spec.load(str(ep))))

@@ -122,7 +122,7 @@ def load(episode_path):
         style = get(style_key)
     spec = dict(
         root=root, path=episode_path, series=se, series_dir=sdir, style_key=style_key, style=style,
-        title=ep.get('title', os.path.basename(root)),
+        title=str(ep.get('title', os.path.basename(root))),   # `title: 1984` is a number to YAML
         genre=_genre(ep, se, style),   # named in the review prompts (vf/styles.py genre_of)
         fps=int(ep.get('fps', se.get('fps', 60))),
         look=_merge(_merge(_merge(DEFAULT_LOOK, style.get('look')), se.get('look')), ep.get('look')),
@@ -169,6 +169,11 @@ def load(episode_path):
         if s['id'] in seen:
             problems.append(f"shot id {s['id']!r} is used twice (each shot needs its own id)")
         seen.add(s['id'])
+    for s in spec['shots']:   # `text: 2026` is a number to YAML: the layout and render read it as a string
+        for L in s.get('layers', []):
+            if isinstance(L, dict) and L.get('type') == 'text' and isinstance(L.get('text'), (int, float)) \
+                    and not isinstance(L.get('text'), bool):
+                L['text'] = str(L['text'])
     # fail early with the shot/layer named, instead of a decoder error in the middle of an encode
     for s in spec['shots']:
         for j, L in enumerate(s.get('layers', [])):

@@ -230,7 +230,11 @@ def main():
           file=sys.stderr, flush=True)
     out = []
     for jb in jobs:
-        r = j.judge(jb['wav'], jb.get('text', ''), jb.get('direction', ''))
+        try:   # one unreadable take must not end the run: it is left out (vf/voicedir.py re-acts a missing take)
+            r = j.judge(jb['wav'], jb.get('text', ''), jb.get('direction', ''))
+        except Exception as e:
+            print(f"[judge] take failed ({jb['wav']}): {type(e).__name__}: {e}", file=sys.stderr, flush=True)
+            continue
         for k in jb:
             r.setdefault(k, jb[k])
         out.append(r)

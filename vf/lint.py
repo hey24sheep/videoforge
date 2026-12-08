@@ -280,6 +280,9 @@ def _render_names(spec, s):
     elif isinstance(tr, dict) and (not isinstance(tr.get('type', 'fade'), str) or tr.get('type', 'fade') not in TRANSITIONS):
         out.append(('error', sid, f"transition type {tr['type']!r} is unknown (it would render as a hard cut); "
                                   'one of ' + ', '.join(TRANSITIONS)))
+    elif isinstance(tr, dict) and isinstance(tr.get('dur'), (int, float)) and float(tr['dur']) > float(s.get('dur', 0)):
+        out.append(('warn', sid, f"transition {tr.get('type', 'fade')} lasts {tr['dur']} s but the shot only "
+                                 f"{s.get('dur')} s: it is cut off part way (shorten it or lengthen the shot)"))
     elif isinstance(tr, dict) and tr.get('type', 'fade') != 'cut' and not tr.get('dur'):
         out.append(('warn', sid, f"transition {tr.get('type', 'fade')} has no `dur`: it renders as a hard cut "
                                  '(give dur: 0.5, or type: cut)'))

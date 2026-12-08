@@ -391,6 +391,8 @@ def main(argv):
             elif k in d:   # the imported setup uses the default: an older saved value must not survive it
                 del d[k]
                 n += 1
+        if 'VF_TEMP_FORCE' not in src:
+            _drop_stale_force(d)   # as set / unset: no flag left behind once nothing in the file loosens the guard
         _save(d)
         ui.ok(f'{n} setting(s) imported into {os.path.basename(path())} (the rest match the defaults)')
         return 0

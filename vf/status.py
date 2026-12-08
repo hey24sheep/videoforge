@@ -296,6 +296,9 @@ def _find(jw, key, hours=48, need_alive=False, newest=False):
     from .ui import UsageError
     k = key.replace('pid', '').strip() if key else ''
     if k.isdigit() and (len(k) <= 7 or 'pid' in key):
+        dead = [j for j in reversed(jw._recent(24 * 365 * 10)) if f'_pid{k}_' in j['id'] + '_']
+        if dead:   # a killed terminal build: vf status lists it under the pid it ran as
+            return dead[0]
         raise UsageError(f'no running terminal command with pid {k} (vf status lists the jobs and their ids)')
     jobs = list(reversed(jw._recent(hours)))
     if key and not any(jw.match_id(key, j['id']) for j in jobs):   # older than the window: look through all of jobs/
@@ -386,7 +389,7 @@ def _shell_log(b, n=40, follow=False, quiet=False):
     from .procid import builds_dir
     d = builds_dir()   # its record is left behind, or vf status already moved it to a KILLED job
     if glob.glob(os.path.join(d, f"{b['pid']}.json*")) + glob.glob(os.path.join(d, f"{b['pid']}.term*")) + \
-            glob.glob(os.path.join(_jobwatch().JOBS, f"*_pid{b['pid']}.json")):
+            glob.glob(os.path.join(_jobwatch().JOBS, f"*_pid{b['pid']}_*.json")):   # _create adds a suffix
         ui.info(f"{b['id']} was killed (it ended without cleaning up; vf status lists it as KILLED)")
         return 1
     ui.info(f"{b['id']} ended (a terminal build: its own terminal shows whether it passed)")
@@ -474,7 +477,10 @@ def restart_main(argv):
     ap.add_argument('job', nargs='?', default='', help='job id or a unique part of it (default: any that needs it)')
     ap.add_argument('--force', action='store_true', help='restart past the restart cap or a repeated failure cause')
     a = ap.parse_args(_join_pid(argv))
-    args = (['--id', _find(_jobwatch(), a.job, newest=True)['id']] if a.job else []) + (['--force'] if a.force else [])
+    if a.job:   # checked here (a clear error); jobwatch then takes the newest matching job that needs a restart
+        j = _find(_jobwatch(), a.job, newest=True)
+        key = a.job if _jobwatch().match_id(a.job, j['id']) else j['id']
+    args = (['--id', key] if a.job else []) + (['--force'] if a.force else [])
     return subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'jobwatch.py'), 'restart'] + args).returncode
 
 

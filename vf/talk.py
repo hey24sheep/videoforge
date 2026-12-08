@@ -320,6 +320,11 @@ def _prefetch(plans, log):
                  '--ws-cap', str(WS_CAP)], timeout=3600 * len(plans), cwd=ROOT, env=dict(os.environ, PYTHONUNBUFFERED='1'))
         except Exception as e:   # whatever finished is kept; the loop below generates the rest one by one
             log(f'  talk: batch stopped ({type(e).__name__}): the remaining takes run one by one')
+        finally:
+            try:
+                os.remove(jf)
+            except OSError:
+                pass
         for _, p in plans:
             if os.path.exists(p['out']) and not os.path.exists(p['clip']):
                 os.replace(p['out'], p['clip'])
@@ -394,10 +399,9 @@ def stage(spec, shots, formats, log=print):
                 badcuts.append((99, 99 if A in info else 0, 99 if Bs in info else 0, A, Bs))
                 continue
             best = None
-            for n in range(int(math.floor(lo * FPS + 1e-6)), int(math.ceil(hi * FPS - 1e-6)) + 1):
-                t = n / FPS
-                if t < lo - 1e-6 or t > hi + 1e-6:
-                    continue
+            ts = [n / FPS for n in range(int(math.floor(lo * FPS + 1e-6)), int(math.ceil(hi * FPS - 1e-6)) + 1)
+                  if lo - 1e-6 <= n / FPS <= hi + 1e-6]
+            for t in ts or [lo]:   # lo off the frame grid (a shot start from the yaml) with hi = lo: cut at lo itself
                 ca = int(bad[A][max(0, fr(A, LA['offset'])):max(0, fr(A, t))].sum()) if A in info else 0
                 cb = int(bad[Bs][max(0, fr(Bs, t)):max(0, fr(Bs, LB['onset']))].sum()) if Bs in info else 0
                 key = (ca + cb, abs(t - B[bi]))

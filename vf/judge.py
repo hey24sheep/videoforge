@@ -59,7 +59,10 @@ def dialogue(a):
     os.write(fd, json.dumps(jobs).encode())
     os.close(fd)
     print('== words heard + same voice (faster-whisper, ECAPA)')
-    _run(_venv('tts'), ['tools/voice_qc.py', '--jobs', jf] + (['--out', a.json] if a.json else []))
+    try:
+        _run(_venv('tts'), ['tools/voice_qc.py', '--jobs', jf] + (['--out', a.json] if a.json else []))
+    finally:
+        os.remove(jf)
     if os.path.exists(_venv('judge')):
         print('== acting (Step-Audio-2-mini, blind passes)')
         args = ['tools/judge_voice.py', '--text', a.text, '--direction', a.direction or 'natural, believable']

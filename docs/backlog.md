@@ -33,6 +33,11 @@ Newest decisions at the top of each section. Move an item to "Done" with its com
     finish never reads it (a talking shot built for short then yt is finished twice); Qwen `design` takes key the
     speaker's `ref:` they never read (a new ref re-acts those lines).
   - Two builds acting the same directed line at once both act it (no key lock per line).
+  - Captions: a line spanning a very short middle shot (< MIN_TAIL) blinks off for that shot (captions.py: every
+    segment re-renders once).
+  - A failed directed-voice run leaves its `cache/voicedir/work_*` folder; a shot with `keyframe_seed` and a
+    `{name}` character still draws the identity anchor it never compares against.
+  - `vf cut --skip-build --no-check` still takes the GPU slot (and the thermal guard) though it uses no GPU.
   - `vf stop <vf run pid>` removes only the parent's terminal record; its child build is later listed as KILLED.
   - memo.py `_referenced_modules` reads the relative-import level from LOAD_CONST; on Python 3.14 it may be
     LOAD_SMALL_INT, leaving function-local `from .x import f` unkeyed. Check before allowing 3.14.

@@ -12,6 +12,7 @@ import json
 import os
 _AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (docs/setup.md: Configuration)
 import re
+import sys
 
 os.environ['CUDA_VISIBLE_DEVICES'] = ''
 os.environ.setdefault('HF_HOME', os.path.join(_AI, 'models', 'hf'))
@@ -79,15 +80,21 @@ def main():
         return e / np.linalg.norm(e)
 
     for t in takes:
-        segs, _ = asr.transcribe(load16(t['wav']), language='en', beam_size=5,
-                                 initial_prompt=None, condition_on_previous_text=False)
-        t['heard'] = ' '.join(s.text.strip() for s in segs).strip()
-        t['wer'] = wer(t['text'], t['heard']) if t.get('text') else None
-        t['_e'] = emb(t['wav'])
-        if t.get('anchor'):
-            t['anchor_sim'] = round(float(t['_e'] @ emb(t['anchor'])), 3)
+        try:   # one unreadable take must not lose the checks of every other take
+            segs, _ = asr.transcribe(load16(t['wav']), language='en', beam_size=5,
+                                     initial_prompt=None, condition_on_previous_text=False)
+            t['heard'] = ' '.join(s.text.strip() for s in segs).strip()
+            t['wer'] = wer(t['text'], t['heard']) if t.get('text') else None
+            t['_e'] = emb(t['wav'])
+            if t.get('anchor'):
+                t['anchor_sim'] = round(float(t['_e'] @ emb(t['anchor'])), 3)
+        except Exception as e:
+            print(f"[qc] take failed ({t['wav']}): {type(e).__name__}: {e}", file=sys.stderr, flush=True)
+            t['error'], t['_e'] = f'{type(e).__name__}: {e}', None
     for t in takes:
-        others = [o['_e'] for o in takes if o is not t and o.get('who') == t.get('who')]
+        if t['_e'] is None:
+            continue
+        others = [o['_e'] for o in takes if o is not t and o.get('who') == t.get('who') and o['_e'] is not None]
         if others:
             m = np.mean(others, 0)
             t['same_voice'] = round(float(t['_e'] @ (m / np.linalg.norm(m))), 3)

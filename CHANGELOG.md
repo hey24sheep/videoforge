@@ -1,6 +1,13 @@
 # videoforge changelog
 
 ## Unreleased
+- Review 31e (fifth scoring round). `title: 1984` and a text layer's `text: 2026` (numbers to YAML) no longer crash
+  the build after rendering; lint warns about a transition longer than its shot. The talking-shot cut solver no
+  longer crashes when a cut gap falls between two frames. One unreadable take no longer stops the voice checks or
+  the acting judge. `vf wait pid N` exits 1 for a killed terminal build after `vf status` moved its record, and
+  `vf logs pid N` finds it; `vf restart <episode>` restarts the matching job that needs it, not the newest one;
+  `vf config import` drops a VF_TEMP_FORCE flag nothing needs any more. Temp files of `vf judge dialogue` and talk
+  batches are removed.
 - Review 31d (fourth scoring round). Build: the intro's `music:` shorthand survives `vf cut`; a layer pattern that
   matches no file is an error; `captions: false` / `off` / `none` turn captions off and an unknown style is an error;
   `vf lint` counts each spec problem; `vf archive` records the episode and recopies a new take of the same length.
