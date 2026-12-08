@@ -42,8 +42,11 @@ Put your own rules (house style, private series, machine paths) in `CLAUDE.local
   the cache keeps every key. Arguments are bound by name; an argument equal to its default is left out (`version=`
   functions add the defaults of omitted parameters).
 - Code is keyed by NORMALISED source (no comments, docstrings or blank lines) of the function and every vf function it
-  reaches. Module constants a reached function reads are keyed by value, except values holding an absolute path
-  (memo.py `_has_path`). A real code change re-makes what it touches.
+  reaches. Public module constants (names without a leading `_`) that a reached function reads as a bare global name
+  are keyed by value when they are an int, float, str, bool, tuple, or a dict/list with a stable repr, except values
+  holding an absolute path (memo.py `_walk`, `_const_repr`, `_has_path`). Not keyed: `_private` constants and
+  constants read as a module attribute (`mod.CONST`) or through a function-local import. A real code change re-makes
+  what it touches.
 - Files hashed as text are keyed whole, path constants included: a vf module that cannot be imported in the current
   interpreter (torch-only, memo.py `_walk` -> `_referenced_modules`) is keyed by its normalised file text, and
   `vf/gen/lipsync.py`, `latentsync_run.py`, `rtx_vsr.py`, `framegen.py` by their raw bytes (comments count) in K6
@@ -66,7 +69,9 @@ Put your own rules (house style, private series, machine paths) in `CLAUDE.local
   - `fastwan`: FastWan2.2-TI2V-5B, 3-step DMD (vf/gen/fastwan_batch.py), the CPU engine (bf16, no GPU needed),
     480x832, ~2 min per 2 s clip on 4 AMX threads (tiny TAEHV decode; `VF_FASTWAN_VAE=bf16` full VAE, +6.5 min). Naming an engine implies `profile: k6` (stages.profile_of).
 - K6 finishing (`k6.finish`, cached steps, one process each): optional lip-sync (MuseTalk / LatentSync), RTX VSR 1x
-  deblur, exposure match, NVIDIA frame generation, RTX VSR 4x.
+  DENOISE_MEDIUM, exposure match, optional grade, NVIDIA frame generation, RTX VSR upscale (`VF_UP`, default 2x;
+  quality `VF_UPQ`, default HIGH). Without an NVIDIA GPU (k6.py `_nvidia`: no nvidia-smi) it keeps exposure and grade,
+  holds frames to the output rate and skips denoise, frame generation, the upscale and a `late: true` lip-sync.
 - Keyframes: Z-Image-Turbo (`vf keyframes <ep> --formats short` -> out/keyframes_sheet.jpg; re-roll with
   `keyframe_seed:` or `vf pick`).
 - Cast lock (vf/cast.py): series `cast:` sheet with refs; Z-Image candidates -> FLUX.2 Klein edit with face crops ->
@@ -87,7 +92,9 @@ Put your own rules (house style, private series, machine paths) in `CLAUDE.local
 - Thermal guard (vf/thermal.py): jobs start only when cool, throttle from 72 C, pause at 80 C, are killed at 88 C;
   a lost sensor fails closed. Limits can only be loosened with `--force` / VF_TEMP_FORCE=1.
 - Compositing runs on the GPU via CUDA RawKernels; never add per-pixel NumPy work on full frames to the hot path.
-  Frames are piped raw to h264_nvenc. Max 60 fps output. Vulkan device 0 may be an iGPU: ncnn tools need `-g 1`.
+  Frames are piped raw to h264_nvenc. Output is 60 fps by default (`fps:` in the series/episode) and `vf cut` joins
+  at 60 fps; nothing rejects a higher `fps:`, but the pipeline is built for at most 60. Vulkan device 0 may be an
+  iGPU: ncnn tools need `-g 1`.
 
 ## Jobs
 - Start long runs detached: `vf build <episode> --formats short --detach` (also keyframes, voices, cut, run), or

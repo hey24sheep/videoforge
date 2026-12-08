@@ -143,7 +143,7 @@ current one before commercial use, since they can change.
 | Voices | Chatterbox, Qwen3-TTS, Kokoro-82M | directed takes, best take kept | Chatterbox MIT; Qwen3-TTS, Kokoro Apache-2.0 |
 | Voice checks | faster-whisper (Whisper weights), ECAPA, Step-Audio-2-mini | words, voice match, acting judge | faster-whisper MIT, Whisper weights Apache-2.0, Step-Audio-2-mini Apache-2.0 |
 | Music | ACE-Step 1.5 turbo | `tools/make_music.py`, ranked with CLAP (`tools/clap_rank.py`) | MIT |
-| Checks | Qwen3-VL-4B judge, YuNet + SFace, SyncNet, Depth-Anything-V2-Small | yes/no frame questions, identity, sync, parallax depth | Qwen3-VL, Depth-Anything-V2-Small Apache-2.0; syncnet_python code MIT (its weights state no licence) |
+| Checks | Qwen3-VL-4B judge, YuNet + SFace, SyncNet, Depth-Anything-V2-Small | yes/no frame questions, identity, sync, parallax depth | Qwen3-VL, Depth-Anything-V2-Small Apache-2.0; SyncNet: vf loads the LatentSync repo's eval code (Apache-2.0) with `auxiliary/syncnet_v2.model` and `auxiliary/sfd_face.pth` from the ByteDance/LatentSync-1.6 Hugging Face repo, which is tagged OpenRAIL++; the same file names are the weights of joonson/syncnet_python, whose MIT licence covers its code and does not mention the weights |
 | Finishing | RIFE (ncnn), Real-ESRGAN anime (ncnn), NVIDIA RTX VSR + frame generation | interpolation and upscaling | RIFE MIT, Real-ESRGAN BSD-3-Clause; NVIDIA RTX SDK (nvidia-vfx): free, not open source |
 
 Tools: **Wan2GP** (runs LTX, Wan2.2 and InfiniteTalk) is under the WanGP Community License 2.0: free to use locally,

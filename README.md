@@ -113,7 +113,7 @@ per shot).
 | Works on the CPU | Needs an NVIDIA GPU |
 |---|---|
 | `vf lint`, script tools, `vf gui`, title sequences (`vf.mograph`) | key frames (Z-Image, FLUX.2 Klein), talking shots, lip-sync |
-| AI clips with `gen: {engine: fastwan}` (FastWan2.2-TI2V-5B, image- or text-to-video, ~2 min per 2 s clip at 480x832 on 4 threads with AMX) | the other clip engines (K6, LTX, Wan A14B) |
+| AI clips with `gen: {engine: fastwan}` (FastWan2.2-TI2V-5B, animates the shot's `image:` or `keyframe:` still, ~2 min per 2 s clip at 480x832 on 4 threads with AMX) | the other clip engines (K6, LTX, Wan A14B) |
 | compositing, captions, audio mix, `vf build`, `vf cut`, `vf check --no-sync` (slow) | music (ACE-Step), the Qwen3-VL judge |
 | voices (Chatterbox, Kokoro refs) in the `tts` venv, slowly (Linux; on macOS the pinned CUDA torch wheels do not install) | |
 
@@ -458,9 +458,10 @@ A cloud machine without the NVIDIA GPU and the model weights can still do a lot:
 
 | Works in the cloud | Needs the GPU machine |
 |---|---|
-| writing and judging scripts (`script-judge`, story skills) | voices, key frames, clips, talking shots |
+| writing and judging scripts (`script-judge`, story skills) | key frames, clips from engines other than `fastwan`, talking shots |
 | editing specs, generator scripts, docs, `vf lint` | music generation |
 | `vf build`, `vf check --no-sync`, `vf cut` from finished clips: CPU only, slow (see [CPU only](docs/setup.md#cpu-only)) | lip-sync checks (`vf check` without `--no-sync`) |
+| voices in a CPU `tts` venv and `gen: {engine: fastwan}` clips in a CPU `gen` venv: slow (see [Linux / macOS, CPU only](#linux--macos-cpu-only)) | |
 | `vf gui` (local browser GUI; GPU steps fail with their reason) | |
 | title sequences with `vf.mograph` (`pip install numpy opencv-python-headless pillow pyyaml`, ffmpeg) | |
 | a cloud agent driving the GPU machine through the MCP server (`python -m vf.mcp_server --http 8766` on the GPU machine, behind your own tunnel and auth) | |

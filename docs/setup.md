@@ -20,8 +20,9 @@ failure.
 | git | cloning this repo and the model tool repos |
 
 ## CPU only?
-Partly. A machine without an NVIDIA GPU can render and release episodes from finished clips, slowly. Making new
-AI media (voices, key frames, clips, lip-sync, music) needs the GPU.
+Partly. A machine without an NVIDIA GPU can render and release episodes from finished clips, slowly. Of the AI
+media, voices and `gen: {engine: fastwan}` clips also run on the CPU, slowly; key frames, the other clip engines,
+talking shots, lip-sync and music need the GPU.
 
 | Part | CPU only | Notes |
 |---|---|---|
@@ -29,7 +30,9 @@ AI media (voices, key frames, clips, lip-sync, music) needs the GPU.
 | title sequences (`vf.mograph`) | ✅ | CPU by design, ~4 min per 12 s at 1080x1920/60 |
 | compositor in `vf build` | ⚠️ slow | NumPy instead of CUDA: ~110 s per 6 s shot vs ~1 s on the GPU (~19x slower) |
 | encoding in `vf build` / `vf cut` | ✅ | libx264 / libx265 when NVENC is missing (`VF_ENCODER`) |
-| voices, key frames, clips, lip-sync, music | ❌ | CUDA PyTorch models |
+| voices (Chatterbox, Kokoro) | ⚠️ slow | CPU `tts` venv (Linux; on macOS the pinned CUDA torch wheels do not install) |
+| clips with `gen: {engine: fastwan}` | ⚠️ slow | CPU `gen` venv, ~2 min per 2 s clip at 480x832 on 4 threads with AMX; needs a still per shot (`image:`) |
+| key frames, other clip engines (K6, LTX, Wan A14B), talking shots, lip-sync, music | ❌ | CUDA PyTorch models |
 
 The compositor falls back to NumPy by itself when CuPy cannot start; `VF_GPU=0` forces it. Measured on the
 demo episode (60 s, 540x960 preview): GPU + NVENC 9 s; CPU + libx264 12 min 44 s.
