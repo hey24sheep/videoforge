@@ -44,9 +44,9 @@ shots:
   transition: {type: fade, dur: 0.4}
   gen:
     engine: fastwan
-    seed: 33
+    seed: 34
     motion: >-
-      a huge glowing paper moon fills a deep blue paper sky above layered paper hills, paper clouds drift, paper
+      the small orange paper fox sits on the top of a layered paper hill, seen from behind, its paper tail curled, looking up at a huge glowing paper moon that fills the deep blue paper sky, paper clouds drift, paper
       stars twinkle, warm light from behind the paper layers
   layers:
   - {type: text, text: The Paper Fox, font: title, size: 0.085, y: 0.2, at: 0.6, anim: fade, in: 0.8,
