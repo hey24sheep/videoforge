@@ -38,8 +38,27 @@ The compositor falls back to NumPy by itself when CuPy cannot start; `VF_GPU=0` 
 demo episode (60 s, 540x960 preview): GPU + NVENC 9 s; CPU + libx264 ~10.5 min on one job, ~3.9 min with
 `VF_RENDER_JOBS=4` (docs/benchmarks.md; `vf plan` uses these figures).
 CPU-encoded segments get their own cache key, so they never mix with NVENC ones.
-Install steps for Linux and macOS, and the thermal setting a machine without a temperature sensor needs:
-[README: Linux / macOS, CPU only](../README.md#linux--macos-cpu-only).
+Install the render environment on Linux or macOS as in the
+[README quickstart](../README.md#linux--macos-cpu-only). `VF_RENDER_JOBS=4` renders four shots at once (the CPU
+compositor keeps about one thread busy per shot).
+
+**No temperature sensor?** The thermal guard fails closed: a job waits until a sensor reads. On Linux it reads the
+CPU temperature (psutil, else `/sys/class/thermal`); macOS without nvidia-smi has no reader, and many cloud VMs expose
+none, so a build waits for ever. Turn the guard off for that machine with `vf config set VF_THERMAL 0 --force` (or
+for one run: `VF_THERMAL=0 vf build ...`) and keep an eye on the temperatures yourself.
+
+**Voices on the CPU:** create the `tts` venv as in [3. Create the AI environments](#3-create-the-ai-environments);
+vf finds `<AI_ROOT>/tools/envs/<name>/bin/python` on Linux and macOS (`VF_TTS_PYTHON` and `VF_GEN_PYTHON` override
+it).
+
+**`fastwan` clips on the CPU:** a CPU `gen` venv (the model, ~23 GB, downloads on first use):
+```bash
+python3.12 -m venv <AI_ROOT>/tools/envs/gen
+<AI_ROOT>/tools/envs/gen/bin/pip install --index-url https://download.pytorch.org/whl/cpu torch
+<AI_ROOT>/tools/envs/gen/bin/pip install diffusers transformers accelerate sentencepiece ftfy pillow psutil opencv-python-headless
+```
+Key frames still need the GPU, so give each AI shot its own still and `fastwan` animates it:
+`gen: {image: my_still.png, engine: fastwan, motion: ...}`.
 
 ## 2. Get the code and the render environment
 Already done if you followed the [Quickstart](../README.md#-quickstart). On Windows with several Pythons, install into 3.12:

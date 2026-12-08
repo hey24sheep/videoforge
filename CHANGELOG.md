@@ -1,6 +1,9 @@
 # videoforge changelog
 
 ## Unreleased
+- README rewritten for reading order: a shorter quickstart (CPU install details moved to docs/setup.md), the smart
+  harness in the feature list, styles and timings further down. Stale facts fixed: CPU demo times, the MCP
+  `make_video` prompt (it takes no format argument), and missing engine timings (hires K6, Wan2.2, FastWan on CPU).
 - `fast` / `quality` profile takes get job-keyed `released:` pins too: a release in another format no longer
   replaces the first format's pin, and an edited shot is made again with its re-rolls and heal.
 - `vf lint` reports unknown layer types, camera moves and transition types (`cut`, `fade`, `dip`, `dip_white`,
