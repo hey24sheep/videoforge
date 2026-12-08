@@ -524,6 +524,8 @@ def generate(spec, formats, log=print, retries=None):
     flags = [[] for _ in shots]        # per shot: kept-take warnings for out/clip_qc.json
     missing = {}                       # shot index -> why its last clip could not be made
     judge_off = _judge_off()
+    from . import heal
+    hlog = heal.Log(spec.get('root'), log)   # every ladder decision -> out/heal.json + one line (vf/heal.py)
     if judge_off and (spec.get('gen') or {}).get('judge', True):
         log(f'  judge: skipped in this build ({judge_off}); every take is marked unjudged')
     try:
@@ -543,16 +545,17 @@ def generate(spec, formats, log=print, retries=None):
                     continue
                 s = shots[i]
                 missing[i] = r.get('error') or 'no clip'
-                if attempt < max(shot_rr(s), cast_rr(s)) and _seed_fixable(missing[i]):
+                d = heal.decide_missing(attempt, shot_rr(s), cast_rr(s), missing[i], _seed_fixable(missing[i]),
+                                        best[i] is not None, best[i] and best[i]['qc'].get('score'))
+                if d.action == 'reroll':
                     nxt.append(i)
-                    log(f"    {s['id']}: clip failed ({missing[i]}) -> re-roll")
-                elif best[i] is not None:
-                    log(f"    {s['id']}: FLAG clip failed ({missing[i]}); kept the best earlier take "
-                        f"(score {best[i]['qc'].get('score')})")
+                hlog.add(s['id'], attempt, batch[pending.index(i)]['seed'], heal.classes(made=False), d,
+                         dict(error=missing[i]))
             checked = [(i, r) + _qc_clip(r['out'], qc_hints(spec, shots[i])) for i, r in made]
             verdicts = _run_judge(bridge, spec, [(shots[i], clip) for i, _, clip, _ in checked], log, off=judge_off)
             for (i, r, clip, rep), v in zip(checked, verdicts):
                 s = shots[i]
+                qc_fail = bool(rep.get('fail'))
                 if v['fail']:  # semantic error (prop teleports, someone pops in): worse than any pixel defect
                     rep = dict(rep, fail=True, score=rep.get('score', 0) + 5.0,
                                reasons=list(rep.get('reasons', [])) + ['judge: ' + '; '.join(v['reasons'])])
@@ -578,26 +581,17 @@ def generate(spec, formats, log=print, retries=None):
                 again = [q for q in v['failed_qs'] if q in seen_qs[i]]
                 seen_qs[i].update(v['failed_qs'])
                 swing = ((s.get('gen') or {}).get('lock') or {}).get('mode') == 'swing'
-                if cfail and attempt < cast_rr(s):
+                # the re-roll / keep / flag ladder (vf/heal.py): cast gate, swing, keyframe suspect, QC re-rolls
+                d = heal.decide(attempt, shot_rr(s), cast_rr(s), rep.get('fail'), cfail, swing, again,
+                                rep.get('reasons', []), best[i]['qc'], dict(med=cmed, thr=cthr, margin=cmargin),
+                                rep.get('score'))
+                if d.action == 'reroll':
                     nxt.append(i)
-                    log(f"    {s['id']}: cast identity {cmed} < {cthr} + margin {cmargin} (raw clip) -> re-roll")
-                elif cfail:
-                    log(f"    {s['id']}: FLAG cast identity still below {cthr} after {cast_rr(s)} re-roll(s); kept the "
-                        f"best take (identity {best[i]['qc'].get('cast')})")
-                elif rep.get('fail') and swing:  # swing shots use one plate frame, not the AI motion: no re-roll
-                    log(f"    {s['id']}: QC fail ignored (lock mode swing uses only the plate frame)")
-                elif rep.get('fail') and again:
-                    msg = (f"keyframe suspect: the judge failed the same question on {attempt + 1} takes "
-                           f"({'; '.join(again)}); re-roll the keyframe (`keyframe_seed:` / `vf pick`) or restage")
-                    flags[i].append(msg)
-                    log(f"    {s['id']}: FLAG {msg}; stopped clip re-rolls, kept the best take "
-                        f"(score {best[i]['qc'].get('score')})")
-                elif rep.get('fail') and attempt < shot_rr(s):
-                    nxt.append(i)
-                    log(f"    {s['id']}: QC fail ({'; '.join(rep.get('reasons', []))}) -> re-roll")
-                elif rep.get('fail'):
-                    log(f"    {s['id']}: QC still failing after {shot_rr(s)} re-rolls; kept the best take "
-                        f"(score {best[i]['qc'].get('score')}) - consider restaging the shot")
+                if d.flag:
+                    flags[i].append(d.flag)
+                hlog.add(s['id'], attempt, take['seed'],
+                         heal.classes(True, qc_fail, bool(v['fail']), bool(v['unjudged']), cfail, again), d,
+                         {k: rep[k] for k in ('score', 'cast') if rep.get(k) is not None})
                 if v['unjudged']:
                     log(f"    {s['id']}: FLAG take unjudged ({v['unjudged']})")
             pending = nxt
@@ -606,6 +600,7 @@ def generate(spec, formats, log=print, retries=None):
     finally:
         # the model worker holds 5-7 GB of VRAM: hand it back before the GPU renders (park keeps it in RAM)
         getattr(bridge, 'park_gen', bridge.stop_gen)()
+        hlog.write()
     lost = [i for i in range(len(shots)) if best[i] is None]
     if lost:
         raise RuntimeError('no clip could be made for ' + '; '.join(
