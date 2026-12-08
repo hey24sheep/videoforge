@@ -100,8 +100,13 @@ def _engine_rules(spec, s, g):
     out += _gen_input_rules(spec, s, g, m)
     from .stages import profile_of
     from .inktext import baked
+    notes = g.get('ink') if isinstance(g.get('ink'), list) else [g.get('ink')]
+    is_baked = bool(g.get('ink')) and all(isinstance(n, dict) for n in notes) and baked(g['ink'])
     k6only = [k for k in ('lipsync', 'ink', 'stamp', 'erase', 'retex', 'face_tone') if g.get(k)
-              and not (k == 'ink' and isinstance(g[k], (dict, list)) and baked(g[k]))]   # baked ink: every profile
+              and not (k == 'ink' and is_baked)]   # baked ink: every profile
+    if is_baked and not (g.get('image') or g.get('keyframe') or g.get('image_from')):
+        out.append(('error', sid, '`ink` with `bake: true` is drawn into the first frame: a text-to-video shot has '
+                                  'none (give `image:` / `keyframe:`, or drop `bake` to stamp it onto the clip)'))
     if g.get('still'):   # stills get no clip and no finishing: only ink is drawn into the still
         for k in [k for k in k6only if k != 'ink'] + (['lock'] if g.get('lock') else []):
             out.append(('error', sid, f'`{k}` acts on a generated clip; a `still: true` shot has none'))
@@ -133,6 +138,17 @@ def _engine_rules(spec, s, g):
             elif not _voiced(spec, line_for(spec, s, pre)):
                 out.append(('error', sid, _unvoiced('talk', pre, line_for(spec, s, pre))))
     return out
+
+
+def _source_keyframe(spec, s):
+    """The keyframe text an `image_from:` chain ends at ('' when it ends at a supplied image)."""
+    by, seen, g = {str(x['id']): x for x in spec['shots']}, {str(s['id'])}, s.get('gen') or {}
+    while g.get('image_from') is not None and str(g['image_from']) in by and str(g['image_from']) not in seen:
+        seen.add(str(g['image_from']))
+        g = by[str(g['image_from'])].get('gen') or {}
+        if g.get('keyframe') or g.get('image'):
+            break
+    return str(g.get('keyframe') or '')
 
 
 def _voiced(spec, d):
@@ -542,6 +558,8 @@ def lint(spec, formats=LAYOUT_FORMATS):
             for name in re.findall(r'\{(\w+)\}', kfr + ' ' + mot):
                 if name not in chars:
                     out.append(('error', sid, f'{{{name}}} is not in series.yaml characters or cast'))
+            if not kfr and g.get('image_from') is not None:   # the first frame is another shot's keyframe
+                kfr = _source_keyframe(spec, s).lower()
             # "cigarette smoke hanging in the air" names smoke, not a cigarette anyone holds
             kfr_src = re.sub(r'\b(cigarette|cigar|pipe) smoke\b', 'smoke', kfr)
             # a supplied first frame (its content can't be read here) or text-to-video (no first frame at all): the

@@ -227,7 +227,8 @@ def load(episode_path):
         for j, L in enumerate(s.get('layers', [])):
             for v in [L] + [L.get(f) or {} for f in FORMATS]:
                 p = v.get('src')
-                if p and not (_glob(spec, p) if any(c in p for c in '*?') else os.path.exists(resolve(spec, p))):
+                pat = re.sub(r'%0?\d*d', '*', p) if p else p   # f%04d.png: a frame sequence, as resolve() reads it
+                if p and not (_glob(spec, pat) if any(c in pat for c in '*?') else os.path.exists(resolve(spec, p))):
                     problems.append(f"shot {s['id']} layer {j + 1} ({L.get('type')}): missing file {p}"
                                     + (' (the pattern matches no file)' if any(c in p for c in '*?') else ''))
     for fmt, cs in spec['captions'].items():   # an unknown style rendered as subtitles without a word

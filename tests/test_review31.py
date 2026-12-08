@@ -1331,3 +1331,22 @@ def test_round_31s_baked_ink_any_profile_edit_paths_profile_info_judge_mapping_s
     sp = spec.load(ep)
     got = stages._edit_paths(sp, dict(img='img.png', key='img.png', box=[0, 0, 1, 1]))
     assert got['img'] == os.path.join(os.path.dirname(ep), 'img.png') and got['box'] == [0, 0, 1, 1]
+
+
+def test_round_31t_t2v_baked_ink_image_from_smoke_bad_ink_entry_percent_pattern(tmp_path):
+    import os
+    from vf import lint, spec
+    shots = [
+        dict(id='t', dur=2, gen=dict(engine='fastwan', motion='w', ink=dict(text='ROOM 12', center=[.5, .5],
+                                                                           bake=True))),
+        dict(id='a', dur=2, gen=dict(keyframe='a burning cigarette in a glass ashtray', motion='w')),
+        dict(id='b', dur=2, gen=dict(image_from='a', motion='Smoke curls up from the cigarette in the ashtray.')),
+        dict(id='i', dur=2, gen=dict(engine='k6', image='img.png', motion='w', ink=['OPEN 9-5'])),
+        dict(id='f', dur=2, layers=[dict(type='video', src='frames/f%04d.png')])]
+    d = tmp_path / 'x' / 'ep' / 'frames'
+    ep = _ep2(tmp_path / 'x', shots=shots)
+    os.makedirs(d, exist_ok=True)
+    (d / 'f0001.png').write_bytes(b'x')
+    errs = [(str(w), m) for lvl, w, m in lint.lint(spec.load(ep), formats=()) if lvl == 'error']
+    by = lambda w: ' | '.join(m for x, m in errs if x == w or x.startswith(w + ' '))
+    assert 'bake: true' in by('t') and not by('b') and 'must be a block' in by('i') and not by('f')

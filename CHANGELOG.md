@@ -43,6 +43,9 @@
   every other path (they were read from the current folder) and lint checks they exist. A gen shot with no
   `profile:` / `engine:` gets a lint info naming the profile it runs (`fast`, Wan2.2; the docs called K6 the
   default, which only `vf new` episodes get). `judge:` as a single mapping and `lock` on a still are lint errors.
+- Review 31t. Baked `ink` on a text-to-video shot (no first frame to draw into) is a lint error; it vanished. An
+  `image_from:` shot's smoke / wet checks read the source shot's keyframe (a false error stopped the build). A
+  malformed `ink:` list is reported instead of crashing lint. `frames/f%04d.png` layer patterns load.
 - Review 31l (eleventh scoring round). A text layer YAML reads as something else is fixed at load: `text: 11:45`
   stays "11:45" (YAML 1.1 read it as the number 705; episode and series files now load without base-60 numbers),
   `text: 2026-01-01` stays the date as written, and `text: NO` / `YES` / `ON` / `OFF` is an error that says to quote
