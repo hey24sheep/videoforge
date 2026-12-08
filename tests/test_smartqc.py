@@ -265,3 +265,44 @@ def test_vf_check_survives_a_failing_colour_check(tmp_path, monkeypatch):
     out = []
     r = checks.check(y, v, do_sync=False, log=out.append)
     assert 'pass_' in r and any('colour checks skipped: ZeroDivisionError' in x for x in out)
+
+
+def test_keyframe_outliers_prefer_the_fresh_keyframes(tmp_path):
+    """vf keyframes passes the stills it just made: an old out/shots.json does not hide a new outlier"""
+    T = _texture()
+    paths = []
+    for k in range(4):
+        f = _view(T, tx=4 * k)
+        paths.append(str(tmp_path / f'k{k}.png'))
+        cv2.imwrite(paths[-1], f.astype(np.uint8))
+    odd = str(tmp_path / 'odd.png')
+    cv2.imwrite(odd, _shift_lab(_view(T, tx=8), da=10, db=-10).astype(np.uint8))
+    ids = ['s1', 's2', 's3', 's4']
+    y = _episode(tmp_path, [dict(id=i, dur=1, gen={'image': p}) for i, p in zip(ids, paths)])
+    json.dump(dict(shots={i: {'_image': p} for i, p in zip(ids, paths)}),
+              open(os.path.join(os.path.dirname(y), 'out', 'shots.json'), 'w'))
+    sh = checks.shots_of(y)
+    assert all(r['ok'] for r in checks.keyframe_outliers(sh, os.path.dirname(y)))
+    bad = [r['shot'] for r in checks.keyframe_outliers(sh, os.path.dirname(y), dict(s3=odd)) if not r['ok']]
+    assert bad == ['s3']
+
+
+def test_vf_keyframes_warns_about_an_outlier(tmp_path, monkeypatch, capsys):
+    from vf import build, stages, picks
+    T = _texture()
+    paths = []
+    for k in range(4):
+        f = _view(T, tx=4 * k)
+        if k == 2:
+            f = _shift_lab(f, da=10, db=-10)
+        paths.append(str(tmp_path / f'k{k}.png'))
+        cv2.imwrite(paths[-1], f.astype(np.uint8))
+    y = _episode(tmp_path, [dict(id=f's{i}', dur=1, gen={'motion': 'steam rises'}) for i in range(4)])
+    monkeypatch.setattr(stages, 'keyframes', lambda spec, formats: [(s, p) for s, p in zip(spec['shots'], paths)])
+    monkeypatch.setattr(stages, 'contact_sheet', lambda items, out: None)
+    monkeypatch.setattr(picks, 'write_keyframes', lambda spec, shots: None)
+    monkeypatch.setattr(build, '_register_build', lambda *a, **k: False)
+    monkeypatch.setenv('VF_THERMAL', '0')
+    build.main(['keyframes', y, '--formats', 'short'])
+    out = capsys.readouterr()
+    assert 's2: keyframe dE' in out.out + out.err

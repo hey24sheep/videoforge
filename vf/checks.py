@@ -426,9 +426,9 @@ def colour(video, shots, root=None):
     return out
 
 
-def keyframe_outliers(shots, root):
+def keyframe_outliers(shots, root, images=None):
     """keyframe_colour (WARN): per scene of 3+ different keyframes, each keyframe's Lab mean vs the scene median.
-    Keyframes from out/shots.json (`_image`), else the shot's `gen.image`."""
+    Keyframes from `images` ({shot id: path}, vf keyframes), else out/shots.json (`_image`), else `gen.image`."""
     import cv2
     p = os.path.join(root, 'out', 'shots.json')
     made = {}
@@ -441,7 +441,7 @@ def keyframe_outliers(shots, root):
     for s in shots:
         if s['id'] not in sc:
             continue
-        img = (made.get(s['id']) or {}).get('_image') or s.get('image')
+        img = (images or {}).get(s['id']) or (made.get(s['id']) or {}).get('_image') or s.get('image')
         if img and not os.path.isabs(img):
             img = os.path.join(root, img)
         im = cv2.imread(img) if img and os.path.exists(img) else None

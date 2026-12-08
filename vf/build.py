@@ -733,6 +733,15 @@ def main(argv=None):
         from .picks import write_keyframes
         write_keyframes(spec, [s for s, _ in got])   # GUI: per-shot re-roll cards
         ui.table(['shot', 'keyframe'], [(s['id'], p) for s, p in got])
+        from . import checks   # a keyframe far off its scene's colour: re-roll it now, before any clip is made
+        try:
+            odd = [r for r in checks.keyframe_outliers(checks.shots_of(a.episode), spec['root'],
+                                                       {s['id']: p for s, p in got}) if not r['ok']]
+        except Exception as e:   # advice only: never stops the keyframes stage
+            odd = []
+            ui.warn(f'keyframe colour check skipped: {e}')
+        for r in odd:
+            ui.warn(f"{r['shot']}: {r['detail']}")
         ui.ok(f'sheet: {out}')
         ui.next_step(f'look at the sheet; re-roll a frame with keyframe_seed:, then '
                      f'vf build {a.episode} --formats {",".join(a.formats)} --preview')

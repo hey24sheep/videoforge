@@ -1,6 +1,8 @@
 # videoforge changelog
 
 ## Unreleased
+- `vf keyframes` warns about a keyframe far off its scene's colour (the `vf check` keyframe_colour test) right
+  after making the sheet, so it can be re-rolled before any clip is made.
 - `vf tune` also learns from every take the builds made (out/take_history.jsonl, no picks needed): prompt words
   that keep failing (`words:`, `vf lint` warns with the counts) and each engine's fail rate (`reroll:`, `vf plan`
   ETA). `vf archive` keeps the history.
