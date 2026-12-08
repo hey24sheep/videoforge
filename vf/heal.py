@@ -56,6 +56,14 @@ def problems(v, shot=False):
     for x in ([d] if isinstance(d, str) else d if isinstance(d, (list, tuple)) else []):
         if str(x) not in names:
             out.append(f'heal deny {x!r} is not an action or rung ({", ".join(sorted(names))}): it denies nothing')
+    b = v.get('budget_s')
+    if b is not None:
+        try:
+            ok = float(b) > 0
+        except (TypeError, ValueError):
+            ok = False
+        if not ok:
+            out.append(f'heal budget_s {b!r} is not a positive number of seconds (the build ignores it)')
     for k in sorted(set(v) - {'mode', 'deny', 'budget_s'}):
         out.append(f'heal key {k!r} is not used (mode, deny, budget_s)')
     if shot and 'budget_s' in v:

@@ -53,7 +53,7 @@ def shots_of(yaml_path):
         d = float(s.get('dur', 0))
         g = s.get('gen') or {}
         tr = s.get('transition')
-        out.append(dict(id=s.get('id', f'shot{i + 1:02d}'), start=t, end=t + d, allow_black=bool(s.get('allow_black')),
+        out.append(dict(id=str(s.get('id', f'shot{i + 1:02d}')), start=t, end=t + d, allow_black=bool(s.get('allow_black')),
                         allow_dip=bool(s.get('allow_dip')), lipsync=bool(g.get('lipsync') or g.get('talk')),
                         talk=bool(g.get('talk')), gen=bool(g), scene=s.get('scene') or g.get('scene'),
                         image_from=g.get('image_from'), image=g.get('image'),
@@ -61,7 +61,7 @@ def shots_of(yaml_path):
         t += d
     tl = os.path.join(os.path.dirname(os.path.abspath(yaml_path)), 'out', 'timeline.json')
     if os.path.exists(tl):
-        T = {r['id']: r for r in json.load(open(tl))}
+        T = {str(r['id']): r for r in json.load(open(tl))}
         if set(T) == {s['id'] for s in out}:
             for s in out:
                 s['start'], s['end'] = T[s['id']]['start'], T[s['id']]['start'] + T[s['id']]['dur']

@@ -679,15 +679,20 @@ def _cache_file(r):
 
 
 def _pinned_qc(spec, s, pin, raw, log):
-    """(clip, report) of a pinned take: the released clip itself (pin `src`, written by vf cut) while it exists, so
-    a later QC threshold or repair change cannot alter a released episode; else today's _qc_clip on the raw take."""
-    src = _cache_file((pin or {}).get('src'))
-    if src:
+    """(clip, report) of a pinned take: the released clip itself (pin `src`, written by vf cut) while it exists and
+    this build made the same raw take (pin `raw`), so a later QC threshold or repair change cannot alter a released
+    episode; an edited shot (another job: length, speed, steps, size) or a missing file -> today's _qc_clip."""
+    pin = pin or {}
+    src = _cache_file(pin.get('src'))
+    same = src and _cache_file(pin.get('raw')) == os.path.abspath(raw)
+    if src and not same:
+        log(f"    {s['id']}: the shot changed since its release (another clip job): the new take is used")
+    elif src:
         from . import clipqc
         from .memo import touch
         touch(src)
         return src, clipqc.analyze(src, qc_hints(spec, s))
-    if (pin or {}).get('src'):
+    if pin.get('src') and not src:
         log(f"    {s['id']}: the released clip is no longer in the cache: QC and heal run again on the raw take")
     return _qc_clip(raw, qc_hints(spec, s))
 

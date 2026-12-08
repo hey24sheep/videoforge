@@ -559,7 +559,7 @@ def test_numeric_shot_ids_keep_their_pins(monkeypatch, gen_env):
 
 
 def test_pick_of_the_kept_take_keeps_its_window(tmp_path):
-    (tmp_path / 'episode.yaml').write_text('shots: [{id: s1, dur: 1}]\n')
+    (tmp_path / 'episode.yaml').write_text('shots: [{id: s1, dur: 1, gen: {motion: x}}]\n')
     (tmp_path / 'out').mkdir()
     (tmp_path / 'out' / 'clip_qc.json').write_text(json.dumps(dict(s1=dict(
         seed=1001, engine='k6', fp='F', window=[17, 30], candidates=[dict(seed=1001, engine='k6', fp='F')]))))
@@ -569,3 +569,24 @@ def test_pick_of_the_kept_take_keeps_its_window(tmp_path):
     assert picks.clip_pins(str(tmp_path))['s1']['window'] == [4, 17]
     assert picks.main([str(tmp_path), 'clip', 's1', '7']) == 0                           # another take: no window
     assert 'window' not in picks.load(str(tmp_path))['clips']['s1']
+
+
+def test_archive_after_out_was_cleared_does_not_duplicate(tmp_path):
+    """review 13: [a, b] archived, out/ cleared, then [x, y] and [x, y, z] archived: a, b, x, y, z"""
+    from vf.archive import _merge_history
+    src, dst = tmp_path / 'out.jsonl', tmp_path / 'arch.jsonl'
+    for body in ('a\nb\n', 'x\ny\n', 'x\ny\nz\n', 'x\ny\nz\n'):
+        src.write_text(body)
+        _merge_history(str(src), str(dst))
+    assert dst.read_text().split() == ['a', 'b', 'x', 'y', 'z']
+
+
+def test_check_handles_numeric_shot_ids(tmp_path):
+    from vf import checks
+    (tmp_path / 'out').mkdir()
+    y = tmp_path / 'episode.yaml'
+    y.write_text(yaml.safe_dump(dict(shots=[dict(id=1, dur=1, gen={'motion': 'x'}), dict(id=2, dur=1, gen={'motion': 'y'})])))
+    (tmp_path / 'out' / 'timeline.json').write_text(json.dumps([dict(id=1, start=0, dur=1.5), dict(id=2, start=1.5, dur=1)]))
+    sh = checks.shots_of(str(y))
+    assert [s['id'] for s in sh] == ['1', '2'] and sh[1]['start'] == 1.5   # the timeline still applies
+    assert set(checks.scenes(sh)) == {'1', '2'} and f"{sh[0]['id']:14s}"

@@ -389,3 +389,13 @@ def test_plan_uses_the_learned_fail_rate(tmp_path):
     more = plan.plan(sp, ['short'], hw.tier(p=CPU))['shots']['sea']['eta_s']
     yaml.safe_dump(dict(reroll=dict(k6=0.9)), open(tune.path(sp['series_dir']), 'w'))
     assert more > base and plan.plan(sp, ['short'], hw.tier(p=CPU))['shots']['sea']['eta_s'] == base
+
+
+def test_cpu_render_eta_follows_render_jobs(tmp_path, monkeypatch):
+    """measured: 10.5 s per video second with one job (default), 2.9x faster with VF_RENDER_JOBS=4"""
+    sp = S.load(_episode(tmp_path, SHOTS[:1]))
+    monkeypatch.delenv('VF_RENDER_JOBS', raising=False)
+    one = plan.plan(sp, ['short'], hw.tier(p=CPU), preview=True)['eta_s']['render']
+    monkeypatch.setenv('VF_RENDER_JOBS', '4')
+    four = plan.plan(sp, ['short'], hw.tier(p=CPU), preview=True)['eta_s']['render']
+    assert one == round(2.0 * 10.5) and four == round(2.0 * 10.5 / 2.9)   # whole seconds

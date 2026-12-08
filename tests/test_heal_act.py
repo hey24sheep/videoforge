@@ -320,7 +320,7 @@ def test_cut_pins_released_takes(tmp_path):
 
 
 def test_pick_clip_cli(tmp_path):
-    (tmp_path / 'episode.yaml').write_text('shots: [{id: s3, dur: 1}]\n')
+    (tmp_path / 'episode.yaml').write_text('shots: [{id: s3, dur: 1, gen: {motion: x}}]\n')
     assert picks.main([str(tmp_path), 'clip', 's3', '1001']) == 0
     assert picks.load(str(tmp_path))['clips'] == dict(s3=dict(seed=1001))
     assert picks.main([str(tmp_path), 'clip', 's3', '--clear']) == 0
@@ -487,7 +487,7 @@ def test_pick_of_the_kept_healed_take_keeps_its_heal(build):
     t = spec['shots'][0]['gen']['_take']
     assert t['heal_applied']['repair'] == ['lock']
     _clip_qc(spec)
-    (open(os.path.join(spec['root'], 'episode.yaml'), 'w')).write('shots: [{id: s0, dur: 2}]\n')
+    (open(os.path.join(spec['root'], 'episode.yaml'), 'w')).write('shots: [{id: s0, dur: 2, gen: {motion: x}}]\n')
     assert picks.main([spec['root'], 'clip', 's0', str(t['seed'])]) == 0
     pinned = picks.load(spec['root'])
     assert pinned['clips']['s0']['heal'] == t['heal_applied']
@@ -559,11 +559,14 @@ def test_tier_budget_when_nothing_sets_one(monkeypatch):
 
 def test_pick_of_an_unknown_shot_is_a_usage_error(tmp_path):
     from vf.ui import UsageError
-    (tmp_path / 'episode.yaml').write_text('shots: [{id: s1, dur: 1}, {dur: 1}]\n')
+    (tmp_path / 'episode.yaml').write_text('shots: [{id: s1, dur: 1, gen: {motion: x}}, {dur: 1, gen: {motion: y}}, {id: card, dur: 1}]\n')
     for kind in ('clip', 'reject', 'keyframe'):
         with pytest.raises(UsageError):
             picks.main([str(tmp_path), kind, 'nosuch', '1'])
     assert picks.main([str(tmp_path), 'keyframe', 'shot02', '1']) == 0   # a shot without an id is shotNN
+    with pytest.raises(UsageError):
+        picks.main([str(tmp_path), 'clip', 'card', '1'])          # no AI clip: nothing to pick
+    assert heal.problems(dict(budget_s=-5)) and heal.problems(dict(budget_s='x')) and not heal.problems(dict(budget_s=5))
 
 
 def test_window_terms_use_the_tuned_thresholds():
@@ -591,21 +594,42 @@ def test_keyframe_outlier_hint_names_the_next_reroll(tmp_path):
     assert checks._next_reroll(str(tmp_path), 's1') == 3 and checks._next_reroll(str(tmp_path), 's2') == 1
 
 
+def _clips_in_cache(monkeypatch, lab, seen=None):
+    """k6.clips writing the raw takes into the cache root (cache/k6, as on a real machine): pins then carry src/raw"""
+    from vf import fhash
+
+    def clips(jobs, log=print, on_clip=None, errors=None):
+        out = []
+        for j in jobs:
+            if seen is not None:
+                seen.append(dict(j))
+            k = os.path.splitext(os.path.basename(j['image']))[0]
+            d = os.path.join(fhash.CACHE_ROOT, 'k6')
+            os.makedirs(d, exist_ok=True)
+            p = os.path.join(d, f"{k}_{j['seed']}_{j['frames']}_{j.get('steps', 0)}.mp4")
+            shutil.copyfile(lab['clips'][k], p)
+            out.append((p, 24))
+        return out
+    monkeypatch.setattr(k6, 'clips', clips)
+
+
 # ---------------------------------------------------------------- review 12
 def test_released_clip_survives_a_qc_change(build, lab, monkeypatch):
     """vf cut pins the released clip itself (src): a later QC threshold change cannot re-repair it"""
+    _clips_in_cache(monkeypatch, lab)
     spec, _, fin, _ = build(['pan', 'clean'], durs=dict(clean=0.5), keys=dict(clean=lab['off']), ep_gen=ACT)
     _release(spec)
     pinned = picks.load(spec['root'])
-    assert pinned['clips']['s0'].get('src')          # the locked clip is in the cache; s1's raw clip is not (test)
+    assert pinned['clips']['s0'].get('src') and pinned['clips']['s1'].get('src')
     orig, ran = stages._qc_clip, []
     monkeypatch.setattr(stages, '_qc_clip', lambda p, h: ran.append(os.path.basename(p)) or orig(p, h))
     _, h2, fin2, _ = build(['pan', 'clean'], durs=dict(clean=0.5), keys=dict(clean=lab['off']), ep_gen=ACT,
                            picked=pinned)
-    assert fin2 == fin and not [p for p in ran if p.startswith('pan')]   # s0: the released clip, no QC re-run
+    assert fin2 == fin and not ran                     # the released clips, no QC re-run
 
 
-def test_missing_released_clip_falls_back_and_says_so(build, lab):
+def test_missing_released_clip_falls_back_and_says_so(build, lab, monkeypatch):
+    _clips_in_cache(monkeypatch, lab)
     spec, _, fin, _ = build(['pan'], ep_gen=ACT)
     _release(spec)
     pinned = picks.load(spec['root'])
@@ -631,3 +655,46 @@ def test_replay_records_only_the_grade_it_applied(build, lab):
                               picked=pinned, clean=dict(grade=False))
     k = [c for c in spec2['shots'][1]['gen']['_take']['candidates'] if c['kept']][0]
     assert fin2[1][1]['grade'] is None and 'colour_ref' not in k.get('healed', []) and 'refinish' not in k['rungs']
+
+
+# ---------------------------------------------------------------- review 13: an edited shot is never frozen by a pin
+def test_src_pin_gives_way_to_an_edited_job(build, lab, monkeypatch):
+    seen = []
+    _clips_in_cache(monkeypatch, lab, seen)
+    spec, _, fin, _ = build(['pan'], ep_gen=ACT)
+    _release(spec)
+    pinned = picks.load(spec['root'])
+    assert pinned['clips']['s0']['src'] and pinned['clips']['s0']['raw']
+    seen.clear()
+    spec2, _, fin2, logs = build(['pan'], ep_gen=ACT, picked=pinned, pan=dict(steps=12))
+    t = spec2['shots'][0]['gen']['_take']
+    assert seen and seen[0].get('steps') == 12 and t['raw'].endswith('_12.mp4')   # the edited take is used
+    assert any('changed since its release' in l for l in logs)   # (its repair replays by content: same file here)
+
+
+def test_report_mode_src_pin_gives_way_to_a_longer_shot(build, lab, monkeypatch):
+    """raw clips in the cache as on a real machine (cache/k6): lengthening the shot after release uses the new clip"""
+    from vf import fhash
+    seen = []
+
+    def clips(jobs, log=print, on_clip=None, errors=None):
+        out = []
+        for j in jobs:
+            seen.append(dict(j))
+            d = os.path.join(fhash.CACHE_ROOT, 'k6')
+            os.makedirs(d, exist_ok=True)
+            p = os.path.join(d, f"clean_{j['seed']}_{j['frames']}.mp4")
+            shutil.copyfile(lab['clips']['clean'], p)
+            out.append((p, 24))
+        return out
+    monkeypatch.setattr(k6, 'clips', clips)
+    spec, _, fin, _ = build(['clean'], durs=dict(clean=0.5))
+    _release(spec)
+    pinned = picks.load(spec['root'])
+    assert pinned['clips']['s0']['src'].startswith('k6/') and pinned['clips']['s0']['raw'].startswith('k6/')
+    _, _, fin_same, _ = build(['clean'], durs=dict(clean=0.5), picked=pinned)
+    assert fin_same[0][0] == fin[0][0]                            # unchanged shot: the released clip
+    seen.clear()
+    _, _, fin2, logs = build(['clean'], durs=dict(clean=1.5), picked=pinned)
+    assert fin2[0][0] != fin[0][0] and os.path.basename(fin2[0][0]).startswith(f"clean_{seen[0]['seed']}_{seen[0]['frames']}")
+    assert any('changed since its release' in l for l in logs)

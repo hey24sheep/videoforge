@@ -13,12 +13,22 @@ from .spec import _merge, resolve
 
 # ETA table (seconds; smart-harness.md section 5). Measured on the 8 GB laptop; other machines are estimates.
 ETA = dict(k6=78, k6_hires=258, ltx=47, wan22=300, wan=50, fast=50, quality=450, load=86, talk=480, keyframe=12,
-           finish_gpu=30, finish_cpu=2, render_gpu=41 / 60, render_cpu_preview=5.8, render_cpu=223, p_fail=0.3,
+           finish_gpu=30, finish_cpu=2, render_gpu=41 / 60, render_cpu_preview=10.5, render_cpu=223, p_fail=0.3,
            fastwan_vae_bf16=390)
 K6_PATH = ('k6', 'ltx', 'wan', 'wan22', 'fastwan')   # engines on the K6 path (vf/engines.py): keys probed
 _CLOSE = r'\b(close-up|close up|closeup|extreme close|portrait)\b'
 _STILL = r'\b(nothing moves|no motion|motionless|static|completely still|frozen|perfectly still)\b'
 _USER = ('engine', 'profile', 'hires', 'k6_size', 'still')   # keys a suggestion never overrides
+
+
+def _render_speedup():
+    """CPU render speed-up from VF_RENDER_JOBS (shots at once), measured: 4 jobs = 2.9x one job (docs/benchmarks.md);
+    one job (the default) = 1. The CPU preview figure is one job on the demo (10.5 s per video second, 2026-12-08)."""
+    try:
+        n = max(1, min(4, int(os.environ.get('VF_RENDER_JOBS') or 1)))
+    except ValueError:
+        n = 1
+    return 1 + (n - 1) * (2.9 - 1) / 3
 
 
 def fastwan_s(frames, threads):
@@ -219,7 +229,8 @@ def plan(spec, formats, t=None, preview=False):
             loads.add(row['engine'])   # one model load per engine batch
     tot['clip'] += ETA['load'] * len(loads)
     dur = spec.get('duration', 0.0) * len(formats)
-    tot['render'] = dur * (ETA['render_gpu'] if t.nvidia else ETA['render_cpu_preview' if preview else 'render_cpu'])
+    tot['render'] = dur * (ETA['render_gpu'] if t.nvidia else
+                           ETA['render_cpu_preview' if preview else 'render_cpu'] / _render_speedup())
     tot = {k: round(v) for k, v in tot.items()}
     tot['total'] = sum(tot.values())
     return dict(made_by='vf plan', made_at=time.strftime('%Y-%m-%d %H:%M:%S'), formats=list(formats),

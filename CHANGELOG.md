@@ -1,6 +1,13 @@
 # videoforge changelog
 
 ## Unreleased
+- A `vf cut` pin uses its released clip only while the shot still makes the same raw take (`raw:` in the pin): an
+  edit to the shot's length, speed, steps or size is no longer ignored after a release (it was, since `src:`).
+- `vf check` handles numeric shot ids (it stopped with a format error, and the colour checks were skipped).
+- `vf archive` no longer duplicates the take history after out/ was cleared once.
+- `vf pick clip|reject` refuses a shot without an AI clip; `vf lint` names a heal `budget_s` that is not positive.
+- `vf plan`'s CPU render estimate is measured with one render job (10.5 s per video second for a preview) and
+  follows `VF_RENDER_JOBS` (2.9x faster at 4); it assumed 4 jobs before.
 - `vf cut` pins record the released clip itself (`src:`): a later QC threshold or repair change cannot alter a
   released take while that file is in the cache (else QC and heal run again on the raw take, and the build says so).
   The series intro's and outro's AI takes are pinned too.

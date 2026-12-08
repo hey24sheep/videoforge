@@ -110,8 +110,10 @@ clips: {s03: {seed: 1001, engine: k6, window: [4, 53]}}   # pin: this seed and w
 heal: {s05: off, s06: {mode: report, deny: [lock]}}
 ```
 `vf cut` pins every released AI take when all checks pass, the series intro's and outro's included (`auto: true`;
-`src:` the released clip itself, after QC repair and heal, used as is while it is in the cache, so a later QC or heal
-change cannot alter it; `heal: {repair: [...], k0, grade}`, the heal the take had: the grade is applied again at
+`src:` the released clip itself, after QC repair and heal, and `raw:` the take it came from; the build uses `src` as
+is while it is in the cache and the shot still makes that raw take, so a later QC or heal change cannot alter it,
+while an edit to the shot (length, speed, steps, size) gives a new take that is used and logged. The intro and outro
+are pinned for reproducibility; `vf check` checks the main episode; `heal: {repair: [...], k0, grade}`, the heal the take had: the grade is applied again at
 finishing, and without `src` the repair is replayed on the raw take). It
 replaces a stale or `auto` pin, never one you made; `vf tune` does not count `auto` pins. `vf pick <episode> clip
 <shot> --clear` unpins one. A pin

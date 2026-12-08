@@ -81,7 +81,9 @@ def apply_keyframes(spec):
 def clip_pins(root):
     """{shot: dict(seed, engine, window, fp[, auto, heal, src])} from `clips:` (malformed entries are ignored). auto:
     written by vf cut (vf tune does not count it); heal: the act-mode heal the released take had (a build replays it);
-    src: the released clip itself (cache-relative, after QC repair and heal), used as is while it exists."""
+    src: the released clip itself (cache-relative, after QC repair and heal) and raw: the raw take it was made from;
+    src is used as is only while it exists and the build makes that same raw take (an edit to the shot's length,
+    speed, steps or size makes another job: the new take is used)."""
     out = {}
     for shot, v in section(root, 'clips').items():
         try:
@@ -91,7 +93,8 @@ def clip_pins(root):
                                   fp=str(v['fp']) if v.get('fp') else None,
                                   **({'auto': True} if v.get('auto') is True else {}),
                                   **({'heal': v['heal']} if isinstance(v.get('heal'), dict) else {}),
-                                  **({'src': v['src']} if isinstance(v.get('src'), str) else {}))
+                                  **({'src': v['src'], 'raw': v['raw']} if isinstance(v.get('src'), str) and
+                                     isinstance(v.get('raw'), str) else {}))
         except (AttributeError, KeyError, TypeError, ValueError, IndexError):
             continue
     return out
@@ -115,9 +118,10 @@ def pin_takes(root, log=print):
             continue
         from .stages import _raw_rec   # the exact clip released (QC repair + heal): a later QC change cannot alter it
         src = _raw_rec(t['clip']).get('raw') if isinstance(t.get('clip'), str) else None
+        raw = _raw_rec(t['raw']).get('raw') if isinstance(t.get('raw'), str) else None   # the job it came from
         pin = dict({k: t[k] for k in ('seed', 'engine', 'window', 'fp') if t.get(k) is not None}, auto=True,
                    **({'heal': t['heal_applied']} if isinstance(t.get('heal_applied'), dict) else {}),
-                   **({'src': src} if src else {}))
+                   **({'src': src, 'raw': raw} if src and raw else {}))
         old = clips.get(sid)
         stale = not isinstance(old, dict) or old.get('auto') is True or any(
             old.get(k) and t.get(k) and old[k] != t[k] for k in ('fp', 'engine'))
@@ -156,12 +160,14 @@ def candidates(root, shot):
     return list(t.get('candidates') or []) if isinstance(t, dict) else []
 
 
-def _shot_ids(root):
-    """Shot ids of the episode (as the spec names them: `shotNN` when a shot has no id), or None if unreadable."""
+def _shot_ids(root, gen_only=False):
+    """Shot ids of the episode (as the spec names them: `shotNN` when a shot has no id; gen_only: AI shots only), or
+    None if unreadable."""
     import yaml
     try:
         ep = yaml.safe_load(open(os.path.join(root, 'episode.yaml'), encoding='utf-8')) or {}
-        return [str(x.get('id', f'shot{i + 1:02d}')) for i, x in enumerate(ep.get('shots') or []) if isinstance(x, dict)]
+        return [str(x.get('id', f'shot{i + 1:02d}')) for i, x in enumerate(ep.get('shots') or [])
+                if isinstance(x, dict) and (x.get('gen') or not gen_only)]
     except (OSError, yaml.YAMLError, AttributeError):
         return None
 
@@ -264,6 +270,9 @@ def main(argv):
         if ids and a.key not in ids:   # (an episode with no shots yet has nothing to check against)
             raise ui.UsageError(f'no shot {a.key!r} in {os.path.join(root, "episode.yaml")} (shots: '
                                 + ', '.join(ids[:12]) + (' ...' if len(ids) > 12 else '') + ')')
+        gen = _shot_ids(root, gen_only=True)
+        if ids and a.key not in (gen or []):
+            raise ui.UsageError(f'shot {a.key!r} has no AI clip (`gen:`): nothing to pick for it')
     sect = dict(take='takes', keyframe='keyframes', clip='clips', reject='reject')[a.kind]
     val = a.value
     if a.kind in ('clip', 'reject') and val is not None:
