@@ -26,6 +26,10 @@ key frames or AI clips (those need the GPU, except `fastwan` below).
 | Same, `VF_RENDER_JOBS=4` | 263.2 s | 1.87 GB | 81 % | 2.9x faster; 5.8 s per video second |
 | Final render (1080x1920, 60 fps), one shot | 1336.9 s for 6 s | | | ~223 s per video second, ~2.6 h for the episode one shot at a time; stopped |
 
+CPU renders are not bit-identical run to run, with one shot at a time as well as with `VF_RENDER_JOBS` (two-shot
+test: four renders, four different video checksums, the audio identical). The difference is invisible (46 dB PSNR
+between two runs of the 45 s episode); its source in the CPU compositor is not found yet.
+
 Findings that changed vf (CHANGELOG "Unreleased"): the compositor kept one of 4 threads busy (now `VF_RENDER_JOBS`);
 the thermal guard waited for ever without a sensor (Linux sensors now read; the setting is documented); the AI venvs
 were only found in their Windows layout (vf/venvs.py); fonts, `vf gc` and a speaking-rate message assumed Windows; a
