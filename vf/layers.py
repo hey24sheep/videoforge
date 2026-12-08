@@ -921,5 +921,8 @@ def draw_adjust(canvas, L, u, ctx):
     return canvas * (1 - m) + out * m
 
 
+# Types that change every frame whatever their settings (they read the time u itself, not only through kf):
+# compose (vf/render.py layer_state) redraws them each frame. Add a new time-dependent type here.
+ANIMATED = {'ripples', 'glitch', 'rain', 'text'}
 DRAW = dict(ripples=draw_ripples, adjust=draw_adjust, glitch=draw_glitch, solid=draw_solid, gradient=draw_gradient, image=draw_image, video=draw_video, sprite=draw_sprite,
             text=draw_text, rain=draw_rain)

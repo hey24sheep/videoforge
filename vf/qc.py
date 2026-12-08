@@ -22,6 +22,12 @@ class QC:
         self.items.append(dict(severity=sev, where=where, msg=msg))
 
     # ---- render-time
+    @staticmethod
+    def code():
+        """Hash of check_shot's code, stored with each segment's findings: report() re-checks them when it changed."""
+        from .memo import code_hash
+        return code_hash(QC.check_shot)
+
     def check_shot(self, i, lum, fps):
         """lum: mean display luminance (0-255) per frame. Returns this shot's findings (stored with its segment)."""
         s = self.spec['shots'][i]
@@ -101,11 +107,19 @@ class QC:
 
     def report(self, out_dir, segments=()):
         """Merge pre-render findings with each segment's stored findings; collapse repeats; write qc_<fmt>.json."""
+        from .fhash import atomic_write_json
         items = list(self.items)
         for seg in segments:
             p = seg + '.qc.json'
             if os.path.exists(p):
-                items += json.load(open(p))
+                r = json.load(open(p))
+                if isinstance(r, list):   # older segments stored the findings only
+                    items += r
+                    continue
+                if r.get('code') != self.code() and r.get('lum') is not None:   # QC changed: re-check, no re-render
+                    r = dict(r, code=self.code(), items=self.check_shot(r['shot'], r['lum'], r['fps']))
+                    atomic_write_json(p, r)
+                items += r['items']
         seen, out = set(), []
         for it in items:
             k = (it['severity'], it['where'].split('@')[0], it['msg'].split(':')[0])

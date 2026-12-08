@@ -74,11 +74,20 @@ def watermark(spec):
                 anchor=(1.0, 1.0), x=1 - m, y=1 - m, margin=m)
 
 
+def _keyed_shot(s):
+    """The shot without build records in `gen` (`_take` holds QC reasons and judge errors with pids, `_kf_pick`,
+    `_cast_*`): no pixel depends on them. The chosen clip still keys the shot through its video layer's `src`."""
+    g = s.get('gen')
+    if not isinstance(g, dict) or not any(k in ('_take', '_kf_pick') or k.startswith('_cast_') for k in g):
+        return s
+    return dict(s, gen={k: v for k, v in g.items() if not (k in ('_take', '_kf_pick') or k.startswith('_cast_'))})
+
+
 def shot_key(spec, i, fmt):
     """Everything that decides shot i's pixels in format fmt (the previous shot too when it transitions in)."""
     s = spec['shots'][i]
     caps = spec['_captions'].get(fmt, {})
-    k = dict(shot=s, look=spec['look'], fonts=spec['fonts'], captions=caps.get(s['id']))
+    k = dict(shot=_keyed_shot(s), look=spec['look'], fonts=spec['fonts'], captions=caps.get(s['id']))
     wm = watermark(spec)
     if wm:
         k['watermark'] = wm
@@ -86,8 +95,8 @@ def shot_key(spec, i, fmt):
     if cam:
         k['camera'] = cam
     if i > 0 and (s.get('transition') or {}).get('dur', 0) > 0:
-        k['prev'] = spec['shots'][i - 1]
-        pcam = camera.settings(spec, k['prev'])
+        k['prev'] = _keyed_shot(spec['shots'][i - 1])
+        pcam = camera.settings(spec, spec['shots'][i - 1])
         if pcam:
             k['prev_camera'] = pcam
     return k
@@ -95,20 +104,27 @@ def shot_key(spec, i, fmt):
 
 # ------------------------------------------------------------------ hash-keyed reuse of static layer stacks
 def _animated(v):
-    return isinstance(v, list) and v and isinstance(v[0], list) and len(v[0]) == 2 and isinstance(v[0][0], (int, float))
+    """True when v holds a [[t, value], ...] keyframe list at any depth (e.g. `radial: {center: [[t, [x, y]], ...]}`)."""
+    if isinstance(v, dict):
+        return any(_animated(x) for x in v.values())
+    if not isinstance(v, list) or not v:
+        return False
+    if isinstance(v[0], list) and len(v[0]) == 2 and isinstance(v[0][0], (int, float)):
+        return True
+    return any(_animated(x) for x in v)
 
 
 def layer_state(L, u, ctx):
     """Hashable state of a scene layer at time u: equal states draw identical pixels. None = always redraw."""
     t = L['type']
+    if t in layers.ANIMATED:  # in-scene text (animated in/out), rain, ripples, glitch change every frame: redraw
+        return None
     keyed = repr(tuple(sorted((k, u if _animated(v) else None) for k, v in L.items())))
     if t in ('video', 'sprite'):
         path = resolve(ctx['spec'], L['src'])
         if t == 'sprite' and not (os.path.isdir(path) or '*' in path):
             return ('img', keyed)
         return ('vid', keyed, layers._video_index(path, L, u))  # held drawings share an index
-    if t in ('text', 'rain'):  # in-scene text (animated in/out) and particles change every frame: redraw
-        return None
     return ('st', keyed)
 
 
@@ -313,4 +329,6 @@ def render_segment(key, i, fmt, fps, scale, code, deps, out=None, _spec=None, _q
         raise
     lum = [float(x) * 255 for x in (xp.stack(means).get() if gpu.GPU else means)]
     items = _qc.check_shot(i, lum, fps) if _qc is not None else []
-    json.dump(items, open(out + '.qc.json', 'w'))
+    # the QC code hash and the luminance travel with the segment: a QC change re-checks it without a re-render
+    json.dump(dict(code=_qc.code() if _qc is not None else None, shot=i, fps=fps, lum=lum, items=items),
+              open(out + '.qc.json', 'w'))

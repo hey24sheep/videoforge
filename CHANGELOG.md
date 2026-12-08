@@ -36,6 +36,13 @@
   the `_phone.mp4` copies `vf cut` writes are skipped.
 - `release: {intro_after: <shot>}` (cold open) also works when the series intro is a finished video; it was ignored
   and the intro played first.
+- Fixed: `ripples` and `glitch` layers, and layers with keyframes inside a setting (`radial: {center: [[t, ...]]}`),
+  froze on their first frame over a static plate (the static-layer cache reused it). Time-dependent types are listed
+  in vf/layers.py `ANIMATED`. Segments re-render once.
+- Segment QC verdicts (`<segment>.qc.json`) store the QC code hash and the frame luminance: after a QC change the
+  build re-checks cached segments without re-rendering them.
+- The render key leaves out build records in `gen` (`_take` with QC reasons and judge errors, `_kf_pick`, `_cast_*`),
+  so a shot no longer re-renders when only those change; the chosen clip still keys it through its video layer.
 - AI clips finish on a machine without an NVIDIA GPU: k6 finishing keeps the exposure and grade steps, holds frames
   to the output rate and leaves scaling to the compositor (before, it called RTX VSR and NVIDIA frame generation and
   failed). Its lossless working encode falls back to libx264; that edit changes the finish key, so clips already
