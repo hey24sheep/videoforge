@@ -153,10 +153,11 @@ whose licence you have not read for paid work.
 
 ### Video engines (`gen: {profile: k6, engine: NAME}`)
 `vf/engines.py` lists every engine that can make the raw clip of a K6-path shot: `k6` (the default, no `engine:` key),
-`wan`, `ltx`, `wan22`. An unknown name is a `vf lint` error and stops the build (it used to fall back to K6). Clip QC,
-start trim, lip-sync and finishing are shared by all engines. Before an engine child starts, `vf/k6.clips` stops the
-shared gen worker once (Z-Image, Klein or the judge would otherwise still hold VRAM or RAM). A clip that fails leaves no
-file: the build keeps the shot's best earlier take, and stops with the shot names only when a shot has no take at all.
+`wan`, `ltx`, `wan22`, `fastwan` (the CPU engine). An unknown name is a `vf lint` error and stops the build (it used
+to fall back to K6). Clip QC, start trim, lip-sync and finishing are shared by all engines. Before an engine child
+starts, `vf/k6.clips` stops the shared gen worker once (Z-Image, Klein or the judge would otherwise still hold VRAM or
+RAM). A clip that fails leaves no file: the build keeps the shot's best earlier take, and stops with the shot names
+only when a shot has no take at all.
 
 ### Adding an engine
 1. Write a batch runner module (`python -m <module> jobs.json`) for the engine's venv. Input: a list of

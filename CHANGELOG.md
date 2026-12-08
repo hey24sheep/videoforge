@@ -30,6 +30,12 @@
 - k6 finishing runs RTX VSR denoise, NVIDIA frame generation and the RTX VSR upscale of a clip in one gen-venv process
   (vf/gen/finish_run.py) instead of three, calling the same functions with the same arguments. If that process fails
   the steps run as separate processes as before (one log line); `VF_FINISH_ONE=0` always does. Not yet run on a GPU.
+- `vf cut --skip-build` joins the episode render again: it took the previous release file (`..._FULL_yt.mp4`, newer
+  and ending in `_yt.mp4`) as the episode, so the cut held intro + old cut + outro and `vf check` checked the old cut.
+- `vf check` and `vf framecheck` find the render of an episode (or series folder) whose name contains "phone"; only
+  the `_phone.mp4` copies `vf cut` writes are skipped.
+- `release: {intro_after: <shot>}` (cold open) also works when the series intro is a finished video; it was ignored
+  and the intro played first.
 - AI clips finish on a machine without an NVIDIA GPU: k6 finishing keeps the exposure and grade steps, holds frames
   to the output rate and leaves scaling to the compositor (before, it called RTX VSR and NVIDIA frame generation and
   failed). Its lossless working encode falls back to libx264; that edit changes the finish key, so clips already

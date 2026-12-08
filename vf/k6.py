@@ -1,8 +1,9 @@
 """`profile: k6` video path (render-side orchestration; heavy work runs in the gen venv as separate processes so
 each model's RAM is returned before the next starts - running them together can hang the GPU driver).
 
-  generate:  Kandinsky 6.0 Lite distill (MIT), fp8 DiT resident + SageAttention, 6 steps, TAEHV decode
-             384x672 (~1.3 min / 5 s clip) or `gen: {hires: true}` 480x864 (~4.3 min) for close-ups of faces
+  generate:  Kandinsky 6.0 Lite distill (MIT), bf16 DiT (block-offloaded, K6_PREC) + SageAttention, 6 steps,
+             full VAE decode, 384x672 (~1.3 min / 5 s clip) or `gen: {hires: true}` 480x864 (~4.3 min) for
+             close-ups of faces
   finish:    [lip-sync] -> denoise (RTX VSR 1x DENOISE_MEDIUM) -> exposure match -> NVIDIA frame generation to
              fps/speed -> RTX VSR upscale (VF_UP, default 2x HIGH: camera push-ins then DOWN-sample, staying sharp)
 

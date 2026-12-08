@@ -613,8 +613,8 @@ def main(argv=None):
             vids = [(None, a.video)]
         else:
             o = os.path.join(os.path.dirname(os.path.abspath(a.episode)), 'out')
-            files = [f for f in (os.listdir(o) if os.path.isdir(o) else []) if f.endswith('.mp4') and 'phone' not in f
-                     and '_FULL' not in f]
+            files = [f for f in (os.listdir(o) if os.path.isdir(o) else []) if f.endswith('.mp4')
+                     and not f.endswith('_phone.mp4') and '_FULL' not in f]   # a title may say "phone"
             vids = []
             for fmt in (a.formats or S.FORMATS):
                 fin = [f for f in files if f.endswith(f'_{fmt}.mp4')]

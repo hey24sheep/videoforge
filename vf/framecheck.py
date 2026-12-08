@@ -103,7 +103,8 @@ def _video(yaml_path, video):
     if video:
         return os.path.abspath(video)
     root = os.path.dirname(os.path.abspath(yaml_path))
-    c = [p for p in glob.glob(os.path.join(root, 'out', '*.mp4')) if 'phone' not in p and '_FULL' not in p]
+    c = [p for p in glob.glob(os.path.join(root, 'out', '*.mp4'))
+         if not p.endswith('_phone.mp4') and '_FULL' not in os.path.basename(p)]
     if not c:
         raise SystemExit('no rendered episode video under out/: pass --video')
     return max(c, key=os.path.getmtime)

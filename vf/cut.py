@@ -53,9 +53,10 @@ def _fill(node, label):
 
 
 def _newest(d, fmt):
-    """Newest <d>/out/*_<fmt>.mp4 (not a preview)."""
+    """Newest <d>/out/*_<fmt>.mp4 (not a preview, not a release file <...>_FULL[_<fmt>][_phone].mp4 this writes)."""
     o = os.path.join(d, 'out')
-    c = [os.path.join(o, f) for f in (os.listdir(o) if os.path.isdir(o) else []) if f.endswith(f'_{fmt}.mp4')]
+    c = [os.path.join(o, f) for f in (os.listdir(o) if os.path.isdir(o) else [])
+         if f.endswith(f'_{fmt}.mp4') and '_FULL' not in f]
     if not c:
         raise UsageError(f'no {fmt} render under {o}: build it first (or drop --skip-build)')
     return max(c, key=os.path.getmtime)
@@ -154,7 +155,7 @@ def cut(episode_yaml, skip_build=False, no_check=False, phone_mb=28.0, log=print
                 ([outro] if outro else [])
         # cold open: release: {intro_after: <shot id>} plays the episode up to the end of that shot, then the series
         # intro, then the rest of the episode. A part is a path or (path, input options).
-        if after and se.get('intro') and len(parts) >= 2:
+        if after and (pre_intro or se.get('intro')) and len(parts) >= 2:
             import json
             tl = json.load(open(os.path.join(root, 'out', 'timeline.json'), encoding='utf-8'))
             hit = [s for s in tl if s['id'] == after]
