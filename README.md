@@ -6,7 +6,7 @@
 </picture>
 
 **Turn a script into finished, platform-ready episodes: YouTube 16:9 and Shorts / Reels 9:16.**
-**Open-weight models, running on your own machine: an NVIDIA GPU or just the CPU.**
+**Open-weight models, running on your own machine: an NVIDIA GPU or just the CPU ([what runs where](#gpu-or-cpu-what-runs-where)).**
 
 For creators who make AI video series, with no paid APIs and no accounts.
 
@@ -103,8 +103,19 @@ The thermal guard fails closed: with no sensor, a build (in the terminal or with
 `FAIL` naming `VF_THERMAL=0`. The 60 s demo preview takes about 4 minutes with
 `VF_RENDER_JOBS=4` (about 10.5 minutes with one job).
 
-What runs on the CPU, and how to set up CPU voices and `fastwan` AI clips:
-[docs/setup.md: CPU only](docs/setup.md#cpu-only).
+How to set up CPU voices and `fastwan` AI clips: [docs/setup.md: CPU only](docs/setup.md#cpu-only).
+
+### GPU or CPU: what runs where
+
+| Works on the CPU (slower) | Needs an NVIDIA GPU |
+|---|---|
+| `vf lint`, script tools, `vf gui`, title sequences (`vf.mograph`) | key frames (Z-Image, FLUX.2 Klein) and the cast lock |
+| compositing, captions, audio mix: `vf build`, `vf cut`, `vf check --no-sync` (~10.5 s of work per video second on one job, ~3.9 s with `VF_RENDER_JOBS=4`) | the other clip engines (K6, LTX, Wan2.2 A14B, `fast` / `quality`) |
+| AI clips with `gen: {engine: fastwan}` (FastWan2.2-TI2V-5B animates the shot's still: ~2.5 min per 2 s clip at 480x832 on 4 threads with AMX) | talking shots and lip-sync, the lip-sync check in `vf check` |
+| voices (Chatterbox, Kokoro) in a CPU `tts` venv (Linux; on macOS the pinned CUDA torch wheels do not install) | music (ACE-Step), the Qwen3-VL judge |
+
+On a CPU-only machine, give each AI shot its own still (`gen: {image: my_still.png, engine: fastwan, motion: ...}`),
+because key frames need the GPU.
 
 ---
 
@@ -423,16 +434,9 @@ Measured on one laptop: RTX 4060 Laptop 8 GB (55 W), 31 GB RAM, Windows 11. A de
 
 ## ☁️ Cloud and CPU-only machines
 
-A machine without the NVIDIA GPU and the model weights can still do most of the work:
-
-| Works without the GPU | Needs the GPU machine |
-|---|---|
-| writing and judging scripts, editing specs and docs, `vf lint`, `vf gui` (GPU steps fail with their reason) | key frames, clips from engines other than `fastwan` |
-| `vf build`, `vf check --no-sync` and `vf cut` from finished clips (slow) | talking shots, lip-sync, lip-sync checks, the Qwen3-VL judge |
-| voices in a CPU `tts` venv, `fastwan` clips in a CPU `gen` venv (slow) | music |
-| title sequences with `vf.mograph` | |
-
-Work in the cloud, push, pull on the GPU machine and build there. A cloud agent can also drive the GPU machine through
+A machine without the NVIDIA GPU and the model weights can still do most of the work; the table in
+[GPU or CPU: what runs where](#gpu-or-cpu-what-runs-where) lists what. In `vf gui`, the steps that need the GPU fail
+with their reason. Work in the cloud, push, pull on the GPU machine and build there. A cloud agent can also drive the GPU machine through
 the [MCP server](#-mcp-server-let-an-ai-agent-run-the-studio) (`--http`, behind your own tunnel and auth).
 
 ---
