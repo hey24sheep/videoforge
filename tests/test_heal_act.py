@@ -883,3 +883,18 @@ def test_a_rejected_seed_beats_its_released_pin(build, lab, monkeypatch):
     pinned['reject'] = dict(s0=[dict(seed=seed, why='smear')])
     spec2, _, _, logs = build(['dip'], picked=pinned)
     assert spec2['shots'][0]['gen']['_take']['seed'] != seed and any('is rejected' in l for l in logs)
+
+
+# ---------------------------------------------------------------- review 17
+def test_a_rejected_seed_beats_an_older_auto_pin_in_clips(build, lab):
+    spec, _, _, logs = build(['dip'], picked=dict(clips=dict(s0=dict(seed=1, auto=True)),
+                                                  reject=dict(s0=[dict(seed=1, why='smear')])))
+    assert spec['shots'][0]['gen']['_take']['seed'] != 1 and any('is rejected' in l for l in logs)
+    spec, _, _, _ = build(['dip'], picked=dict(clips=dict(s0=dict(seed=1)), reject=dict(s0=[dict(seed=1)])))
+    assert spec['shots'][0]['gen']['_take']['seed'] == 1   # a pin you made wins over your rejection
+
+
+def test_a_bad_released_row_does_not_hide_an_older_pin(tmp_path):
+    (tmp_path / 'picks.yaml').write_text(yaml.safe_dump(dict(
+        released=dict(s0=['junk']), clips=dict(s0=dict(seed=1, auto=True, raw='k6/' + 'a' * 24 + '.mp4')))))
+    assert [p['job'] for p in picks.released(str(tmp_path))['s0']] == ['a' * 24]

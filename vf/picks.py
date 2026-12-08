@@ -176,7 +176,7 @@ def released(root):
     out = {}
     rows = {str(k): list(v) if isinstance(v, list) else [] for k, v in section(root, 'released').items()}
     for shot, v in section(root, 'clips').items():   # an older vf cut pin in `clips:` (before `released:`)
-        if _legacy_job(v) and all(isinstance(x, dict) and x.get('job') != _legacy_job(v) for x in rows.get(shot, [])):
+        if _legacy_job(v) and all(x.get('job') != _legacy_job(v) for x in rows.get(shot, []) if isinstance(x, dict)):
             rows.setdefault(shot, []).append(dict(v, job=_legacy_job(v)))
     for shot, lst in rows.items():
         for v in lst:

@@ -873,6 +873,9 @@ def generate(spec, formats, log=print, retries=None):
             log(f"    {s['id']}: clip pin ignored (made for another keyframe, motion prompt or engine; "
                 f"vf pick <episode> clip {s['id']} <seed|n> pins a new take)")
             pins.pop(str(s['id']))
+        elif p and p.get('auto') and p['seed'] in {x['seed'] for x in rej.get(str(s['id']), [])}:
+            log(f"    {s['id']}: released take seed {p['seed']} is rejected (picks.yaml reject:): made again")
+            pins.pop(str(s['id']))   # your `vf pick reject` wins over a vf cut pin (a pin you made wins over it)
         elif p:
             jobs[i]['seed'] = p['seed']
             log(f"    {s['id']}: pinned take (picks.yaml clips: seed {p['seed']}): no re-rolls or heal actions")

@@ -112,14 +112,16 @@ heal: {s05: off, s06: {mode: report, deny: [lock]}}
 `vf cut` pins every released AI take when all checks pass, the series intro's and outro's included, under
 `released:` (shot -> list, latest release first, up to 8). Each pin records `job`, the cache key of the clip job it
 released (engine, its settings and steps, K6 precision and `K6_*` settings, keyframe content, prompt, seed, frames,
-size; changing VF_K6_PREC or K6_STEPS therefore un-pins every release), `src:` the released clip itself, after QC
+size; changing VF_K6_PREC, or K6_STEPS for a k6 shot without its own `steps:`, therefore un-pins its releases), `src:` the released clip itself, after QC
 repair and heal, `raw:` the take it came from and `heal: {repair: [...], k0, grade}`, the heal the take had. A build applies a
 released pin only while the shot, unedited, makes exactly that job: then it uses `src` as is while it is in the cache
 (else it replays the heal on the raw take), so a later QC or heal change cannot alter a released episode. Each format
 keeps its own pin (another keyframe size is another job), and an edited shot (length, speed, steps, size, prompt)
 matches none: it is made again with re-rolls and heal, and the build says so. A pin you made in `clips:` wins over
 released pins, and a seed you rejected (`vf pick ... reject`) is never applied from one. A `vf cut` pin from before
-`released:` (in `clips:`, `auto: true`) still counts as a released pin and moves to `released:` at the next cut.
+`released:` (in `clips:`, `auto: true`) whose `raw:` is a K6-path take (`k6/<job key>.mp4`) still counts as a released
+pin and moves to `released:` at the next cut; an older one without `raw:` keeps the pinned-take rules (no re-rolls
+after an edit; `vf pick <episode> clip <shot> --clear` drops it). A rejected seed also beats such a pin.
 Only K6-path takes (`k6` and the engines in vf/engines.py) have a job key: the older `fast`/`quality` profiles keep
 one `vf cut` pin per shot in `clips:`, which the next release of any format replaces. `vf tune` does not count
 released pins. `vf pick <episode> clip <shot> --clear` unpins both. The intro and outro are pinned for reproducibility; `vf check` checks the main episode. A pin made on another engine than
