@@ -676,14 +676,30 @@ def _raw_rec(path):
 
 
 def _job_key(job):
-    """The cache key of a K6-path clip job (vf/k6.py _clip_key: engine, settings, keyframe content, prompt, seed,
-    frames, size), or None (another profile). A released pin applies only while the shot makes this same job."""
-    if job.get('profile') != 'k6':
-        return None
+    """The identity of a clip job, or None: a K6-path job (profile k6, any engine) -> its cache key (vf/k6.py
+    _clip_key: engine, settings, keyframe content, prompt, seed, frames, size); a gen-worker job (fast / quality /
+    ... profiles, vf/gen/video.py i2v, keyed in the torch venv) -> a key of the same inputs (profile, keyframe and
+    last-image content, prompt, seed, frames, size, steps) and the worker's GEN_VERSION. A released pin applies only
+    while the shot makes this same job (a worker model change the version does not name: _pinned_qc's raw check)."""
     try:
-        from .k6 import _clip_key, K6_PREC
-        return _clip_key(job, K6_PREC)
+        from .k6 import _clip_key, K6_PREC, _fhash, _key, _num
+        if job.get('profile') == 'k6':
+            return _clip_key(job, K6_PREC)
+        return _key('worker-clip', _gen_version(), job.get('profile'), _fhash(job['image']), job['prompt'],
+                    _num(job['seed']), _num(job['frames']), _num(job['width']), _num(job['height']),
+                    _num(job.get('steps')), _fhash(job['last_image']) if job.get('last_image') else None)
     except Exception:   # an unreadable keyframe or an unknown engine: no released pin applies
+        return None
+
+
+def _gen_version():
+    """vf/gen/video.py GEN_VERSION (the worker's output version), read from its text: the module imports the
+    torch venv's packages."""
+    try:
+        txt = open(os.path.join(os.path.dirname(__file__), 'gen', 'video.py'), encoding='utf-8').read()
+        m = re.search(r"^GEN_VERSION = '([^']+)'", txt, re.M)
+        return m.group(1) if m else None
+    except OSError:
         return None
 
 

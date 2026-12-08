@@ -1,6 +1,8 @@
 # videoforge changelog
 
 ## Unreleased
+- `fast` / `quality` profile takes get job-keyed `released:` pins too: a release in another format no longer
+  replaces the first format's pin, and an edited shot is made again with its re-rolls and heal.
 - `vf lint` reports unknown layer types, camera moves and transition types (`cut`, `fade`, `dip`, `dip_white`,
   `flash` are known) and a shot `transition:` or `camera:` that is not a mapping as errors; they failed only at the
   render stage, or an unknown transition cut hard. It warns about a transition without `dur` or on the first shot

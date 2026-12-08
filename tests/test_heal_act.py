@@ -216,7 +216,7 @@ def build(monkeypatch, gen_env, lab):
         for i, k in enumerate(names):
             img = str(tmp / f'{k}.png')
             shutil.copyfile((keys or {}).get(k, lab['key']), img)
-            g = dict(_image=img, motion='steam rises', profile='k6', **shot_gen.get(k, {}))
+            g = dict(dict(_image=img, motion='steam rises', profile='k6'), **shot_gen.get(k, {}))
             shots.append(dict(id=f's{i}', dur=(durs or {}).get(k, 2.0), start=0, gen=g))
         if picked:
             (tmp / 'picks.yaml').write_text(yaml.safe_dump(picked))
@@ -898,3 +898,50 @@ def test_a_bad_released_row_does_not_hide_an_older_pin(tmp_path):
     (tmp_path / 'picks.yaml').write_text(yaml.safe_dump(dict(
         released=dict(s0=['junk']), clips=dict(s0=dict(seed=1, auto=True, raw='k6/' + 'a' * 24 + '.mp4')))))
     assert [p['job'] for p in picks.released(str(tmp_path))['s0']] == ['a' * 24]
+
+
+# ---------------------------------------------------------------- fast / quality profiles: released pins per job
+def test_worker_profile_releases_keep_one_pin_per_format(build, lab, monkeypatch):
+    """a `fast` shot (gen worker, vf/gen/video.py) gets job-keyed released pins like a K6 shot: a second format keeps
+    the first one's pin, and an edited shot matches none"""
+    from vf import fhash
+    judge = bridge.run_gen
+
+    def run_gen(kind, jobs, check=True, **kw):
+        if kind != 'video':
+            return judge(kind, jobs, check=check, **kw)
+        out = []
+        for j in jobs:
+            d = os.path.join(fhash.CACHE_ROOT, 'global', 'i2v')
+            os.makedirs(d, exist_ok=True)
+            p = os.path.join(d, f"{stages._job_key(j)}.mp4")   # one file per job, as the memo cache does
+            shutil.copyfile(lab['clips']['pan'], p)
+            out.append(dict(ok=True, out=p, fps=24))
+        return out
+    monkeypatch.setattr(bridge, 'run_gen', run_gen)
+    fast = dict(pan=dict(profile='fast'))
+    spec, _, fin, _ = build(['pan'], **fast)
+    _release(spec)
+    short = picks.load(spec['root'])
+    assert _pin(short, 's0')['job'] and 'clips' not in short
+    spec2, _, _, logs = build(['pan'], keys=dict(pan=lab['off']), picked=short, **fast)   # the other format
+    assert any('changed since its release' in l for l in logs)
+    _release(spec2)
+    both = picks.load(spec2['root'])
+    assert len(both['released']['s0']) == 2
+    _, _, fin3, logs3 = build(['pan'], picked=both, **fast)
+    assert fin3 == fin and any('released take' in l for l in logs3)
+    _, h, _, logs4 = build(['pan'], picked=both, pan=dict(profile='fast', steps=12))    # an edit: made again
+    assert any('changed since its release' in l for l in logs4)
+
+
+def test_worker_job_key_follows_its_inputs(tmp_path):
+    img = tmp_path / 'a.png'
+    img.write_bytes(b'png1')
+    j = dict(image=str(img), prompt='p', seed=1, frames=49, width=480, height=832, profile='fast')
+    k = stages._job_key(j)
+    assert k and k == stages._job_key(dict(j)) and k != stages._job_key(dict(j, profile='quality'))
+    for change in (dict(seed=2), dict(frames=81), dict(width=832, height=480), dict(prompt='q'), dict(steps=8)):
+        assert stages._job_key(dict(j, **change)) != k, change
+    img.write_bytes(b'png2')
+    assert stages._job_key(j) != k                     # keyframe content, not its path

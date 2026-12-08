@@ -109,7 +109,8 @@ def pin_takes(root, log=print):
     """picks.yaml `released:` pins for every AI clip take of the last build (out/clip_qc.json: seed, job, engine,
     window, fp, src/raw and the act-mode heal it had), so a later QC or heal change never alters a released episode.
     Each shot keeps one pin per clip job (latest release first, RELEASED_MAX); an older `auto: true` pin in `clips:`
-    moves to `released:` (or is dropped without a job key), a pin you made stays. A take without a job key (another profile) gets the old `clips:` auto pin.
+    moves to `released:` (or is dropped when it names no K6-path job), a pin you made stays. A take without a job key
+    (an unreadable keyframe) gets the old `clips:` auto pin.
     -> shots newly pinned."""
     import json
     try:

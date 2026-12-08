@@ -122,10 +122,12 @@ released pins, and a seed you rejected (`vf pick ... reject`) is never applied f
 `released:` (in `clips:`, `auto: true`) whose `raw:` is a K6-path take (`k6/<job key>.mp4`) still counts as a released
 pin and moves to `released:` at the next cut; an older one without `raw:` keeps the pinned-take rules (no re-rolls
 after an edit; `vf pick <episode> clip <shot> --clear` drops it). A rejected seed also beats such a pin.
-Only K6-path takes (`k6` and the engines in vf/engines.py) have a job key: the older `fast`/`quality` profiles keep
-one `vf cut` pin per shot in `clips:`, which the next release of any format replaces. `vf tune` does not count
-released pins. `vf pick <episode> clip <shot> --clear` unpins both. The intro and outro are pinned for reproducibility; `vf check` checks the main episode. A pin made on another engine than
-the shot now uses is ignored (the build says so).
+Takes of the `fast`/`quality` profiles (the gen worker, vf/gen/video.py) get a job key too, made from the same
+inputs (profile, keyframe and last-image content, prompt, seed, frames, size, steps) and the worker's `GEN_VERSION`,
+so they follow the same rules. An older `vf cut` pin of such a take in `clips:` cannot be matched to a job: the
+next cut replaces it with a `released:` pin. `vf tune` does not count released pins. `vf pick <episode> clip <shot>
+--clear` unpins both. The intro and outro are pinned for reproducibility; `vf check` checks the main episode. A pin
+made on another engine than the shot now uses is ignored (the build says so).
 Lip-sync: talking shots use `gen.talk` (vf/talk.py, InfiniteTalk acting + cut points from the silent-mouth analysis, see CLAUDE.md); `gen.lipsync` (LatentSync, 8 steps, guidance 1.0, ~2 min per 4 s shot, 3.8 GB) is the old paste-on path: faces that should act look pasted.
 A shot with `speed != 1` gets its voice time-compressed by the speed automatically (`rate`); before 2026-11-06 it did
 not and the mouth drifted 440 ms. Never go back to the 20-step default: it spills past 8 GB and takes hours.
