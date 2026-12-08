@@ -71,6 +71,29 @@ identity 0.60 is regenerated and flagged; profile shots are unreliable for the f
 machine's hardware tier and an ETA from the cache. Advice only; copy a suggestion into the episode to use it.
 `vf build <episode.yaml> --formats short --preview` first, then the final once the formats are chosen.
 `VF_GC=0` while iterating. Clip QC, repairs and re-rolls are automatic (`out/clip_qc.json`).
+
+Heal (vf/heal.py, every decision in `out/heal.json` with its rung, estimated cost and reason). The default is report:
+the smart-check notes (section 6) are written and nothing else changes. A series, episode or shot that sets
+`gen: {heal: {mode: act}}` (or a run with `VF_HEAL=act`) lets the cheap fixes act on the kept take:
+- R0 trim: the clip window moves past a brightness dip or a frozen run when the clip is long enough.
+- R1 CPU repairs, all in one cached repair: `lock` (an unrequested AI camera move is warped back to the first kept
+  frame, at most 5 % zoom; more than that is left for a re-roll), `colour_hold` (colour drift held to the first
+  frames), `deflicker` (dips and pumping pulled to the rolling median; never on a shot with `allow_dip`, `flash` or
+  `light: flicker`).
+- R2 resynth: a short smear the patch cannot fix is replaced by a blend of its clean neighbours (CPU; the GPU frame
+  generation version is not built yet).
+- R3 regrade: a clip off its keyframe's colour is graded toward the keyframe at finishing (a, b only, strength 0.5),
+  unless the episode sets `grade:` or the shot `grade: false`.
+A repair is kept only when a targeted note is gone and clip QC is not worse. The work is bounded by a fixed cost
+table: 900 s per build with an NVIDIA GPU, 600 s without (`gen.heal.budget_s`, `VF_HEAL_BUDGET_S`), at most 4
+actions per shot. `gen.heal.deny: [lock, R3, ...]` turns actions or rungs off. A shot with `retries: 0` or a pin is
+never changed. Precedence: picks.yaml `heal:` > `VF_HEAL` > `gen.heal`. picks.yaml:
+```yaml
+clips: {s03: {seed: 1001, engine: k6, window: [4, 53]}}   # pin: this seed and window, no re-roll, no heal
+heal: {s05: off, s06: {mode: report, deny: [lock]}}
+```
+`vf cut` pins every released AI take when all checks pass; `vf pick <episode> clip <shot> --clear` unpins one. A pin
+made on another engine than the shot now uses is ignored (the build says so).
 Lip-sync: talking shots use `gen.talk` (vf/talk.py, InfiniteTalk acting + cut points from the silent-mouth analysis, see CLAUDE.md); `gen.lipsync` (LatentSync, 8 steps, guidance 1.0, ~2 min per 4 s shot, 3.8 GB) is the old paste-on path: faces that should act look pasted.
 A shot with `speed != 1` gets its voice time-compressed by the speed automatically (`rate`); before 2026-11-06 it did
 not and the mouth drifted 440 ms. Never go back to the 20-step default: it spills past 8 GB and takes hours.
@@ -81,8 +104,9 @@ not and the mouth drifted 440 ms. Never go back to the 20-step default: it spill
   Exit code 1 = BLOCK. WARN gates to look at yourself: floating props on talk shots (out/prop_review.jpg; series
   `check_props`), loudness (true peak > -1 dBTP), colour jumps across a cut inside one scene run and keyframe colour
   outliers within a scene (`scene:` shot key; else gen shots between cards, joined by `image_from`).
-  The build adds report-only notes per AI shot to out/clip_qc.json (`smart`): AI camera move, colour off the
-  keyframe or drifting, luma dips/pumping, no motion, structure wobble, identity curve. They never re-roll or fail;
+  The build adds notes per AI shot to out/clip_qc.json (`smart`): AI camera move, colour off the
+  keyframe or drifting, luma dips/pumping, no motion, structure wobble, identity curve. They never re-roll or fail
+  (in heal act mode the cheap fixes of section 5 act on them);
   `gen: {qc: {smart: false}}` or one group (`camera_move`, `colour`, `pump`, `motion`, `wobble`, `identity_curve`:
   false) turns them off.
   A shot that really wants a dip says `allow_dip: true` (only when it was asked for).

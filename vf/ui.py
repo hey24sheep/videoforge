@@ -36,7 +36,8 @@ GROUPS = [
         ('pick', 'keep a voice take or re-roll one keyframe (the GUI buttons do the same)',
          'vf pick series/myseries/ep02 take 3f9c0a1b2c3d4e5f6a7b 3f9c0a1b2c3d4e5f6a7b_04.wav\n'
          'vf pick series/myseries/ep02 keyframe s03 1\n'
-         'vf pick series/myseries/ep02 keyframe s03 --clear'),
+         'vf pick series/myseries/ep02 keyframe s03 --clear\n'
+         'vf pick series/myseries/ep02 clip s03 --clear'),
         ('build', 'render an episode to one or more formats',
          'vf build series/myseries/ep02 --formats short --preview\n'
          'vf build series/myseries/ep02 --formats yt,short --detach'),

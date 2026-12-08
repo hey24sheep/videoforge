@@ -93,6 +93,8 @@ SETTINGS = [
     ('VF_GEN_TIMEOUT', '3600', 'worker', 'seconds per gen child run / worker reply'),
     ('VF_ENGINE_IDLE', '2700', 'worker', 'seconds a video engine runner may print nothing before it counts as hung'),
     ('VF_HEAL', 'report', 'models', 'clip heal decisions (vf/heal.py, out/heal.json): off, report or act'),
+    ('VF_HEAL_BUDGET_S', '0', 'models', 'seconds of estimated heal work per build in act mode (0 = 900 with an NVIDIA '
+                                        'GPU, 600 without)'),
 ]
 NAMES = {s[0] for s in SETTINGS}
 
@@ -116,7 +118,7 @@ KINDS.update({
 for _n in ('VF_HOST_CACHE_GB', 'VF_DEV_CACHE_GB', 'VF_ENCODE_MIN_RAM', 'VF_ENCODE_VRAM_CAP', 'VF_PROC_VRAM_GB',
            'VF_TEMP_CPU_OFFSET', 'VF_TEMP_RECOVER', 'VF_TEMP_HOLD', 'VF_TEMP_CRIT_HOLD', 'VF_TEMP_POLL',
            'VF_GEN_IDLE', 'VF_GEN_PARK_IDLE', 'VF_GEN_TIMEOUT', 'VF_TALK_PRELOAD', 'VF_GC_DAYS',
-           'VF_MEMO_LOCK_WAIT', 'VF_ENGINE_IDLE'):
+           'VF_MEMO_LOCK_WAIT', 'VF_ENGINE_IDLE', 'VF_HEAL_BUDGET_S'):
     KINDS[_n] = ('num', 0, None)
 for _n in ('VF_LTX_STEPS', 'VF_TEMP_BLIND', 'VF_CPU_CORES', 'VF_TALK_CORES', 'VF_LTX_CORES'):
     KINDS[_n] = ('int', 0, None)

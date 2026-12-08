@@ -389,6 +389,87 @@ def repair(clip_path, report, hints=None, stabilize=None):
     return _repair(os.path.abspath(clip_path), plan)
 
 
+def _lock_mats(path, scale, work, k0=0):
+    """native-px 3x3 per frame: frame k -> the pose of frame k0 (the lock target), from the work-res camera path."""
+    par = np.asarray(path, float)
+    S, cw = float(scale), np.float64(work) / 2
+    D, Di = np.diag([S, S, 1.0]), np.diag([1 / S, 1 / S, 1.0])
+    T0 = _mat(par[min(k0, len(par) - 1)], cw)
+    return [D @ T0 @ np.linalg.inv(_mat(p, cw)) @ Di for p in par]
+
+
+def _lock_window(mats, W, H):
+    """(zoom, cx, cy): the W:H window every warped frame covers (axis-aligned inner bounds of each frame's corners),
+    as a zoom about its centre. Exact for shifts and zooms, a little conservative for rolls."""
+    L, T, R, B = 0.0, 0.0, float(W), float(H)
+    for M in mats:
+        c = (M @ np.float64([[0, 0, 1], [W, 0, 1], [0, H, 1], [W, H, 1]]).T).T
+        L, R = max(L, c[0, 0], c[2, 0]), min(R, c[1, 0], c[3, 0])
+        T, B = max(T, c[0, 1], c[1, 1]), min(B, c[2, 1], c[3, 1])
+    if R - L < 1 or B - T < 1:
+        return 99.0, W / 2, H / 2
+    return max(W / (R - L), H / (B - T)), (L + R) / 2, (T + B) / 2
+
+
+def lock_crop(report, k0=0):
+    """Zoom-in (fraction, 0.04 = 4 %) that locking the clip to frame k0 needs (clipqc report), or None."""
+    j = report.get('jitter') or {}
+    if not j.get('path') or not j.get('work_size') or not report.get('width'):
+        return None
+    mats = _lock_mats(j['path'], j.get('scale', 1.0), j['work_size'], k0)
+    return round(_lock_window(mats[k0:], report['width'], report['height'])[0] - 1, 4)
+
+
+def heal_frames(extra, th=None):
+    """{cls: [frame, ...]} for the localised smart-check defects (luma dip, frozen run) of a measure_extra result: the
+    R0 window terms (stages adds them to per_frame_bad in act mode only)."""
+    th = dict(TH_EXTRA, **(th or {}))
+    if not extra or not extra.get('ok'):
+        return {}
+    L = np.asarray(extra['luma'], float)
+    n = len(L)
+    base = np.array([np.median(L[max(0, i - 6):i]) if i else L[0] for i in range(n)])
+    dip = [i for i in range(3, n) if base[i] > 3 and L[i] < (1 - th['dip_drop']) * base[i]]
+    e = np.asarray(extra['energy'], float)
+    frozen, run = [], []
+    for i in range(1, n):
+        if e[i] < th['frozen_diff']:
+            run.append(i)
+        else:
+            frozen += run if len(run) + 1 >= th['frozen_run'] else []
+            run = []
+    frozen += run if len(run) + 1 >= th['frozen_run'] else []
+    return {k: v for k, v in (('luma_dip', dip), ('frozen', frozen)) if v}
+
+
+def heal_smears(report, max_len=3):
+    """R2 candidates: transient smears the patch cannot fix (not patchable), at most max_len frames, away from the
+    clip's ends (both clean neighbours exist) -> [[start, end]]."""
+    n = int(report.get('frames') or 0)
+    return [[e['start'], e['end']] for e in (report.get('transient') or {}).get('events', [])
+            if not e.get('patchable') and e['end'] - e['start'] + 1 <= max_len and 0 < e['start'] and e['end'] < n - 1]
+
+
+def heal_repair(clip_path, report, actions, k0=0, cap=0.05):
+    """One repair plan for the act-mode R1/R2 actions (vf/heal.py decide_cheap) -> cached mp4, or clip_path when none
+    applies. The plan dict carries only the keys of the actions asked for, so every action set has its own cache key
+    and the keys of repair() (smear patch, stabilise) are unchanged."""
+    acts = {a['action'] for a in actions}
+    j = report.get('jitter') or {}
+    plan = dict(smears=[], stab=False, path=None, scale=j.get('scale', 1.0), work=j.get('work_size'))
+    if 'resynth' in acts:
+        plan['resynth'] = heal_smears(report)
+    if 'deflicker' in acts:
+        plan['deflicker'] = dict(win=15)
+    if 'colour_hold' in acts:
+        plan['colour_hold'] = dict(ref=int(k0), win=9)
+    if 'lock' in acts and j.get('path'):
+        plan['lock'] = dict(path=j['path'], ref=int(k0), cap=float(cap))
+    if len(plan) == 5:
+        return clip_path
+    return _repair(os.path.abspath(clip_path), plan)
+
+
 def _write(frames, fps, out):
     from .render import ffmpeg
     h, w = frames[0].shape[:2]
@@ -431,6 +512,44 @@ def _repair(clip_path, plan, out=None):
             a = (k - p) / max(q - p, 1)
             patch = (1 - a) * F[p] + a * F[q]
             F[k] = F[k] * (1 - m) + patch * m
+    # act-mode heal actions (heal_repair): only in plans that name them, so older plans make the same file
+    for s, e in plan.get('resynth') or []:   # R2 CPU fallback: whole frames blended from the clean neighbours
+        p, q = max(s - 1, 0), min(e + 1, n - 1)
+        for k in range(s, e + 1):
+            a = (k - p) / max(q - p, 1)
+            F[k] = (1 - a) * F[p] + a * F[q]
+    if plan.get('deflicker'):   # gain toward the rolling median brightness (dips and pumping)
+        Y = np.array([float(f.mean()) for f in F])
+        r = int(plan['deflicker']['win']) // 2
+        Yp = np.pad(Y, r, mode='reflect') if n > r else Y
+        med = np.array([np.median(Yp[k:k + 2 * r + 1]) for k in range(n)]) if n > r else Y
+        for k in range(n):
+            F[k] = F[k] * float(np.clip(med[k] / max(Y[k], 1e-3), 0.6, 1.8))
+    if plan.get('colour_hold'):   # per-frame Lab mean/std, smoothed over time, moved back to the first frames'
+        ch = plan['colour_hold']
+        k0 = min(int(ch['ref']), max(n - 3, 0))
+        st = []
+        for f in F:
+            x = cv2.cvtColor(cv2.resize(np.clip(f, 0, 255).astype(np.uint8), (max(W // 4, 8), max(H // 4, 8)),
+                                        interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2LAB).reshape(-1, 3).astype(np.float32)
+            st.append(np.concatenate([x.mean(0), x.std(0) + 1e-3]))
+        st = np.array(st)
+        ref = np.median(st[k0:k0 + 3], 0)
+        sm = _smooth(st, int(ch['win']))
+        for k in range(n):
+            m_, s_ = sm[k, :3], np.maximum(sm[k, 3:], 1e-3)
+            lab = cv2.cvtColor(np.clip(F[k], 0, 255).astype(np.uint8), cv2.COLOR_BGR2LAB).astype(np.float32)
+            lab = (lab - m_) * (ref[3:] / s_) + ref[:3]
+            F[k] = cv2.cvtColor(np.clip(lab, 0, 255).astype(np.uint8), cv2.COLOR_LAB2BGR).astype(np.float32)
+    if plan.get('lock'):   # undo the AI camera: every frame warped to the first kept frame's pose, cropped to cover
+        lk = plan['lock']
+        k0 = int(lk['ref'])
+        mats = _lock_mats(lk['path'], plan['scale'], plan['work'], k0)
+        z, cx, cy = _lock_window(mats[k0:], W, H)
+        z = min(z, 1 + float(lk['cap']))
+        Z = np.float64([[z, 0, W / 2 - z * cx], [0, z, H / 2 - z * cy], [0, 0, 1]])
+        for k, M in enumerate(mats[:n]):
+            F[k] = cv2.warpAffine(F[k], (Z @ M)[:2], (W, H), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REFLECT)
     if plan['stab'] and plan['path']:
         par = np.asarray(plan['path'], float)
         sm = _smooth(par, 15)

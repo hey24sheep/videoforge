@@ -6,6 +6,10 @@ Stored next to episode.yaml in picks.yaml (a generated episode.yaml is rewritten
     3f9c0a...: 3f9c0a..._04.wav
   keyframes:                 # shot id -> re-roll count: new stills, same best-of-N / cast gate (gen.keyframe_reroll)
     s03: 2
+  clips:                     # shot id -> pinned clip take (`vf cut` writes the released takes): the build uses this
+    s03: {seed: 1001, engine: k6, window: [4, 53]}     # seed and window; no re-roll, no heal action
+  heal:                      # shot id -> heal override: off, or {mode: report|act, deny: [lock, deflicker, R3, ...]}
+    s05: off
 
 An unknown or stale pick is ignored (the line's text changed -> new key; the take list changed -> no such file).
 `vf pick` sets and clears them; the GUI uses it.
@@ -49,6 +53,29 @@ def apply_keyframes(spec):
             s['gen']['keyframe_reroll'] = int(kf[s['id']])
 
 
+def pin_takes(root, log=print):
+    """picks.yaml `clips:` pins for every AI clip take of the last build (out/clip_qc.json: seed, engine, window), so a
+    later QC or heal change never alters a released episode. A pin already there is kept. -> shots newly pinned."""
+    import json
+    try:
+        takes = json.load(open(os.path.join(root, 'out', 'clip_qc.json'), encoding='utf-8')) or {}
+    except (OSError, ValueError):
+        return []
+    d = load(root)
+    clips = dict(d.get('clips') or {})
+    new = []
+    for sid, t in takes.items():
+        if isinstance(t, dict) and isinstance(t.get('seed'), int) and t.get('window') and sid not in clips:
+            clips[sid] = {k: t[k] for k in ('seed', 'engine', 'window') if t.get(k) is not None}
+            new.append(sid)
+    if new:
+        d['clips'] = clips
+        _save(root, d)
+        log(f"[cut] pinned {len(new)} released take(s) in {NAME} (clips: {', '.join(new)}; "
+            f"`vf pick <episode> clip <shot> --clear` unpins one)")
+    return new
+
+
 def _sync_voices(root, key, pin):
     """Mark a pick in out/voices.json as `pending` (the mix and autolayout still use `wav` until vf voices runs)."""
     import json
@@ -88,10 +115,10 @@ def main(argv):
     ap = argparse.ArgumentParser(prog='vf pick', description=ui.COMMANDS['pick'][0], epilog=ui.examples('pick'),
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('episode', help='episode folder or episode.yaml')
-    ap.add_argument('kind', choices=['take', 'keyframe'])
-    ap.add_argument('key', help='take: the line key (out/voices.json "key"); keyframe: the shot id')
-    ap.add_argument('value', nargs='?', help='take: the take file name; keyframe: the re-roll count (1, 2, ...). '
-                    'Leave out with --clear')
+    ap.add_argument('kind', choices=['take', 'keyframe', 'clip'])
+    ap.add_argument('key', help='take: the line key (out/voices.json "key"); keyframe, clip: the shot id')
+    ap.add_argument('value', nargs='?', help='take: the take file name; keyframe: the re-roll count (1, 2, ...); '
+                    'clip: the clip seed to pin (out/clip_qc.json). Leave out with --clear')
     ap.add_argument('--clear', action='store_true', help='forget this pick (back to the automatic choice)')
     a = ap.parse_args(argv)
     root = a.episode if os.path.isdir(a.episode) else os.path.dirname(os.path.abspath(a.episode))
@@ -99,8 +126,13 @@ def main(argv):
         raise ui.UsageError(f'no episode.yaml in {root}: give the episode folder or its episode.yaml')
     if a.clear == bool(a.value):
         raise ui.UsageError('give a value or --clear, not both or neither (vf pick -h shows the options)')
-    sect = 'takes' if a.kind == 'take' else 'keyframes'
+    sect = {'take': 'takes', 'keyframe': 'keyframes', 'clip': 'clips'}[a.kind]
     val = a.value
+    if a.kind == 'clip' and val is not None:
+        try:
+            val = dict(seed=int(val))
+        except ValueError:
+            raise ui.UsageError(f'clip seed must be a whole number, not {val!r} (e.g. vf pick ep02 clip s03 1001)')
     if a.kind == 'keyframe' and val is not None:
         try:
             val = int(val)
@@ -119,7 +151,8 @@ def main(argv):
     _save(root, d)
     if a.kind == 'take':
         _sync_voices(root, a.key, val)
-    what = 'take' if a.kind == 'take' else 'keyframe re-roll'
+    what = {'take': 'take', 'keyframe': 'keyframe re-roll', 'clip': 'clip pin'}[a.kind]
     ui.ok(f'{a.key}: automatic {what}' if a.clear else f'{a.key}: {what} {val}')
-    ui.next_step(f'vf voices {a.episode}' if a.kind == 'take' else f'vf keyframes {a.episode} --formats short')
+    ui.next_step(f'vf voices {a.episode}' if a.kind == 'take' else f'vf keyframes {a.episode} --formats short'
+                 if a.kind == 'keyframe' else f'vf build {a.episode} --formats short')
     return 0

@@ -6,14 +6,21 @@ Newest decisions at the top of each section. Move an item to "Done" with its com
 
 ## Now
 
-- **Smart harness** ([design](design/smart-harness.md)). P0-P3 done (see Done). Next: P4 cheap fixes act
-  (trim, lock-stabilise up to 5 % crop, colour restore toward the keyframe, colour hold, deflicker, resynth; budget
-  900 s GPU / 600 s CPU; `vf cut` pins released takes), then P5 expensive fixes + post-render loop (engine
-  escalation opt-in per series AND asked before each switch), P6 learning from picks (`vf tune`), P7 GPU model checks.
+- **Smart harness** ([design](design/smart-harness.md)). P0-P4 done (see Done). Next: P5 expensive fixes +
+  post-render loop (re-roll with fixed prompt suffixes, engine escalation opt-in per series AND asked before each
+  switch, lip-sync redo, `vf check --fix`, `vf cut --heal N`, `vf build --heal MODE`), P6 learning from picks
+  (`vf tune`), P7 GPU model checks.
 - **Review loop**: independent adversarial rescore until every area scores above 9, then fast-forward `main`.
 
 ## Done
 
+- Smart harness P4 cheap fixes act (act mode only: `gen.heal.mode: act` or `VF_HEAL=act`; report stays the
+  default and builds exactly as before): R0 trim, R1 `lock` (<= 5 % zoom) / `colour_hold` / `deflicker` in one
+  clipqc repair plan, R2 resynth (CPU blend), R3 regrade toward the keyframe at finishing; fixed cost table, budget
+  900 s GPU / 600 s CPU; picks.yaml `clips:` pins (written by `vf cut`) and `heal:` overrides
+  (tests/test_heal_act.py). Still needs the GPU PC: act mode on a real episode (before/after BLOCK counts, clean
+  demo rebuild gives identical hashes), the R1 repairs on real K6 clips, GPU frame generation for R2 (TODO, CPU
+  blend only today).
 - Smart harness P0 heal skeleton: `vf/heal.py` holds the old re-roll ladder 1:1, `out/heal.json`, `VF_HEAL`
   (tests/test_heal.py). Still to confirm on the GPU PC: the demo build gives the same clip_qc.json and render hashes.
 - Smart harness P2 smart checks, report only: `clipqc.measure_extra` / `verdict_extra` (camera move, doubled move,
@@ -36,7 +43,9 @@ Newest decisions at the top of each section. Move an item to "Done" with its com
   |log s| 0.03 / roll 0.8 deg, steady > 0.7 (x1.5 with people); colour vs keyframe dE 6; colour drift dE 4 or
   contrast/chroma x1.15; luma pump 3 %; no motion < 0.5 % of the frame moving; frozen < 0.01 mean diff for 6 frames;
   wobble p95 residual 1.0 px (work res); identity drop 0.08. In `checks.GATES`: `colour_jump_de` 10,
-  `keyframe_outlier_de` 8.
+  `keyframe_outlier_de` 8. P4 estimates too (vf/heal.py): the COST table (repair 5 s, resynth 5/3 s, regrade
+  30/2 s), the repair keep rule (QC score at most +0.5), deflicker window 15 frames, colour_hold smoothing 9 frames.
+- R2 resynth with NVIDIA frame generation (vf/heal.py, `decide_cheap`: GPU builds still use the CPU blend).
 
 ## Waiting on the owner
 

@@ -1,6 +1,7 @@
 # Smart harness (heal, doctor, planner, learning)
 
-Status: being built in phases (see "Phases"). Progress is tracked in [docs/backlog.md](../backlog.md).
+Status: being built in phases (see "Phases"). P0-P4 are built; P4 still needs calibration on the GPU PC before any
+series turns act mode on. Progress is tracked in [docs/backlog.md](../backlog.md).
 Every phase keeps the CPU path working and the 8 GB / one-heavy-model rule.
 
 ## Summary
@@ -243,6 +244,13 @@ New rules:
   - Work: R0-R3, budget, overrides, pins at `vf cut`.
   - Tests: pin precedence; `VF_HEAL=0` behaves like P0; synthetic defects end below threshold.
   - Acceptance: a clean demo rebuild gives identical hashes.
+  - Built (2026-12-08): `heal.settings` / `decide_cheap` / `Budget` (pure), `clipqc.heal_repair` (plan keys
+    `lock`, `colour_hold`, `deflicker`, `resynth`, only when asked for: older plans keep their keys),
+    `clipqc.lock_crop` (the crop the lock needs = the window every warped frame covers, so a one-way pan of d
+    needs d, not 2d), `clipqc.heal_frames` (R0 window terms), `stages._heal_take`, picks `clips:` / `heal:`,
+    `picks.pin_takes` (called by `vf cut` after a passed release), `vf pick ... clip`. Not built: GPU frame
+    generation for R2 (CPU blend only), R3 on the wan/fast profiles (no finish step there), `vf build --heal`.
+    A healed take keeps its original QC verdict in clip_qc.json; the repaired clip's QC is in out/heal.json.
 - **P5 expensive fixes and post-render loop.**
   - Work: R4-R7, `check --fix`, `cut --heal`.
   - Tests: with mocked bridge and k6.

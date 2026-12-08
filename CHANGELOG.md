@@ -1,6 +1,13 @@
 # videoforge changelog
 
 ## Unreleased
+- Heal act mode (opt-in: `gen: {heal: {mode: act}}` per series, episode or shot, or `VF_HEAL=act`): the kept take
+  of an AI shot gets the cheap fixes for its smart-check notes: a window that skips a dip or frozen run, a lock that
+  undoes an AI camera move (up to 5 % zoom), colour hold, deflicker, a blend over short unpatched smears, and a grade
+  toward the keyframe at finishing. Each step is in `out/heal.json` with its rung, estimated cost and reason, bounded
+  by a budget (900 s GPU / 600 s CPU, `VF_HEAL_BUDGET_S`). picks.yaml `clips:` pins a take (seed, window) and
+  `heal:` overrides a shot; `vf cut` pins the released takes; `vf pick <episode> clip <shot> --clear` unpins. Report
+  mode (the default) builds exactly as before: same decisions, clips and cache keys.
 - MCP `release_cut` works again (its phone size reached the job runner as a number and every call failed).
 - `vf check` and `vf framecheck` check the newest render of a format: a preview built after a final is checked, not
   the older final.

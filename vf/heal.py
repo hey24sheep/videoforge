@@ -6,7 +6,12 @@ P0 (docs/design/smart-harness.md): today's re-roll / keep / flag ladder, ported 
 every mode (`off` only disables the heal actions of later phases).
 
 Actions: reroll (new seed next attempt), keep (best take so far stays), flag (keep the best take, warn), stop (no clip
-and no earlier take: the build names the shot)."""
+and no earlier take: the build names the shot).
+
+P4 (act mode only; `gen: {heal: {mode: act}}` or VF_HEAL=act): the cheap rungs for the smart-check classes of the kept
+take (decide_cheap): R0 trim (the window avoids the defect), R1 CPU repairs in one clipqc plan (lock, colour_hold,
+deflicker), R2 frame resynth (CPU blend), R3 re-finish graded toward the keyframe. A fixed cost table and a per-build
+Budget bound them; picks.yaml `clips:` pins and `heal:` overrides win (settings)."""
 import json, os
 from collections import namedtuple
 
@@ -18,6 +23,127 @@ def mode():
     """VF_HEAL (off|report|act); anything else = report."""
     m = (os.environ.get('VF_HEAL') or 'report').strip().lower()
     return m if m in MODES else 'report'
+
+
+# ---------------------------------------------------------------- P4: cheap rungs (R0-R3), act mode only
+RUNGS = dict(trim='R0', lock='R1', colour_hold='R1', deflicker='R1', resynth='R2', regrade='R3')
+# estimated extra seconds per action (design section 5; never the wall clock). R2 on the GPU will be NVIDIA frame
+# generation (not built yet: both use the CPU blend); R3 is one more finishing pass.
+COST = dict(gpu=dict(trim=0, repair=5, resynth=5, regrade=30), cpu=dict(trim=0, repair=5, resynth=3, regrade=2))
+BUDGET_S = dict(gpu=900, cpu=600)   # per build (owner decision 4)
+LOCK_CAP = 0.05                     # the lock may zoom in up to 5 % (owner decision 4)
+MAX_ACTIONS = 4                     # per shot (design section 3, rule 6)
+STRENGTH = 0.5                      # colour restore toward the keyframe (the k6._grade rule, a/b only)
+
+
+def settings(spec, s, override=None):
+    """(mode, cfg) of one shot. Mode: picks.yaml `heal:` override > VF_HEAL (when set) > `gen.heal.mode` (shot over
+    episode/series) > report. cfg: the merged gen.heal dict (budget_s, deny). override: picks `heal: {shot: ...}`
+    (`off`, or {mode, deny})."""
+    def as_dict(v):   # YAML reads a bare `off` as False
+        d = dict(mode=v) if isinstance(v, (str, bool)) else dict(v) if isinstance(v, dict) else {}
+        if d.get('mode') is False:
+            d['mode'] = 'off'
+        return d
+    cfg = dict(as_dict((spec.get('gen') or {}).get('heal')), **as_dict((s.get('gen') or {}).get('heal')))
+    ov = as_dict(override)
+    cfg['deny'] = list(cfg.get('deny') or []) + list(ov.get('deny') or [])
+    env = (os.environ.get('VF_HEAL') or '').strip().lower()
+    for m in (ov.get('mode'), env if env in MODES else None, cfg.get('mode')):
+        if isinstance(m, str) and m.strip().lower() in MODES:
+            return m.strip().lower(), cfg
+    return 'report', cfg
+
+
+class Budget:
+    """Estimated extra seconds of heal work left in this build (COST table, never the wall clock)."""
+
+    def __init__(self, total):
+        self.total = self.left = float(total)
+
+    def spend(self, cost):
+        if cost > self.left + 1e-9:
+            return False
+        self.left -= cost
+        return True
+
+
+def budget(spec, gpu):
+    """The build's heal budget: VF_HEAL_BUDGET_S (> 0) > episode/series gen.heal.budget_s > 900 s GPU / 600 s CPU."""
+    cfg = (spec.get('gen') or {}).get('heal')
+    for v in (os.environ.get('VF_HEAL_BUDGET_S'), cfg.get('budget_s') if isinstance(cfg, dict) else None):
+        try:
+            if v is not None and float(v) > 0:
+                return Budget(float(v))
+        except (TypeError, ValueError):
+            pass
+    return Budget(BUDGET_S['gpu' if gpu else 'cpu'])
+
+
+def decide_cheap(notes, ctx, bud, deny=()):
+    """Act mode: the cheap rungs for one kept take -> (actions, skipped).
+    notes: clipqc.verdict_extra items (+ dict(cls='smear', ...) for short smears the patch could not fix);
+    ctx: gpu, allow_dip, lock_crop (zoom the lock needs, from clipqc.lock_crop; None = no path), platelock,
+    trimmed (classes the R0 window already leaves out), grade_set (an episode `grade:`), finish (K6 finish path).
+    actions: [dict(action, rung, cls, est_cost_s, why)], one R1/R2 plan cost counted once; skipped: [dict(cls, why)].
+    Pure: the same notes, context and budget give the same answer on every machine."""
+    cost = COST['gpu' if ctx.get('gpu') else 'cpu']
+    deny = set(deny or ())
+    acts, skipped, want = [], [], []
+    for n in notes:
+        c = n['cls']
+        if c in ('luma_dip', 'frozen') and c in (ctx.get('trimmed') or ()):
+            want.append(('trim', c, 'the cleanest window leaves the defect out'))
+        elif n.get('severity') != 'warn' and c != 'smear':
+            skipped.append(dict(cls=c, why='info only'))
+        elif c in ('camera_move', 'doubled_move'):
+            z = ctx.get('lock_crop')
+            if ctx.get('platelock'):
+                skipped.append(dict(cls=c, why='the shot has a plate lock (`gen.lock`)'))
+            elif z is None:
+                skipped.append(dict(cls=c, why='no camera path to lock to'))
+            elif z > LOCK_CAP + 1e-9:
+                skipped.append(dict(cls=c, why=f'locking needs a {z * 100:.1f} % crop > {LOCK_CAP * 100:g} % '
+                                               '(a re-roll is a later rung)'))
+            else:
+                want.append(('lock', c, f'lock to the first frame ({z * 100:.1f} % crop)'))
+        elif c == 'colour_drift':
+            want.append(('colour_hold', c, 'hold the colour of the first frames'))
+        elif c in ('luma_dip', 'luma_pump'):
+            if ctx.get('allow_dip'):
+                skipped.append(dict(cls=c, why='the shot declares a dip / flash / flicker'))
+            else:
+                want.append(('deflicker', c, 'gain toward the rolling median brightness'))
+        elif c == 'smear':
+            want.append(('resynth', c, 'blend the clean neighbour frames' + ('' if not ctx.get('gpu') else
+                                                                             ' (GPU frame generation: not built yet)')))
+        elif c == 'colour_ref':
+            if ctx.get('grade_set'):
+                skipped.append(dict(cls=c, why='the episode sets `grade:` (its reference wins)'))
+            elif not ctx.get('finish'):
+                skipped.append(dict(cls=c, why='only the K6 finish path re-grades'))
+            else:
+                want.append(('regrade', c, f'grade toward the keyframe (a, b; strength {STRENGTH:g})'))
+        else:
+            skipped.append(dict(cls=c, why='no cheap fix (re-rolls are a later rung)'))
+    repair_paid = False
+    for act, c, why in want:
+        rung = RUNGS[act]
+        if act in deny or rung in deny:
+            skipped.append(dict(cls=c, why=f'{act} denied (heal.deny)'))
+            continue
+        if len({a['action'] for a in acts} | {act}) > MAX_ACTIONS:
+            skipped.append(dict(cls=c, why=f'more than {MAX_ACTIONS} actions for one shot'))
+            continue
+        # every R1/R2 action rides in one clipqc repair plan: its cost is paid once
+        est = 0 if act == 'trim' else cost['regrade'] if act == 'regrade' else \
+            (0 if repair_paid and rung == 'R1' else cost['resynth' if act == 'resynth' else 'repair'])
+        if not bud.spend(est):
+            skipped.append(dict(cls=c, why=f'heal budget: {act} needs ~{est} s, {bud.left:.0f} s left'))
+            continue
+        repair_paid = repair_paid or rung == 'R1'
+        acts.append(dict(action=act, rung=rung, cls=c, est_cost_s=est, why=why))
+    return acts, skipped
 
 
 def classes(made=True, qc_fail=False, judge_fail=False, unjudged=False, cast_fail=False, again=()):
@@ -75,6 +201,18 @@ class Log:
                                  why=d.why, scores=dict(scores or {})))
         if echo:   # the summary line (the old ladder's own log text)
             self._log(f'    {shot}: {d.why}')
+
+    def act(self, shot, seed, a, result=None, measurements=None):
+        """One act-mode cheap-rung entry (decide_cheap action or skip): rung, est_cost_s and why, plus the result."""
+        e = dict(shot=shot, seed=seed, classes=[a['cls']], action=a.get('action', 'skip'), rung=a.get('rung'),
+                 why=a['why'], est_cost_s=a.get('est_cost_s', 0), mode='act')
+        if result is not None:
+            e['result'] = result
+        if measurements:
+            e['measurements'] = measurements
+        self.entries.append(e)
+        self._log(f"    {shot}: heal {e['rung'] or '--'} {e['action']} ({a['cls']}): {a['why']}"
+                  + (f' -> {result}' if result else ''))
 
     def write(self):
         if not self.path or not self.entries:
