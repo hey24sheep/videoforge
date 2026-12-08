@@ -2,11 +2,14 @@
 
 ## Unreleased
 - `vf lint` reports unknown layer types, camera moves and transition types (`cut`, `fade`, `dip`, `dip_white`,
-  `flash` are known), and a `transition:` or `camera:` that is not a mapping, as errors (a transition without `dur`, a hard cut,
-  as a warning). `camera: false` in series.yaml or episode.yaml now locks the camera (the style's default move
-  stayed on) (they failed only at the render
-  stage, or an unknown transition cut hard); `vf cut` no longer stops when a hand-edited picks.yaml has a bad
-  `released:` row. The CPU compositor's differences (no depth parallax, stronger grain) are documented.
+  `flash` are known) and a shot `transition:` or `camera:` that is not a mapping as errors; they failed only at the
+  render stage, or an unknown transition cut hard. It warns about a transition without `dur` or on the first shot
+  (both render as a hard cut).
+- `camera: false` in series.yaml or episode.yaml now locks the default camera (the style's move stayed on), and a
+  plain-string camera default (`camera: push_in`) is a spec error naming the mapping form instead of a crash.
+  `autolayout.insert` / `talk_shot` with `cam=False` lock the shot (they added a push-in).
+- `vf cut` no longer stops when a hand-edited picks.yaml has a bad `released:` row. The CPU compositor's
+  differences (no depth parallax, stronger grain) are documented.
 - `vf cut` pins released takes under `released:`, keyed by the clip job they released: a release for another
   format no longer replaces the first format's pin, and an edited shot is made again with its QC re-rolls and heal
   (it was treated as pinned). A replayed lock past the 5 % crop limit is no longer recorded as applied, and

@@ -35,7 +35,8 @@ shots:
     transition: {type: fade, dur: 0.5}     # cut | fade | dip | dip_white | flash
     # moves: push_in pull_out pan_left/right tilt_up/down truck_left/right drift crash_zoom dolly_zoom
     #        orbit_left/right rise settle none; + handheld, blur (180-degree shutter), parallax (depth), focus,
-    #        start/end, ease; legacy keyframes zoom/roll/shake stack on top. `camera: false` = locked off.
+    #        start/end, ease; legacy keyframes zoom/roll/shake stack on top. `camera: false` = locked off (shot,
+    #        episode or series; vf/autolayout.py shots carry their own camera: pass cam=False to lock one).
     camera: {move: push_in, amount: 0.06, handheld: 0.15, blur: 1.0, zoom: [[0, 1.0], [5, 1.02]]}
     flash: [[2.4, 0.6]]                     # impact flashes [time, strength]
     allow_black: false                      # silence the black-frame QC for intended blacks

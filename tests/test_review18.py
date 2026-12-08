@@ -93,3 +93,15 @@ def test_episode_camera_false_locks_and_a_scalar_is_named(tmp_path):
     assert sp._camera(style, {}, {}) == dict(move='push_in', handheld=0.15)   # unchanged default
     with pytest.raises(ValueError, match=r"episode.yaml camera: 'push_in' is not a mapping"):
         sp._camera(style, {}, dict(camera='push_in'))
+
+
+def test_generator_cam_false_locks_and_first_shot_transition_warns():
+    from vf import autolayout
+    assert autolayout.insert('a', kf='x', cam=False)['camera'] is False
+    assert autolayout.insert('a', kf='x')['camera']['move'] == 'push_in'          # default unchanged
+    assert autolayout.talk_shot('t', 'mara', 'f', 'kf', 'hi', 'd', 'm', None, cam=False)['camera'] is False
+    first = _shot('s1', extra=dict(transition=dict(type='fade', dur=1.0)))
+    second = _shot('s2', extra=dict(transition=dict(type='fade', dur=0.5)))
+    spec = _spec([first, second])
+    assert _has(spec, 'first shot is ignored', level='warn')
+    assert not _has(spec, 'first shot is ignored', sid='s2')

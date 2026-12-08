@@ -256,6 +256,9 @@ def _render_names(spec, s):
     if not isinstance(mv, str) or mv not in camera.MOVES:
         out.append(('error', sid, f"camera move {cam['move']!r} is unknown; one of " + ', '.join(camera.MOVES)))
     tr = s.get('transition')
+    if isinstance(tr, dict) and spec['shots'] and s is spec['shots'][0] and tr.get('type', 'fade') != 'cut':
+        out.append(('warn', sid, 'a transition on the first shot is ignored (it blends from the shot before): '
+                                 'the film starts on a hard cut'))
     if tr is not None and not isinstance(tr, dict):   # the renderer reads it as a mapping: a late crash
         out.append(('error', sid, f'transition: {tr!r} is not a mapping; write transition: '
                                   f"{{type: {tr if isinstance(tr, str) else 'fade'}, dur: 0.5}}"))

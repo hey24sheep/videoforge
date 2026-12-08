@@ -37,7 +37,7 @@ def talk_shot(id, who, face, kf, line, direction, motion, style, cam=None, seed=
     else:
         g['keyframe'] = kf
     d = dict(id=id, kind='talk', cast=[face], lines=[L(who, line, direction)] + list(extra_lines),
-             camera=cam or dict(move='push_in', amount=0.05, handheld=0.04, ease='lin'), gen=g)
+             camera=False if cam is False else cam or dict(move='push_in', amount=0.05, handheld=0.04, ease='lin'), gen=g)
     if extra:
         d.update(extra)
     return d
@@ -51,7 +51,7 @@ def insert(id, kf=None, motion='', lines=(), mindur=3.0, cam=None, seed=7, image
     else:
         g['keyframe'] = kf
     d = dict(id=id, kind='insert', cast=cast or [], lines=list(lines), mindur=mindur,
-             camera=cam or dict(move='push_in', amount=0.06, handheld=0.04, ease='lin'), gen=g)
+             camera=False if cam is False else cam or dict(move='push_in', amount=0.06, handheld=0.04, ease='lin'), gen=g)
     if extra:
         d.update(extra)
     return d
