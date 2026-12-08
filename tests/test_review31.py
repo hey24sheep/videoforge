@@ -78,7 +78,7 @@ def test_lipsync_and_talk_lines_pick_the_line_inside_the_shot():
     assert line_for(_spec([s], dia), s, 'Yes')['at'] == 9.0
     s['start'] = 20.0   # no match inside the shot: the first in the episode, as before
     assert line_for(_spec([s], dia), s, 'Yes')['at'] == 1.0
-    sp = lambda sh: dict(_spec([sh], dia), voices={})
+    sp = lambda sh: dict(_spec([sh], dia), voices={'mara': 'default'})
     assert _has(sp(_shot(talk=dict(line='Yse'))), "gen.talk.line 'Yse'", level='error')
     assert not _has(sp(_shot(talk=dict(line=['Yes']))), 'gen.talk.line')
 
@@ -1279,3 +1279,33 @@ def test_round_31q_gen_layer_values_talk_shapes_video_as_image_mask_patterns(tmp
     (tmp_path / 'ep' / 'intro').mkdir(parents=True)
     assert cut._rebase_path('frames [v2]/*.png', str(src), str(tmp_path / 'ep' / 'intro')) == '../../intro/frames [v2]/*.png'
     assert synth.heartbeat(3, np.random.default_rng(1), bpm=60, rise=-200).shape[1] == 3 * synth.SR
+
+
+def test_round_31r_judge_yes_k6_only_features_still_ink_voiceless_lines_image_sequences(tmp_path):
+    import inspect
+    from vf import lint, spec, stages
+    shots = [
+        dict(id='j', dur=2, gen=dict(engine='k6', image='img.png', motion='w',
+                                     judge=[dict(q='Is the lamp lit?', expect='maybe')])),
+        dict(id='p', dur=2, gen=dict(image='img.png', motion='w', lipsync=dict(line='Hello'))),   # default profile
+        dict(id='s', dur=2, gen=dict(image='img.png', still=True, stamp=[dict(img='img.png')])),
+        dict(id='n', dur=2, gen=dict(engine='k6', image='img.png', motion='w', ink=dict(text='OPEN', color='black',
+                                                                                         style='engraved'))),
+        dict(id='v', dur=2, gen=dict(engine='k6', image='img.png', motion='w', lipsync=dict(line='Later'))),
+        dict(id='i', dur=2, layers=[dict(type='image', src='frames/*.png')]),
+        dict(id='f', dur=2, gen=dict(engine='k6', image='img.png', motion='w', lipsync=False, talk=False)),
+        dict(id='ok', dur=2, gen=dict(engine='k6', image='img.png', motion='w', lipsync=dict(line='Hello'),
+                                      judge=[dict(q='Is the lamp lit?', expect=True)]))]
+    dia = [dict(who='nar', text='Hello there', at=0), dict(who='Nar', text='Later that night', at=1)]
+    import os
+    ep = _ep2(tmp_path / 'x', shots=shots, dialogue=dia, voices=dict(nar='default'))
+    os.makedirs(os.path.join(os.path.dirname(ep), 'frames'))
+    open(os.path.join(os.path.dirname(ep), 'frames', 'f1.png'), 'wb').write(b'x')
+    errs = [(str(w), m) for lvl, w, m in lint.lint(spec.load(ep), formats=()) if lvl == 'error']
+    by = lambda w: ' | '.join(m for x, m in errs if x == w or x.startswith(w + ' '))
+    assert 'expect' in by('j') and 'K6-path' in by('p') and 'still: true' in by('s')
+    assert 'colour' in by('n') and 'ink style' in by('n')
+    assert 'no voice' in by('v') and 'image layer reads one image file' in by('i')
+    assert not by('f') and not by('ok')
+    src = inspect.getsource(stages)
+    assert "{True: 'yes', False: 'no'}" in src and "img = ink(g['_image'], g['ink'])[0]" in src

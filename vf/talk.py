@@ -472,6 +472,10 @@ def stage(spec, shots, formats, log=print):
         for k in ('focus', 'zoom', 'tint', 'tint_amount'):
             if k in g:
                 layer[k] = g[k]
+        from .spec import FORMATS
+        for fmt in FORMATS:   # `gen: {short: {focus: ...}}`, as on the other gen layers
+            if fmt in g:
+                layer[fmt] = g[fmt]
         s.setdefault('layers', []).insert(0, layer)
         if spec.get('talk_look') and not s.get('look'):
             # InfiniteTalk clips come out already exposed (the K6 exposure lift adds ~0), so the episode look's black

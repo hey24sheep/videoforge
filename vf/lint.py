@@ -93,12 +93,22 @@ def _engine_rules(spec, s, g):
                 out.append(('warn', sid, f"engine {m['engine']!r} only acts with `profile: k6`; this shot sets "
                                          f"profile {prof!r}, so it is ignored"))
     out += _gen_input_rules(spec, s, g, m)
+    from .stages import profile_of
+    k6only = [k for k in ('lipsync', 'ink', 'stamp', 'erase', 'retex', 'face_tone') if g.get(k)]
+    if g.get('still'):   # stills get no clip and no finishing: only ink is drawn into the still
+        for k in [k for k in k6only if k != 'ink']:
+            out.append(('error', sid, f'`{k}` acts on a generated clip; a `still: true` shot has none'))
+    elif k6only and not g.get('talk') and profile_of(spec, m) != 'k6':
+        out.append(('error', sid, f"{', '.join('`%s`' % k for k in k6only)} only act on K6-path shots; this shot "
+                                  f"runs profile {profile_of(spec, m)!r}: add `engine: k6` (or `profile: k6`)"))
     from .spec import line_for
     ls = g.get('lipsync')
     if isinstance(ls, dict):
         pre = ls.get('line')
         if pre is None or line_for(spec, s, pre) is None:
             out.append(('error', sid, f'gen.lipsync.line {pre!r} is not the start of any dialogue line'))
+        elif not _voiced(spec, line_for(spec, s, pre)):
+            out.append(('error', sid, _unvoiced('lipsync', pre, line_for(spec, s, pre))))
         eng = ls.get('engine', 'musetalk')
         if eng not in ('musetalk', 'latentsync'):   # k6 runs MuseTalk for any other value, keyed as neither
             out.append(('error', sid, f'gen.lipsync.engine {eng!r} is unknown (musetalk, latentsync)'))
@@ -113,7 +123,19 @@ def _engine_rules(spec, s, g):
         for pre in (want if isinstance(want, list) else [want]):
             if pre is None or line_for(spec, s, pre) is None:
                 out.append(('error', sid, f'gen.talk.line {pre!r} is not the start of any dialogue line'))
+            elif not _voiced(spec, line_for(spec, s, pre)):
+                out.append(('error', sid, _unvoiced('talk', pre, line_for(spec, s, pre))))
     return out
+
+
+def _voiced(spec, d):
+    """A dialogue line that gets audio: a recorded `wav:` or a speaker with an entry in `voices:`."""
+    return bool(d.get('wav')) or (spec.get('voices') or {}).get(d.get('who')) is not None
+
+
+def _unvoiced(k, pre, d):
+    return (f'gen.{k}.line {pre!r}: the line has no voice to sync to (who: {d.get("who")!r} is not in `voices:` and '
+            'it has no `wav:`); names are case-sensitive')
 
 
 def _gen_input_rules(spec, s, g, m):
@@ -414,8 +436,12 @@ def _value_problems(spec):
                 p = v.get('src')
                 if L.get('type') in ('image', 'sprite') and isinstance(p, str) and \
                         os.path.splitext(p)[1].lower() in _VIDEO_EXT:
-                    out.append((where, f'{p} is a video: a `{L.get("type")}` layer reads one image (or a frame folder / '
-                                       'pattern); use `type: video` for a clip'))
+                    out.append((where, f'{p} is a video: use `type: video` for a clip' + (
+                        '' if L.get('type') == 'image' else ' (a sprite reads one image, a frame folder or a pattern)')))
+                elif L.get('type') == 'image' and isinstance(p, str) and (any(c in p for c in '*?') or (
+                        spec.get('root') and os.path.isdir(resolve(spec, p)))):
+                    out.append((where, f'an image layer reads one image file, not {p}: use `type: video` or '
+                                       '`type: sprite` for a frame folder or pattern'))
         g = s.get('gen')
         if isinstance(g, dict):   # copied onto the clip's video layer after the clip is made and finished
             where = f"{s['id']} gen"
@@ -423,8 +449,23 @@ def _value_problems(spec):
             nums(where, g, ('sharpen',))
             nums(where, g, ('focus',), 'pt')
             hexes(where, g, ('tint',))
+            ink = g.get('ink')
+            for n in (ink if isinstance(ink, list) else [ink] if ink else []):
+                if not isinstance(n, dict):
+                    out.append((where, f'`ink` must be a block like {{text: ..., center: [0.5, 0.5]}}, not {n!r}'))
+                    continue
+                if 'text' not in n or not (isinstance(n.get('center'), (list, tuple)) and len(n['center']) == 2):
+                    out.append((where, '`ink` needs `text:` and `center: [x, y]`'))
+                hexes(where + ' ink', n, ('color',))
+                nums(where + ' ink', n, ('size', 'angle', 'opacity', 'spacing', 'depth', 'light'))
+                if n.get('style', 'ink') not in ('ink', 'engrave', 'emboss'):
+                    out.append((where, f"ink style {n.get('style')!r}: use ink, engrave or emboss"))
+            for q in (g.get('judge') or []) if isinstance(g.get('judge'), list) else []:
+                e = q.get('expect') if isinstance(q, dict) else None
+                if e is not None and not isinstance(e, bool) and str(e).strip().lower() not in ('yes', 'no'):
+                    out.append((where, f'judge `expect` must be yes or no, not {e!r}'))
             for k in ('talk', 'lipsync'):
-                if k in g and g[k] is not None and not isinstance(g[k], dict):
+                if k in g and g[k] not in (None, False) and not isinstance(g[k], dict):
                     out.append((where, f'`{k}` must be a block like `{k}: {{line: "Hello there"}}`, not {g[k]!r}'))
     return out
 

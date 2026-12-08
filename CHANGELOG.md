@@ -32,6 +32,12 @@
   the clip's layer after the clip was made), `talk:` / `lipsync:` written as text instead of `{line: ...}`, an image
   or sprite layer pointing at a video file, and `mask:` / `depth:` patterns (one file only). `vf cut` rebases
   patterns under `[`-named sub folders. `synth:heartbeat` with a rate falling below zero renders.
+- Review 31r. `judge: [{..., expect: yes}]` works unquoted (YAML read yes / no as true / false: every take came back
+  unjudged, and `no` could never fail one). `vf lint` names `lipsync` / `ink` / `stamp` / `erase` / `retex` /
+  `face_tone` on a shot that is not on the K6 path (they did nothing there), clip-only edits on `still: true` shots,
+  a `talk` / `lipsync` line whose speaker has no voice, bad `ink:` values, and an image layer given a frame folder or
+  pattern; `lipsync: false` / `talk: false` are off, not errors. `gen.ink` on a still is drawn into the still, and
+  per-format `gen: {short: {...}}` overrides reach still, K6 and talk layers too.
 - Review 31l (eleventh scoring round). A text layer YAML reads as something else is fixed at load: `text: 11:45`
   stays "11:45" (YAML 1.1 read it as the number 705; episode and series files now load without base-60 numbers),
   `text: 2026-01-01` stays the date as written, and `text: NO` / `YES` / `ON` / `OFF` is an error that says to quote

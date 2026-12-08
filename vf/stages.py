@@ -537,7 +537,10 @@ def _judge_jobs(spec, shots_clips):
             if baked(g['ink']):
                 qc = dict(qc, text=False)
         cl = ([] if qc.get('text') is False else ['text']) + ([] if qc.get('appear') is False else ['appear'])
-        qs = list(g.get('judge') or []) + _persist_questions(g) + _silent_mouth_questions(spec, s)
+        # `expect: yes` / `no` unquoted: YAML 1.1 reads them as true / false (the judge wants the words)
+        qs = [dict(q, expect={True: 'yes', False: 'no'}[q['expect']]) if isinstance(q, dict) and
+              isinstance(q.get('expect'), bool) else q for q in (g.get('judge') or [])]
+        qs = qs + _persist_questions(g) + _silent_mouth_questions(spec, s)
         jobs.append(dict(clip=os.path.abspath(clip), questions=qs, checklist=cl, frames=12, describe=False))
     return jobs
 
@@ -902,10 +905,17 @@ def generate(spec, formats, log=print, retries=None):
     depth_jobs = []
     for s in stills:
         g = s['gen']
-        layer = dict(type='image', src=g['_image'], fit=g.get('fit', 'cover'), sharpen=float(g.get('sharpen', 0.25)))
+        img = g['_image']
+        if g.get('ink'):   # a still has no clip to stamp: the text is drawn into the still itself
+            from .inktext import ink
+            img = ink(g['_image'], g['ink'])[0]
+        layer = dict(type='image', src=img, fit=g.get('fit', 'cover'), sharpen=float(g.get('sharpen', 0.25)))
         for k in ('focus', 'zoom', 'tint', 'tint_amount'):
             if k in g:
                 layer[k] = g[k]
+        for fmt in FORMATS:
+            if fmt in g:
+                layer[fmt] = g[fmt]
         s.setdefault('layers', []).insert(0, layer)
         depth_jobs.append((layer, dict(image=os.path.abspath(g['_image']))))
         g['_take'] = dict(still=True, image=g['_image'])
@@ -1196,6 +1206,9 @@ def generate(spec, formats, log=print, retries=None):
             for k in ('focus', 'zoom', 'tint', 'tint_amount'):
                 if k in g:
                     layer[k] = g[k]
+            for fmt in FORMATS:
+                if fmt in g:
+                    layer[fmt] = g[fmt]
             s.setdefault('layers', []).insert(0, layer)
             continue
         if g.get('lock'):  # plate lock for the Wan path too (was K6 only): free Wan clips read as too shaky
