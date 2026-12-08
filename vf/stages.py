@@ -679,28 +679,35 @@ def _job_key(job):
     """The identity of a clip job, or None: a K6-path job (profile k6, any engine) -> its cache key (vf/k6.py
     _clip_key: engine, settings, keyframe content, prompt, seed, frames, size); a gen-worker job (fast / quality /
     ... profiles, vf/gen/video.py i2v, keyed in the torch venv) -> a key of the same inputs (profile, keyframe and
-    last-image content, prompt, seed, frames, size, steps) and the worker's GEN_VERSION. A released pin applies only
-    while the shot makes this same job (a worker model change the version does not name: _pinned_qc's raw check)."""
+    last-image content, prompt, seed, frames, size, steps) and what the worker's own key holds besides them
+    (_worker_version). A released pin applies only while the shot makes this same job."""
     try:
         from .k6 import _clip_key, K6_PREC, _fhash, _key, _num
         if job.get('profile') == 'k6':
             return _clip_key(job, K6_PREC)
-        return _key('worker-clip', _gen_version(), job.get('profile'), _fhash(job['image']), job['prompt'],
+        return _key('worker-clip', _worker_version(), job.get('profile'), _fhash(job['image']), job['prompt'],
                     _num(job['seed']), _num(job['frames']), _num(job['width']), _num(job['height']),
                     _num(job.get('steps')), _fhash(job['last_image']) if job.get('last_image') else None)
     except Exception:   # an unreadable keyframe or an unknown engine: no released pin applies
         return None
 
 
-def _gen_version():
-    """vf/gen/video.py GEN_VERSION (the worker's output version), read from its text: the module imports the
-    torch venv's packages."""
+_WORKER_SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'gen', 'video.py')
+
+
+def _worker_version():
+    """What vf/gen/video.py i2v keys on besides its arguments (its memo version: GEN_VERSION, the PROFILES table,
+    DEFAULT_PROFILE, VF_FP8_COMPUTE), read from the module's parsed source: it imports the torch venv's packages.
+    Comments and formatting do not count; any change to those values does."""
+    import ast
     try:
-        txt = open(os.path.join(os.path.dirname(__file__), 'gen', 'video.py'), encoding='utf-8').read()
-        m = re.search(r"^GEN_VERSION = '([^']+)'", txt, re.M)
-        return m.group(1) if m else None
-    except OSError:
+        tree = ast.parse(open(_WORKER_SRC, encoding='utf-8').read())
+    except (OSError, SyntaxError):
         return None
+    vals = {t.id: ast.unparse(n.value) for n in tree.body if isinstance(n, ast.Assign)
+            for t in n.targets if isinstance(t, ast.Name) and t.id in ('GEN_VERSION', 'PROFILES', 'DEFAULT_PROFILE')}
+    return [vals.get('GEN_VERSION'), vals.get('PROFILES'), vals.get('DEFAULT_PROFILE'),
+            os.environ.get('VF_FP8_COMPUTE', '0') == '1']
 
 
 def _released(lst, job):

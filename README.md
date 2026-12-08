@@ -32,8 +32,8 @@ For creators who make AI video series on one 8 GB NVIDIA card, with no paid APIs
 
 ## ⚡ Quickstart
 
-Your first video takes about 5 minutes on Windows with an NVIDIA GPU. On a CPU-only machine it takes about
-15 minutes, most of it the demo render.
+Your first video takes about 5 minutes on Windows with an NVIDIA GPU, and about 10 minutes on a CPU-only machine
+(the demo render alone is ~4 minutes there).
 
 ### Windows with an NVIDIA GPU
 
@@ -93,13 +93,12 @@ git clone https://github.com/hey24sheep/videoforge.git
 cd videoforge
 python3.12 -m venv .venv && . .venv/bin/activate
 pip install -e .                  # no [gpu] extra: CuPy needs an NVIDIA GPU
-vf thermal                        # does a temperature sensor read?
+vf thermal                        # does a temperature sensor read? If none does, see below first
 VF_RENDER_JOBS=4 vf build series/demo/ep01 --formats short --preview
 ```
-The 60 s demo preview takes about 4 minutes with `VF_RENDER_JOBS=4` (about 10.5 minutes with one job).
-
-If `vf thermal` reads no sensor (common on macOS and cloud VMs), jobs wait for ever: the thermal guard fails closed.
-Turn it off for that machine with `vf config set VF_THERMAL 0 --force` and watch the temperatures yourself.
+If `vf thermal` reads no sensor (common on macOS and cloud VMs), the build waits for ever: the thermal guard fails
+closed. Turn it off for that machine first with `vf config set VF_THERMAL 0 --force` and watch the temperatures
+yourself. The 60 s demo preview then takes about 4 minutes with `VF_RENDER_JOBS=4` (about 10.5 minutes with one job).
 
 What runs on the CPU, and how to set up CPU voices and `fastwan` AI clips:
 [docs/setup.md: CPU only](docs/setup.md#cpu-only).
@@ -171,8 +170,11 @@ voices:
   host: {ref: "kokoro:af_heart"}                          # a synthetic voice: af_ = US female, bf_ = UK female
   caller: {ref: voices/caller.wav, exaggeration: 0.7}   # your own 5-15 s recording
 ```
-Add `direct:` to a voice for acted takes that must pass every gate. Use only synthetic or self-recorded voices; never
-clone a real person's voice without consent.
+`kokoro:<voice>` needs no recording: Kokoro-82M reads a short text once in that voice, the clip is cached, and
+Chatterbox then speaks every line with it (the first letter of the voice name is its accent: `a` US, `b` UK English).
+A recording path is looked up in the episode folder, then the series folder. Add `direct:` to a voice for acted takes
+that must pass every gate. Use only synthetic or self-recorded voices; never clone a real person's voice without
+consent.
 
 **Genre.** `genre: "cozy mystery"` (episode, series or style; default "drama") sets what the script judges expect.
 
@@ -187,7 +189,7 @@ Every field is in [docs/reference.md](docs/reference.md).
 | Tool | Use it for |
 |---|---|
 | `vf script-qa drafts/*.md --bible bible.md` | a quick local gate: 12 yes/no craft questions against the series bible |
-| `vf script-judge prompts` + `vf script-judge table` | choosing between 2-3 drafts with persona judges (optional Claude subagents) |
+| `vf script-judge prompts` + `vf script-judge table` | choosing between 2-3 drafts: persona judges (optional Claude subagents), drama 70 % + logic 30 %, ranked |
 | `vf script-judge transcript` | judging what a viewer actually sees and hears in a built episode |
 | `vf judge script` | any script outside an episode (reels, ads) |
 
@@ -195,6 +197,7 @@ The Claude critics are optional prompts for an AI agent session. The pipeline it
 The full path with every gate: [docs/workflow.md](docs/workflow.md).
 
 ### Generate, step by step
+A generator episode has no `episode.yaml` until it runs: `vf run series/<series>/<ep> --until lint` writes it.
 ```bash
 vf lint      series/<series>/<ep>                    # authoring mistakes that cause artifacts or late failures
 vf voices    series/<series>/<ep>                    # acted, transcribed, scored takes + timings
@@ -229,7 +232,8 @@ vf cut   series/<series>/<ep> --formats short          # intro + episode + outro
 - Outputs land in `series/<series>/<ep>/out/`. Captions are burned in: subtitles on 16:9, large word chunks on 9:16.
 - Every render command needs `--formats`: `yt` (1920x1080), `short` (1080x1920), `yt4k` (3840x2160), or a list
   such as `yt,short`.
-- `vf cut` writes one release file and one phone copy per format, and pins the released AI takes in `picks.yaml`
+- `vf cut` writes one release file and one phone copy per format (`..._FULL.mp4` for `short`, `..._FULL_yt.mp4` for
+  `yt`), and pins the released AI takes in `picks.yaml`
   so a later rebuild of that format gives the same episode.
 - An episode argument may be the folder or its `episode.yaml`.
 
@@ -258,7 +262,8 @@ MCP agent always see the same state.
   state and preview: lint findings, voice takes, the key-frame sheet, a player per format, the check gates.
 - **Jobs:** progress, live log, Stop and Restart.
 - **Setup:** the `vf setup` machine scan with suggested settings and an Apply button, `vf doctor`, temperatures and
-  every `VF_*` setting.
+  every `VF_*` setting. The scan only reads (no network, at most 20 s); Apply never touches the thermal limits or the
+  watermark, and keeps `vf.config.json.bak`.
 
 Formats are chosen on every render, one GPU job runs at a time, and the page listens on 127.0.0.1 only.
 
@@ -290,8 +295,10 @@ py -3.12 -m pip install -e ".[mcp]"      # adds the MCP SDK and the `vf-mcp` com
 Resources: `videoforge://docs/readme`, `videoforge://docs/workflow`, `videoforge://docs/reference`,
 `videoforge://styles`. The prompt `make_video(idea, seconds)` starts the whole flow and asks you for the formats.
 
-GPU tools return a job id at once and keep running if the client disconnects. One GPU job runs at a time. Render
-tools need `formats`, and text encoders load only with `allow_encode=True`. Paths cannot leave the repo.
+GPU tools return a job id at once and keep running if the client disconnects; the agent polls `job_status`. One GPU
+job runs at a time: a second is refused with the running job's id. Render tools need `formats`, and text encoders
+load only with `allow_encode=True`. Quick tools answer `{ok, exit, output}` (exit 1 = a gate failed, 2 = a usage
+problem); a failed call answers `{ok: false, error, hint}`. Paths cannot leave the repo.
 Try: *"Make a 15-second 16:9 video of a lighthouse in a storm, realistic style. Show me the key frames before you
 build."*
 
@@ -303,12 +310,12 @@ Every check is an open model, or an optional blind Claude critic with a fixed ru
 
 | Command | Judges | Model |
 |---|---|---|
-| `vf judge script a.md b.md` | hook, stakes, reveal, tension, dialogue, ending (12 yes/no) | Qwen3.5-9B |
-| `vf judge dialogue take*.wav --text "line"` | words heard, word error rate, same voice across takes, acting | faster-whisper, ECAPA, Step-Audio-2-mini |
-| `vf judge music a.wav --target "brief"` | match to the brief, loudness curve, key / bpm | CLAP, ACE-Step LM |
-| `vf judge clip shot.mp4 --q "Is there a person?=no"` | yes/no questions and a description of what happens | Qwen3-VL |
-| `vf judge image still.png --q "..."` | the same, on one picture | Qwen3-VL |
-| `vf judge video episode.yaml` | brightness dips, frozen frames, lip-sync, loudness | `vf check` |
+| `vf judge script a.md b.md [--context ctx.md] [--ref approved.md]` | hook, stakes, reveal, tension, dialogue, ending (12 yes/no) | Qwen3.5-9B |
+| `vf judge dialogue take*.wav --text "line" [--direction "quiet, tired"]` | words heard, word error rate, same voice across takes, acting | faster-whisper, ECAPA, Step-Audio-2-mini |
+| `vf judge music a.wav b.wav --target "brief" [--key]` | match to the brief, loudness curve, key / bpm | CLAP, ACE-Step LM |
+| `vf judge clip shot.mp4 --q "Is there a person?=no"` | yes/no questions and a description of what happens | Qwen3-VL (GPU) |
+| `vf judge image still.png --q "..."` | the same, on one picture | Qwen3-VL (GPU) |
+| `vf judge video episode.yaml [--video cut.mp4]` | brightness dips, frozen frames, lip-sync, loudness | `vf check` |
 
 **Blind critics** (rubrics in `prompts/judges/`):
 ```bash
@@ -328,7 +335,8 @@ depth fog, dust and grain, two-line titles, a cut-out figure and a production ca
 python -m vf.mograph render examples/titles/demo_titles.yaml
 ```
 Copy `examples/titles/demo_titles.yaml` and change the cards, titles, `house:` card and `music:`. Every field is
-described at the top of `vf/mograph.py`.
+described at the top of `vf/mograph.py`. On a machine with only the title tool: `pip install numpy
+opencv-python-headless pillow pyyaml` and ffmpeg.
 
 ---
 
@@ -407,7 +415,7 @@ A machine without the NVIDIA GPU and the model weights can still do most of the 
 | Works without the GPU | Needs the GPU machine |
 |---|---|
 | writing and judging scripts, editing specs and docs, `vf lint`, `vf gui` | key frames, clips from engines other than `fastwan` |
-| `vf build`, `vf check --no-sync` and `vf cut` from finished clips (slow) | talking shots, lip-sync, lip-sync checks |
+| `vf build`, `vf check --no-sync` and `vf cut` from finished clips (slow) | talking shots, lip-sync, lip-sync checks, the Qwen3-VL judge |
 | voices in a CPU `tts` venv, `fastwan` clips in a CPU `gen` venv (slow) | music |
 | title sequences with `vf.mograph` | |
 

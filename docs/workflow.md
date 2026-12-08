@@ -123,8 +123,8 @@ released pins, and a seed you rejected (`vf pick ... reject`) is never applied f
 pin and moves to `released:` at the next cut; an older one without `raw:` keeps the pinned-take rules (no re-rolls
 after an edit; `vf pick <episode> clip <shot> --clear` drops it). A rejected seed also beats such a pin.
 Takes of the `fast`/`quality` profiles (the gen worker, vf/gen/video.py) get a job key too, made from the same
-inputs (profile, keyframe and last-image content, prompt, seed, frames, size, steps) and the worker's `GEN_VERSION`,
-so they follow the same rules. An older `vf cut` pin of such a take in `clips:` cannot be matched to a job: the
+inputs (profile, keyframe and last-image content, prompt, seed, frames, size, steps) and what the worker's own key
+holds (`GEN_VERSION`, `PROFILES`, `DEFAULT_PROFILE`, `VF_FP8_COMPUTE`), so they follow the same rules. An older `vf cut` pin of such a take in `clips:` cannot be matched to a job: the
 next cut replaces it with a `released:` pin. `vf tune` does not count released pins. `vf pick <episode> clip <shot>
 --clear` unpins both. The intro and outro are pinned for reproducibility; `vf check` checks the main episode. A pin
 made on another engine than the shot now uses is ignored (the build says so).

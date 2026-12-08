@@ -945,3 +945,26 @@ def test_worker_job_key_follows_its_inputs(tmp_path):
         assert stages._job_key(dict(j, **change)) != k, change
     img.write_bytes(b'png2')
     assert stages._job_key(j) != k                     # keyframe content, not its path
+
+
+def test_worker_job_key_follows_the_worker_settings(tmp_path, monkeypatch):
+    """the worker keys its clips on GEN_VERSION, PROFILES, DEFAULT_PROFILE and VF_FP8_COMPUTE too: a change to any of
+    them is another job (the released pin no longer applies); a comment or formatting change is not"""
+    img = tmp_path / 'a.png'
+    img.write_bytes(b'png1')
+    j = dict(image=str(img), prompt='p', seed=1, frames=49, width=480, height=832, profile='fast')
+    src = open(stages._WORKER_SRC, encoding='utf-8').read()
+    copy = tmp_path / 'video.py'
+    monkeypatch.setattr(stages, '_WORKER_SRC', str(copy))
+    copy.write_text(src)
+    k = stages._job_key(j)
+    assert k == stages._job_key(dict(j))
+    copy.write_text(src.replace("PROFILES = {", "# a comment\nPROFILES = {", 1))
+    assert stages._job_key(j) == k                                 # comments do not count
+    copy.write_text(src.replace("steps=4, shift=5.0, decoder='tae'", "steps=6, shift=5.0, decoder='tae'", 1))
+    assert stages._job_key(j) != k                                 # the fast profile's default steps
+    copy.write_text(src.replace("GEN_VERSION = 'i2v-1'", "GEN_VERSION = 'i2v-2'", 1))
+    assert stages._job_key(j) != k
+    copy.write_text(src)
+    monkeypatch.setenv('VF_FP8_COMPUTE', '1')
+    assert stages._job_key(j) != k
