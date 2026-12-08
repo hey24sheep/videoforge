@@ -190,7 +190,7 @@ def heartbeat(dur, rng, bpm=60, rise=0):
                 continue
             tt = np.arange(L) / SR
             out[i:i + L] += g * np.sin(2 * np.pi * (48 + 30 * np.exp(-tt / 0.03)) * tt) * np.exp(-tt / 0.07)
-        b = float(bpm) + float(rise) * tb / max(dur, 1e-6)
+        b = max(1.0, float(bpm) + float(rise) * tb / max(dur, 1e-6))   # a rate below 0 ran the beat backwards
         tb += 60.0 / b
     out = np.tanh(2.2 * out)
     return np.stack([out, out])

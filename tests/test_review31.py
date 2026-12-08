@@ -1251,3 +1251,31 @@ def test_round_31p_bracket_folders_everywhere_question_sprites_synth_item_dur(tm
     assert not any('sfx[3]' in m for m in au)
     assert synth.sized('synth:drone', 5.0) == 'synth:drone?dur=5.000' and synth.sized('synth:x?dur=2', 5) == 'synth:x?dur=2'
     assert "float(x.get('start') or 0)" in inspect.getsource(build)   # music from `start:` is not looped short
+
+
+def test_round_31q_gen_layer_values_talk_shapes_video_as_image_mask_patterns(tmp_path):
+    import numpy as np
+    from vf import cut, lint, spec, synth
+    ep = _ep2(tmp_path / 'x', shots=[
+        dict(id='z', dur=2, gen=dict(image='img.png', motion='w', zoom='1.2x', tint='orange', focus='center',
+                                     sharpen='high')),
+        dict(id='t', dur=2, gen=dict(image='img.png', talk='Hello there')),
+        dict(id='l', dur=2, gen=dict(image='img.png', motion='w', lipsync='Hello there')),
+        dict(id='v', dur=2, layers=[dict(type='sprite', src='img.mp4')]),
+        dict(id='m', dur=2, layers=[dict(type='image', src='img.png', mask='masks/*.png')]),
+        dict(id='ok', dur=2, gen=dict(image='img.png', motion='w', zoom=1.2, tint='#ff8800', focus=[0.5, 0.4]))])
+    import os
+    open(os.path.join(os.path.dirname(ep), 'img.mp4'), 'wb').write(b'x')
+    errs = [(str(w), m) for lvl, w, m in lint.lint(spec.load(ep), formats=()) if lvl == 'error']
+    joined = ' | '.join(m for _, m in errs)
+    for k in ('`zoom`', '`tint`', '`focus`', '`sharpen`', '`talk` must be a block', '`lipsync` must be a block',
+              'img.mp4 is a video', '`mask` must be one image file'):
+        assert k in joined, k
+    assert not [m for w, m in errs if w.startswith('ok')]
+    # vf cut rebases a pattern under a [-named sub folder; heartbeat with a falling rate renders
+    src = tmp_path / 'intro'
+    (src / 'frames [v2]').mkdir(parents=True)
+    (src / 'frames [v2]' / 'f001.png').write_bytes(b'x')
+    (tmp_path / 'ep' / 'intro').mkdir(parents=True)
+    assert cut._rebase_path('frames [v2]/*.png', str(src), str(tmp_path / 'ep' / 'intro')) == '../../intro/frames [v2]/*.png'
+    assert synth.heartbeat(3, np.random.default_rng(1), bpm=60, rise=-200).shape[1] == 3 * synth.SR

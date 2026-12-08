@@ -28,6 +28,10 @@
   render cache key of a frame sequence (new frames under the same names were not seen), `vf check` and the MCP
   check. A sprite with a `?` pattern draws as a sequence. An audio item's `dur:` is checked as the mix renders it,
   synth music played from `start:` lasts the episode, and a negative piano note time is a lint error.
+- Review 31q. `vf lint` checks a gen shot's own `zoom` / `tint` / `tint_amount` / `focus` / `sharpen` (copied onto
+  the clip's layer after the clip was made), `talk:` / `lipsync:` written as text instead of `{line: ...}`, an image
+  or sprite layer pointing at a video file, and `mask:` / `depth:` patterns (one file only). `vf cut` rebases
+  patterns under `[`-named sub folders. `synth:heartbeat` with a rate falling below zero renders.
 - Review 31l (eleventh scoring round). A text layer YAML reads as something else is fixed at load: `text: 11:45`
   stays "11:45" (YAML 1.1 read it as the number 705; episode and series files now load without base-60 numbers),
   `text: 2026-01-01` stays the date as written, and `text: NO` / `YES` / `ON` / `OFF` is an error that says to quote

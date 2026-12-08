@@ -53,8 +53,8 @@ def _rebase_path(p, src_dir, dst_dir):
         return p
     q = os.path.join(src_dir, p)
     pat = re.sub(r'%0?\d*d', '*', p)   # a frame pattern (frames/*.png, f%03d.png) exists when it matches a file
-    if not (glob.glob(os.path.join(glob.escape(src_dir), pat)) if pat != p or any(c in p for c in '*?')
-            else os.path.exists(q)):
+    from .layers import vglob
+    if not (vglob(os.path.join(src_dir, pat)) if pat != p or any(c in p for c in '*?') else os.path.exists(q)):
         return p
     return os.path.relpath(os.path.join(src_dir, p), dst_dir).replace(os.sep, '/')
 

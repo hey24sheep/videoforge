@@ -405,13 +405,31 @@ def _value_problems(spec):
                 nums(where, v, _LAYER_NUM, 'kf')
                 nums(where, v, _LAYER_PT, 'pt')
                 hexes(where, v, _LAYER_HEX)
-                from .layers import vglob as _vglob
-                for f in ('mask', 'depth'):
+                for f in ('mask', 'depth'):   # one still per layer: the renderer reads a single file
                     p = v.get(f)
-                    if isinstance(p, str) and spec.get('root') and not (
-                            _vglob(resolve(spec, p)) if any(c in p for c in '*?') else os.path.exists(resolve(spec, p))):
+                    if isinstance(p, str) and any(c in p for c in '*?'):
+                        out.append((where, f'`{f}` must be one image file, not a pattern ({p})'))
+                    elif isinstance(p, str) and spec.get('root') and not os.path.exists(resolve(spec, p)):
                         out.append((where, f'missing {f} file {p}'))
+                p = v.get('src')
+                if L.get('type') in ('image', 'sprite') and isinstance(p, str) and \
+                        os.path.splitext(p)[1].lower() in _VIDEO_EXT:
+                    out.append((where, f'{p} is a video: a `{L.get("type")}` layer reads one image (or a frame folder / '
+                                       'pattern); use `type: video` for a clip'))
+        g = s.get('gen')
+        if isinstance(g, dict):   # copied onto the clip's video layer after the clip is made and finished
+            where = f"{s['id']} gen"
+            nums(where, g, ('zoom', 'tint_amount'), 'kf')
+            nums(where, g, ('sharpen',))
+            nums(where, g, ('focus',), 'pt')
+            hexes(where, g, ('tint',))
+            for k in ('talk', 'lipsync'):
+                if k in g and g[k] is not None and not isinstance(g[k], dict):
+                    out.append((where, f'`{k}` must be a block like `{k}: {{line: "Hello there"}}`, not {g[k]!r}'))
     return out
+
+
+_VIDEO_EXT = ('.mp4', '.mov', '.webm', '.mkv', '.avi', '.m4v')
 
 
 TRANSITIONS = ('cut', 'fade', 'dip', 'dip_white', 'flash')   # vf/render.py scene(); `cut` (or any other) cuts hard
