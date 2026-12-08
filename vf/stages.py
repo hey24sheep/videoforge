@@ -365,14 +365,37 @@ def _persist_questions(g):
             for p in names[:4]]
 
 
-def _run_judge(bridge, spec, shots_clips, log):
+def _check_lipsync_gpu(spec, shots):
+    """K6-path lip-sync (MuseTalk / LatentSync) needs an NVIDIA GPU: without one the build stops here, naming the
+    shots, instead of after every clip was generated (or, for `late: true`, finishing without a mouth)."""
+    from . import k6
+    need = []
+    for s in shots:
+        g = dict(spec.get('gen') or {}, **s['gen'])   # episode/series gen defaults count (_apply_defaults runs later)
+        if g.get('lipsync') and not g.get('still') and not g.get('talk') and profile_of(spec, g) == 'k6':
+            need.append(s['id'])
+    if need and not k6._nvidia():
+        raise ValueError(f"shot {', '.join(need)}: {k6.LIPSYNC_NEEDS_GPU}")
+
+
+def _judge_off():
+    """Why the vision judge cannot run on this machine, or None. Qwen3-VL runs on CUDA only: without an NVIDIA GPU
+    (a CPU build with fastwan) it would load ~9 GB and then fail, on every take."""
+    from .k6 import _nvidia
+    return None if _nvidia() else 'no NVIDIA GPU, the judge needs CUDA'
+
+
+def _run_judge(bridge, spec, shots_clips, log, off=None):
     """[dict(fail, reasons, failed_qs, unjudged)] per (shot, clip). Never blocks a build if the judge can't run, but a
-    judge error is not a pass: the take is marked `unjudged` (reason given) and the caller flags it."""
+    judge error is not a pass: the take is marked `unjudged` (reason given) and the caller flags it.
+    off: why the judge cannot run here (_judge_off): every take is unjudged and the worker is not started."""
     jobs = _judge_jobs(spec, shots_clips)
     todo = [j for j in jobs if j]
     ok = dict(fail=False, reasons=[], failed_qs=[], unjudged=None)
     if not todo or not (spec.get('gen') or {}).get('judge', True):
         return [dict(ok) for _ in jobs]
+    if off:
+        return [dict(ok, unjudged=off) if j else dict(ok) for j in jobs]
     try:
         from .gpulock import gpu_lock
         with gpu_lock('vf judge'):
@@ -453,6 +476,7 @@ def generate(spec, formats, log=print, retries=None):
             engines.get(s['gen'].get('engine'))
         except ValueError as e:
             raise ValueError(f"shot {s['id']}: {e}") from None
+    _check_lipsync_gpu(spec, shots)   # before keyframes and clips spend time
     motion = spec.get('motion') or {}
     keyframes(spec, formats, log)
     # `gen: {talk: ...}` (vf/talk.py): InfiniteTalk acts the line; runs first because it moves shot boundaries, and
@@ -499,6 +523,9 @@ def generate(spec, formats, log=print, retries=None):
     seen_qs = [set() for _ in shots]   # judge questions each shot already failed on an earlier take
     flags = [[] for _ in shots]        # per shot: kept-take warnings for out/clip_qc.json
     missing = {}                       # shot index -> why its last clip could not be made
+    judge_off = _judge_off()
+    if judge_off and (spec.get('gen') or {}).get('judge', True):
+        log(f'  judge: skipped in this build ({judge_off}); every take is marked unjudged')
     try:
         # a shot's own gen.retries counts too (it was capped by the episode-wide value, 2026-11-08)
         for attempt in range(max([retries] + [cast_rr(s) for s in shots] + [shot_rr(s) for s in shots]) + 1):
@@ -523,7 +550,7 @@ def generate(spec, formats, log=print, retries=None):
                     log(f"    {s['id']}: FLAG clip failed ({missing[i]}); kept the best earlier take "
                         f"(score {best[i]['qc'].get('score')})")
             checked = [(i, r) + _qc_clip(r['out'], qc_hints(spec, shots[i])) for i, r in made]
-            verdicts = _run_judge(bridge, spec, [(shots[i], clip) for i, _, clip, _ in checked], log)
+            verdicts = _run_judge(bridge, spec, [(shots[i], clip) for i, _, clip, _ in checked], log, off=judge_off)
             for (i, r, clip, rep), v in zip(checked, verdicts):
                 s = shots[i]
                 if v['fail']:  # semantic error (prop teleports, someone pops in): worse than any pixel defect

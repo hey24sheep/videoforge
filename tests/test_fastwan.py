@@ -1,5 +1,5 @@
 """The CPU clip engine `fastwan` (vf/gen/fastwan_batch.py): registry entry, cache key, runner helpers."""
-import json, os, shutil, subprocess
+import inspect, json, os, shutil, subprocess
 
 import numpy as np
 import pytest
@@ -110,3 +110,182 @@ def test_finish_without_nvidia_gpu_holds_frames(tmp_path, monkeypatch):
                         'stream=nb_read_frames,r_frame_rate,width', '-of', 'csv=p=0', out], capture_output=True, text=True)
     w, rate, n = r.stdout.strip().split(',')
     assert (w, rate) == ('32', '60/1') and abs(int(n) - 63) <= 2   # same time span at 60 fps, not upscaled
+
+
+def test_cpu_finish_never_starts_the_runner(tmp_path, monkeypatch):
+    raw = str(tmp_path / 'raw.mp4')
+    fw._write_mp4(np.full((5, 64, 32, 3), 90, np.uint8), raw)
+    monkeypatch.setattr(k6, '_nvidia', lambda: False)
+    monkeypatch.setattr(k6._Finisher, '_start', lambda self: pytest.fail('runner started'))
+    monkeypatch.setattr(k6, '_gen', lambda *a, **k: pytest.fail(f'GPU step called: {a[0][0]}'))
+    assert os.path.exists(k6.finish(raw, 24, 60, expo=0.36, log=lambda *a: None))
+
+
+def test_threads_follow_the_thermal_cap(monkeypatch):
+    for v in ('VF_FASTWAN_THREADS', 'OMP_NUM_THREADS'):
+        monkeypatch.delenv(v, raising=False)
+    assert fw.threads() == (os.cpu_count() or 4)
+    monkeypatch.setenv('OMP_NUM_THREADS', '2')        # jobwatch's core cap
+    assert fw.threads() == 2
+    monkeypatch.setenv('VF_FASTWAN_THREADS', '3')     # an explicit setting still wins
+    assert fw.threads() == 3
+    monkeypatch.setenv('VF_FASTWAN_THREADS', 'x')
+    assert fw.threads() == 2
+
+
+def test_prompt_encodings_are_cached(monkeypatch):
+    from vf import memo
+    memo._mem.clear()
+    monkeypatch.delenv('VF_NO_CACHE', raising=False)
+    calls = []
+
+    def encode(ps):
+        calls.append(list(ps))
+        return [np.full((len(p), 4), i, np.float32) for i, p in enumerate(ps)]
+    enc, n = fw.embeddings(['rain falls', 'a cat', 'rain falls'], encode)
+    assert calls == [['rain falls', 'a cat']] and n == 2
+    assert enc['a cat'].shape == (5, 4) and (enc['a cat'] == 1).all()
+    memo._mem.clear()                                 # a new process: only the disk cache is left
+    enc2, n2 = fw.embeddings(['a cat', 'rain falls'], lambda ps: pytest.fail('encoder loaded'))
+    assert n2 == 0 and all((enc2[p] == enc[p]).all() for p in enc)
+    fw.embeddings(['a cat', 'new prompt'], encode)
+    assert calls[-1] == ['new prompt']                # only the missing one is encoded
+    monkeypatch.setattr(fw, 'DEVICE', 'cuda')         # another device: its own encodings
+    fw.embeddings(['a cat'], encode)
+    assert calls[-1] == ['a cat']
+
+
+def test_finish_with_lipsync_needs_nvidia(tmp_path, monkeypatch):
+    raw = str(tmp_path / 'raw.mp4')
+    open(raw, 'wb').write(b'raw')
+    monkeypatch.setattr(k6, '_nvidia', lambda: False)
+    monkeypatch.setattr(k6, '_finish_make', lambda *a, **k: pytest.fail('finished without a GPU'))
+    for ls in (dict(engine='musetalk', wav=raw), dict(engine='musetalk', wav=raw, late=True)):
+        with pytest.raises(RuntimeError, match='NVIDIA GPU'):
+            k6.finish(raw, 24, 60, lipsync=ls, log=lambda *a: None)
+
+
+def test_finish_key_covers_the_finishing_code(monkeypatch):
+    import dis
+    fns = k6._fin_fns()
+    # k6 functions the finishing code calls that are not hashed: orchestration (_gen and _Finisher run hashed
+    # files), the GPU test (its outcome is in the key) and _hold_fps (in the key's cpu part)
+    harmless = {'_gen', '_Finisher', '_nvidia', '_hold_fps'}
+    seen, todo = set(), list(fns)
+    while todo:
+        f = todo.pop()
+        for ins in dis.get_instructions(f):
+            n = ins.argval if ins.opname in ('LOAD_GLOBAL', 'LOAD_NAME') else None
+            o = getattr(k6, n, None) if isinstance(n, str) else None
+            if callable(o) and getattr(o, '__module__', '') == 'vf.k6' and n not in seen:
+                seen.add(n)
+                if inspect.isfunction(o):
+                    todo.append(o)
+    names = {f.__name__ for f in fns}
+    assert seen - harmless <= names, f'not in the finish key: {sorted(seen - harmless - names)}'
+    assert {'_lab_stats', '_finish_make'} <= names
+    a = k6._fin_code()
+    monkeypatch.setattr(k6, '_lab_stats', lambda img: (0, 1))
+    assert k6._fin_code() != a
+
+
+def _norm(calls, out):
+    import re
+    return [[re.sub(r'.*vf_fin_[^/\\]*', '<work>', str(a)).replace(out + '.part.mp4', '<out>') for a in c]
+            for c in calls]
+
+
+@pytest.mark.skipif(not shutil.which('ffmpeg'), reason='needs ffmpeg')
+@pytest.mark.parametrize('late', [False, True])
+def test_finisher_runs_the_old_chain_in_order(tmp_path, monkeypatch, late):
+    raw = str(tmp_path / 'raw.mp4')
+    fw._write_mp4(np.full((5, 64, 32, 3), 90, np.uint8), raw)
+    wav = str(tmp_path / 'v.wav')
+    open(wav, 'wb').write(b'w')
+    steps, gens = [], []
+
+    class F(k6._Finisher):
+        def _run(self, args):
+            steps.append(list(args))
+            shutil.copy(args[1], args[2] if args[0] == 'vf.gen.rtx_vsr' else args[4])
+
+    def gen(args, timeout=1800, **env):
+        gens.append(list(args))
+        shutil.copy(args[1], args[4])
+    monkeypatch.setattr(k6, '_Finisher', F)
+    monkeypatch.setattr(k6, '_gen', gen)
+    monkeypatch.setattr(k6, '_nvidia', lambda: True)
+    monkeypatch.setattr(k6, '_expo', lambda src, out, target_l: (shutil.copy(src, out), (0.3, 1.0))[1])
+    ls = dict(engine='musetalk', wav=wav, late=True) if late else None
+    out = k6.finish(raw, 24, 60, lipsync=ls, expo=0.36, log=lambda *a: None)
+    up = '<work>/up.mp4' if late else '<out>'
+    old = [['vf.gen.rtx_vsr', raw, '<work>/deblur.mp4', '32', '64', 'DENOISE_MEDIUM'],   # the chain before this change
+           ['vf.gen.framegen', '<work>/expo.mp4', '24', '60', '<work>/fg.mp4', 'HIGH'],
+           ['vf.gen.rtx_vsr', '<work>/fg.mp4', up, str(32 * k6.UP), str(64 * k6.UP), k6.UPQ]]
+    assert _norm(steps, out) == old                   # one runner: the same steps, arguments and order
+    assert _norm(gens, out) == ([['vf.gen.lipsync', '<work>/up.mp4', wav, '0', '<out>', '1.0']] if late else [])
+    assert os.path.exists(out)
+
+
+def _runner(tmp_path, monkeypatch, body):
+    """Point _Finisher at a fake runner module (finish_run.serve with a fake step) in tmp_path."""
+    import contextlib, sys
+    from vf import gpulock
+    (tmp_path / 'fakefin.py').write_text(
+        'import os, shutil, sys\nfrom vf.gen import finish_run\n' + body +
+        '\nfinish_run.step = step\nfinish_run.serve(sys.stdin, sys.stdout)\n')
+    monkeypatch.setattr(k6, 'GEN_PY', sys.executable)
+    monkeypatch.setattr(k6._Finisher, 'MODULE', 'fakefin')
+    monkeypatch.setenv('PYTHONPATH', os.pathsep.join([str(tmp_path), k6.ROOT]))
+    monkeypatch.delenv('VF_FINISH_ONE', raising=False)
+    monkeypatch.setattr(gpulock, 'gpu_lock', lambda *a, **k: contextlib.nullcontext())
+
+
+def test_finisher_one_process_for_every_step(tmp_path, monkeypatch):
+    _runner(tmp_path, monkeypatch, 'def step(a):\n    open(a[2], "w").write(str(os.getpid()))\n    return "ok"\n')
+    monkeypatch.setattr(k6, '_gen', lambda *a, **k: pytest.fail('fell back'))
+    with k6._Finisher(lambda *a: pytest.fail('logged')) as step:
+        for n in range(3):
+            step(['vf.gen.rtx_vsr', 'src', str(tmp_path / f'{n}.txt'), '1', '2', 'HIGH'])
+    pids = {open(tmp_path / f'{n}.txt').read() for n in range(3)}
+    assert len(pids) == 1 and pids != {str(os.getpid())}
+
+
+@pytest.mark.parametrize('body', ['def step(a):\n    raise RuntimeError("no nvvfx")\n',
+                                  'def step(a):\n    os._exit(3)\n',
+                                  'sys.exit(1)\ndef step(a):\n    pass\n'])
+def test_finisher_falls_back_to_separate_processes(tmp_path, monkeypatch, body):
+    _runner(tmp_path, monkeypatch, body)
+    gens, logs = [], []
+    monkeypatch.setattr(k6, '_gen', lambda args, timeout=1800, **e: gens.append(args))
+    a, b = ['vf.gen.rtx_vsr', 's', 'o', '1', '2', 'HIGH'], ['vf.gen.framegen', 's', '24', '60', 'o', 'HIGH']
+    with k6._Finisher(logs.append) as step:
+        step(a)
+        step(b)
+    assert gens == [a, b]                              # the failed step again, then the rest
+    assert len(logs) == 1 and 'separate processes' in logs[0]
+
+
+def test_finisher_switch_off(monkeypatch):
+    monkeypatch.setenv('VF_FINISH_ONE', '0')
+    gens = []
+    monkeypatch.setattr(k6, '_gen', lambda args, timeout=1800, **e: gens.append(args))
+    monkeypatch.setattr(k6._Finisher, '_start', lambda self: pytest.fail('runner started'))
+    with k6._Finisher(lambda *a: pytest.fail('logged')) as step:
+        step(['vf.gen.framegen', 's', '24', '60', 'o', 'HIGH'])
+    assert gens == [['vf.gen.framegen', 's', '24', '60', 'o', 'HIGH']]
+
+
+def test_finish_run_calls_the_step_functions_like_their_main(monkeypatch):
+    import sys, types
+    from vf.gen import finish_run
+    got = []
+    monkeypatch.setitem(sys.modules, 'vf.gen.rtx_vsr',
+                        types.SimpleNamespace(upscale=lambda *a: (got.append(a), (3, 1.0))[1]))
+    monkeypatch.setitem(sys.modules, 'vf.gen.framegen',
+                        types.SimpleNamespace(retime=lambda *a: (got.append(a), (3, 7, 1.0))[1]))
+    finish_run.step(['vf.gen.rtx_vsr', 's.mp4', 'o.mp4', '960', '1728', 'HIGH'])
+    finish_run.step(['vf.gen.framegen', 's.mp4', '24.0', '59.94', 'o.mp4', 'HIGH'])
+    assert got == [('s.mp4', 'o.mp4', 960, 1728, 'HIGH'), ('s.mp4', 24.0, 59.94, 'o.mp4', 'HIGH')]
+    with pytest.raises(ValueError):
+        finish_run.step(['vf.gen.lipsync', 'x'])
