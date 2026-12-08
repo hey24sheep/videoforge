@@ -73,7 +73,7 @@ first use, up to ~150 GB in total. Pick a drive with that much space, not OneDri
 powershell -ExecutionPolicy Bypass -File setup\install.ps1 -AiRoot C:\videoforge-ai
 ```
 Open a new terminal and run `vf setup` again. `vf setup --apply` saves the settings it suggests to
-`vf.config.json`; it never changes Windows settings.
+`vf.config.json` (the AI folder it found, a VRAM cap on smaller cards); it never changes Windows settings.
 
 **5. Make your own episode:**
 ```powershell
@@ -99,8 +99,8 @@ vf thermal                        # does a temperature sensor read?
 #   vf config set VF_THERMAL 0 --force
 VF_RENDER_JOBS=4 vf build series/demo/ep01 --formats short --preview
 ```
-The thermal guard fails closed: with no sensor, a build in the terminal stops at once with a `FAIL` naming
-`VF_THERMAL=0`, and a `--detach` job waits until a sensor reads. The 60 s demo preview takes about 4 minutes with
+The thermal guard fails closed: with no sensor, a build (in the terminal or with `--detach`) stops at once with a
+`FAIL` naming `VF_THERMAL=0`. The 60 s demo preview takes about 4 minutes with
 `VF_RENDER_JOBS=4` (about 10.5 minutes with one job).
 
 What runs on the CPU, and how to set up CPU voices and `fastwan` AI clips:
@@ -225,7 +225,7 @@ vf tune series/<series>                                     # what 8+ picks teac
 ```
 Choices go to `<ep>/picks.yaml`; commit it with the episode. The GUI's "Use this take" and "Re-roll" do the same.
 `vf tune` moves each check's weight or threshold by at most 25 % and also learns prompt words that keep failing
-(`vf lint` warns about them).
+(`vf lint` warns about them) and each engine's re-roll rate (`vf plan` uses it).
 
 ---
 
@@ -249,8 +249,8 @@ vf cut   series/<series>/<ep> --formats short          # intro + episode + outro
 ```bash
 vf build series/<series>/<ep> --formats short --detach   # prints the job id
 vf status                                                # running and recent jobs, stage, GPU, temperatures
-vf logs <id> -f                                          # follow a job's log
-vf wait <id>                                             # block until it ends; exit code = result
+vf logs <id> -f                                          # follow a job's log (part of the id is enough)
+vf wait <id>                                             # block until it ends (progress + ETA); exit code = result
 vf stop <id>                                             # stop it (cached work is kept)
 vf restart                                               # rerun a job a reboot or a closed session killed
 ```
@@ -268,7 +268,8 @@ MCP agent always see the same state.
 
 - **Episodes:** every series and episode, and a form for a new one.
 - **Episode:** each step as a checkpoint (Generate, Lint, Voices, Keyframes, Preview, Final, Check, Release) with its
-  state and preview: lint findings, voice takes, the key-frame sheet, a player per format, the check gates.
+  state (not run, running with progress and ETA, done, out of date, failed, blocked) and preview: lint findings,
+  voice takes, the key-frame sheet, a player per format, the check gates. "Continue" moves to the next checkpoint.
 - **Jobs:** progress, live log, Stop and Restart.
 - **Setup:** the `vf setup` machine scan with suggested settings and an Apply button, `vf doctor`, temperatures and
   every `VF_*` setting. The scan only reads (no network, at most 20 s); Apply never touches the thermal limits or the
@@ -291,8 +292,8 @@ py -3.12 -m pip install -e ".[mcp]"      # adds the MCP SDK and the `vf-mcp` com
 - **Claude Code:** open the repo; `.mcp.json` registers the server (approve it once).
 - **Claude Desktop and other clients:** add `{ "mcpServers": { "videoforge": { "command": "vf-mcp" } } }` to the
   client's MCP config.
-- **Remote agent:** `python -m vf.mcp_server --http 8766` serves on 127.0.0.1; expose it through your own tunnel and
-  auth.
+- **Remote agent:** `python -m vf.mcp_server --http 8766` serves streamable HTTP on 127.0.0.1; expose it through
+  your own tunnel and auth.
 
 | Group | Tools |
 |---|---|
@@ -345,7 +346,7 @@ depth fog, dust and grain, two-line titles, a cut-out figure and a production ca
 ```bash
 python -m vf.mograph render examples/titles/demo_titles.yaml
 ```
-Copy `examples/titles/demo_titles.yaml` and change the cards, titles, `house:` card and `music:`. Every field is
+Copy `examples/titles/demo_titles.yaml` and change the cards, titles, `house:` card, `watermark:` and `music:`. Every field is
 described at the top of `vf/mograph.py`. On a machine with only the title tool: `pip install numpy
 opencv-python-headless pillow pyyaml` and ffmpeg.
 
@@ -426,7 +427,7 @@ A machine without the NVIDIA GPU and the model weights can still do most of the 
 
 | Works without the GPU | Needs the GPU machine |
 |---|---|
-| writing and judging scripts, editing specs and docs, `vf lint`, `vf gui` | key frames, clips from engines other than `fastwan` |
+| writing and judging scripts, editing specs and docs, `vf lint`, `vf gui` (GPU steps fail with their reason) | key frames, clips from engines other than `fastwan` |
 | `vf build`, `vf check --no-sync` and `vf cut` from finished clips (slow) | talking shots, lip-sync, lip-sync checks, the Qwen3-VL judge |
 | voices in a CPU `tts` venv, `fastwan` clips in a CPU `gen` venv (slow) | music |
 | title sequences with `vf.mograph` | |

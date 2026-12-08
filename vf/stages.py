@@ -697,21 +697,30 @@ _WORKER_SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'gen', 'v
 
 def _worker_version():
     """What vf/gen/video.py i2v keys on besides its arguments (memo.key_for: memo.SALT; the decorator's `version=`
-    expression and the values it reads: GEN_VERSION, the PROFILES table, DEFAULT_PROFILE, VF_FP8_COMPUTE; and the
-    signature defaults, memo._defaults_part), read from the module's parsed source: it imports the torch venv's
-    packages. Comments and formatting do not count; any change to those does."""
+    expression; the signature defaults, memo._defaults_part; every module constant those name, and the constants
+    those name in turn: GEN_VERSION, PROFILES, DEFAULT_PROFILE, FP8_COMPUTE today; and VF_FP8_COMPUTE, which
+    FP8_COMPUTE reads), from the module's parsed source: it imports the torch venv's packages. Comments and
+    formatting do not count; any change to those does."""
     import ast
     try:
         tree = ast.parse(open(_WORKER_SRC, encoding='utf-8').read())
     except (OSError, SyntaxError):
         return None
-    vals = {t.id: ast.unparse(n.value) for n in tree.body if isinstance(n, ast.Assign)
-            for t in n.targets if isinstance(t, ast.Name) and t.id in ('GEN_VERSION', 'PROFILES', 'DEFAULT_PROFILE')}
+    consts = {t.id: n.value for n in tree.body if isinstance(n, ast.Assign)
+              for t in n.targets if isinstance(t, ast.Name)}
     from .memo import SALT
     fn = next((n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'i2v'), None)
-    deco = [ast.unparse(d) for d in fn.decorator_list] if fn else None   # memo_file(..., version=...) as written
-    return [SALT, deco, vals.get('GEN_VERSION'), vals.get('PROFILES'), vals.get('DEFAULT_PROFILE'),
-            os.environ.get('VF_FP8_COMPUTE', '0') == '1', ast.unparse(fn.args) if fn else None]
+    if fn is None:
+        return None
+    roots = list(fn.decorator_list) + [fn.args]   # memo_file(..., version=...) as written, and the defaults
+    seen, todo = {}, [x.id for r in roots for x in ast.walk(r) if isinstance(x, ast.Name)]
+    while todo:
+        name = todo.pop()
+        if name in consts and name not in seen:
+            seen[name] = ast.unparse(consts[name])
+            todo += [x.id for x in ast.walk(consts[name]) if isinstance(x, ast.Name)]
+    return [SALT, [ast.unparse(r) for r in roots], sorted(seen.items()),
+            os.environ.get('VF_FP8_COMPUTE', '0') == '1']
 
 
 def _released(lst, job):

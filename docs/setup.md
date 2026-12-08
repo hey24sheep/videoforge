@@ -42,10 +42,10 @@ Install the render environment on Linux or macOS as in the
 [README quickstart](../README.md#linux--macos-cpu-only). `VF_RENDER_JOBS=4` renders four shots at once (the CPU
 compositor keeps about one thread busy per shot).
 
-**No temperature sensor?** The thermal guard fails closed: a job waits until a sensor reads. On Linux it reads the
-CPU temperature (psutil, else `/sys/class/thermal`); macOS without nvidia-smi has no reader, and many cloud VMs expose
-none: a build in the terminal then stops with a `FAIL` naming `VF_THERMAL=0`, and a `--detach` job waits until a
-sensor reads. Turn the guard off for that machine with `vf config set VF_THERMAL 0 --force` (or
+**No temperature sensor?** The thermal guard fails closed. On Linux it reads the CPU temperature (psutil, else
+`/sys/class/thermal`); macOS without nvidia-smi has no reader, and many cloud VMs expose none. With no sensor a
+build, in the terminal or with `--detach`, stops at once with a `FAIL` naming `VF_THERMAL=0`; a running job whose
+sensor stops reading pauses until it reads again. Turn the guard off for that machine with `vf config set VF_THERMAL 0 --force` (or
 for one run: `VF_THERMAL=0 vf build ...`) and keep an eye on the temperatures yourself.
 
 **Voices on the CPU:** create the `tts` venv as in [3. Create the AI environments](#3-create-the-ai-environments);

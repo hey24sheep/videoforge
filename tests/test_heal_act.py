@@ -979,3 +979,30 @@ def test_worker_job_key_follows_the_worker_settings(tmp_path, monkeypatch):
     monkeypatch.setattr(memo, 'SALT', memo.SALT[:-1])
     monkeypatch.setenv('VF_FP8_COMPUTE', '1')
     assert stages._job_key(j) != k
+
+
+def test_worker_job_key_follows_constants_the_key_reads(tmp_path, monkeypatch):
+    """a constant the decorator's version or an i2v default comes to read is part of the job key; one it does not
+    read (a speed setting) is not"""
+    img = tmp_path / 'a.png'
+    img.write_bytes(b'png1')
+    j = dict(image=str(img), prompt='p', seed=1, frames=49, width=480, height=832, profile='fast')
+    src = open(stages._WORKER_SRC, encoding='utf-8').read()
+    copy = tmp_path / 'video.py'
+    monkeypatch.setattr(stages, '_WORKER_SRC', str(copy))
+    head, _, tail = src.partition('\ndef i2v(')
+    copy.write_text(src)
+    k = stages._job_key(j)
+    copy.write_text(src.replace("PARK_GB = 5.0", "PARK_GB = 6.0", 1))
+    assert stages._job_key(j) == k                                  # not read by the key
+    shifted = head.replace("PARK_GB = 5.0", "DEFAULT_SHIFT = 5.0\nPARK_GB = 5.0", 1) + '\ndef i2v(' + \
+        tail.replace('shift=None', 'shift=DEFAULT_SHIFT', 1)
+    copy.write_text(shifted)
+    k2 = stages._job_key(j)
+    copy.write_text(shifted.replace("DEFAULT_SHIFT = 5.0", "DEFAULT_SHIFT = 3.0", 1))
+    assert stages._job_key(j) != k2                                 # a constant used as an i2v default
+    versioned = src.replace("+ ('|fp8compute' if FP8_COMPUTE else ''))", "+ ('|fp8compute' if FP8_COMPUTE else '') + ATTN_BACKEND)", 1)
+    copy.write_text(versioned)
+    k3 = stages._job_key(j)
+    copy.write_text(versioned.replace("ATTN_BACKEND = '_native_cudnn'", "ATTN_BACKEND = ''", 1))
+    assert stages._job_key(j) != k3                                 # a constant the version comes to read
