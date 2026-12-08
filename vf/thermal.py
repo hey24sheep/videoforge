@@ -905,7 +905,7 @@ def main(argv=None):
         t, L = read(), limits()
         if a.json:
             print(json.dumps(dict(limits=L, temps={k: dict(c=v[0], source=v[1]) for k, v in t.items()}), indent=1))
-            return 0
+            return 1 if hot(t, L['max']) else 0   # as the table: exit 1 = too hot
         print(f"thermal guard {'on' if L['on'] else 'OFF'}: throttle {L['soft']:.0f} C, pause {L['max']:.0f} C, "
               f"resume {L['resume']:.0f} C, kill {L['crit']:.0f} C; jobs use {L['cores']} of {os.cpu_count()} cores")
         for k in ('cpu', 'zone', 'gpu', 'vram', 'ram'):

@@ -32,7 +32,7 @@ Put your own rules (house style, private series, machine paths) in `CLAUDE.local
 - `series/<name>/series.yaml` + `series/<name>/<ep>/episode.yaml`; outputs in `<ep>/out/`. Only `series/demo` and
   `series/showreel` are tracked; other series are gitignored.
 - `cache/` global cache (AI clips, TTS, key art); `<ep>/.vfcache` project cache
-- AI root: env `VF_AI_ROOT` (default `C:\videoforge-ai`, set with `vf config set VF_AI_ROOT <folder>`; `vf setup`
+- AI root: env `VF_AI_ROOT` (default `C:\videoforge-ai`, `~/videoforge-ai` off Windows; set with `vf config set VF_AI_ROOT <folder>`; `vf setup`
   finds it) holds the AI venvs (gen, tts, talk, ...), tools and models. The main interpreter (CuPy, OpenCV, PyYAML)
   renders; torch work runs in the venvs through `vf.gen.bridge.run_gen`.
 - In a cloud session (no GPU): scripts, specs, docs, tests, CPU renders (`VF_THERMAL=0`, `VF_RENDER_JOBS`), voices

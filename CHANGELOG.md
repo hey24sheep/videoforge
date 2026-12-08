@@ -1,6 +1,15 @@
 # videoforge changelog
 
 ## Unreleased
+- Review 31d (fourth scoring round). Build: the intro's `music:` shorthand survives `vf cut`; a layer pattern that
+  matches no file is an error; `captions: false` / `off` / `none` turn captions off and an unknown style is an error;
+  `vf lint` counts each spec problem; `vf archive` records the episode and recopies a new take of the same length.
+  AI: `vf judge image` keeps same-named files apart; one bad K6 clip no longer ends the batch; K6 embeddings follow
+  `VF_GLOBAL_CACHE`; a failed GPU wait in the finisher shows its real error; Qwen takes are written atomically.
+  CLI: `vf config import` checks the imported set (not the old file) and drops values the import resets to the
+  default; `vf config export` to a missing folder is a usage error; `vf restart --force` passes the GPU memory check;
+  `vf thermal --json` exits 1 when too hot; MCP reads only jobwatch's own `started` line. `vf gc` re-checks for a live
+  build before moving files. `vf config` shows default paths in this machine's style; the docs name the Linux AI root.
 - Review 31c (third scoring round). AI: `fastwan` needs only `--allow-encode` to encode a new prompt (the 20 GB free
   RAM floor refused every prompt on a 15 GB CPU machine); one failed Qwen voice take no longer stops the voice stage,
   and a line whose take keeps failing is retried once, not on every build; `vf judge dialogue` / `music` take the

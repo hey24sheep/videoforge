@@ -176,8 +176,8 @@ def _doctor_rules(spec, s, g, kfr, mot, sheet):
         from .k6 import _nvidia
         secs = min(5.0, float(g.get('seconds', clip)) + 0.5)   # stages._clip_frames: clip time + the QC tail
         if secs > 2.0 + 1e-6 and not _nvidia():
-            out.append(('info', sid, f'fastwan on the CPU: a {secs:.1f} s clip takes about {secs:.0f} min '
-                                     '(~2.5 min per 2 s of clip)'))
+            out.append(('info', sid, f'fastwan on the CPU: a {secs:.1f} s clip takes about {secs * 1.25:.0f} min '
+                                     '(~2.5 min per 2 s of clip on 4 threads)'))
     if E.size is None and not mg.get('hires') and re.search(FACE_CU, kfr) and re.search(FACE_WORDS, kfr):
         out.append(('info', sid, 'face close-up at the default size: `hires: true` keeps eyes and lips sharp '
                                  '(~3x the clip time)'))

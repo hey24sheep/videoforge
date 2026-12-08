@@ -664,8 +664,8 @@ def cmd_restart(a):
     gpu = _gpu_used_mib()
     if gpu is None:
         print('note: no nvidia-smi here, so the GPU memory cannot be checked; the job slot decides')
-    elif gpu > 600:
-        _die(f'GPU not clear ({gpu} MiB used): not restarting', 2)   # busy, like every other refusal
+    elif gpu > 600 and not a.force:
+        _die(f'GPU not clear ({gpu} MiB used): not restarting (--force restarts anyway; the job slot still decides)', 2)
     j, c = due[0]
     if c['cause'] and 'gen worker' in c['cause']['hint']:
         subprocess.run([sys.executable, '-c', 'from vf.gen.bridge import stop_gen; stop_gen()'], cwd=ROOT)
@@ -878,7 +878,7 @@ def main():
     rs = sub.add_parser('restart')
     rs.add_argument('--id', default=None)
     rs.add_argument('--hours', type=float, default=48)
-    rs.add_argument('--force', action='store_true', help=f'restart past the cap ({MAX_RESTARTS}) or a repeated cause')
+    rs.add_argument('--force', action='store_true', help=f'restart past the cap ({MAX_RESTARTS}), a repeated cause, a newer run or used GPU memory')
     w = sub.add_parser('watch')
     w.add_argument('--id', required=True)
     w.add_argument('--stall-min', type=float, default=5)

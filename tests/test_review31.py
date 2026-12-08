@@ -578,3 +578,32 @@ def test_qwen_takes_are_written_atomically():
     p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tools', 'act_voice.py')
     src = open(p).read()
     assert "sf.write(out + '.part.wav'" in src and "os.replace(out + '.part.wav', out)" in src
+
+
+def test_config_import_checks_the_imported_set(tmp_path, monkeypatch):
+    import json
+    from vf import config
+    for k in list(os.environ):
+        if k.startswith('VF_TEMP_') or k == 'VF_ENCODER':
+            monkeypatch.delenv(k)
+    f = tmp_path / 'c.json'
+    f.write_text(json.dumps({'VF_ENCODER': 'cpu'}))
+    monkeypatch.setenv('VF_CONFIG_FILE', str(f))
+    src = tmp_path / 's.json'
+    src.write_text(json.dumps({'VF_TEMP_MAX': '70', 'VF_TEMP_SOFT': '65', 'VF_TEMP_RESUME': '60', 'VF_ENCODER': 'auto'}))
+    assert config.main(['import', str(src)]) == 0
+    d = json.loads(f.read_text())
+    assert d.get('VF_TEMP_MAX') == '70' and d.get('VF_TEMP_SOFT') == '65' and 'VF_ENCODER' not in d
+
+
+def test_config_export_to_a_missing_folder_is_a_usage_error(tmp_path):
+    import pytest
+    from vf import config, ui
+    with pytest.raises(ui.UsageError, match='folder'):
+        config.main(['export', str(tmp_path / 'nodir' / 'x.json')])
+
+
+def test_mcp_start_parse_needs_jobwatch_own_line():
+    import inspect
+    from vf import mcp_server
+    assert "r'^started (\\S+)', out, re.M" in inspect.getsource(mcp_server._job)

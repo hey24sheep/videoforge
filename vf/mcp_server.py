@@ -122,7 +122,7 @@ def _job(name, argv, env=None, gpu=True):
         cmd += ['--env', f'{k}={v}']
     p = subprocess.run(cmd + ['--'] + [str(a) for a in argv], cwd=ROOT, capture_output=True, text=True)
     out = p.stdout + p.stderr
-    m = re.search(r'started (\S+)', out)
+    m = re.search(r'^started (\S+)', out, re.M)   # jobwatch's own line, not 'job not started (...'
     if not m:
         return dict(ok=False, error='the job did not start', output=out.strip()[-2000:],
                     hint='run doctor(); the output above says what jobwatch refused')

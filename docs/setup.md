@@ -153,7 +153,7 @@ relative to the repo folder, never the folder a command runs from.
 
 | Variable | Default | What it sets |
 |---|---|---|
-| `VF_AI_ROOT` | set by the installer (`-AiRoot`, default `C:\videoforge-ai`) | root of the AI venvs (`tools/envs/`), tools (`tools/`) and models (`models/`) |
+| `VF_AI_ROOT` | set by the installer (`-AiRoot`, default `C:\videoforge-ai`); `~/videoforge-ai` on Linux and macOS | root of the AI venvs (`tools/envs/`), tools (`tools/`) and models (`models/`) |
 | `VF_GEN_PYTHON` | `<AI_ROOT>/tools/envs/gen/Scripts/python.exe` | interpreter of the `gen` venv |
 | `VF_TTS_PYTHON` | `<AI_ROOT>/tools/envs/tts/Scripts/python.exe` | interpreter of the `tts` venv |
 | `VF_HF_HOME` | `<AI_ROOT>/models/hf` | Hugging Face model cache |

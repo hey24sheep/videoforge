@@ -26,20 +26,23 @@ def path():
 _AI = '<AI_ROOT>'
 DEFAULT_AI_ROOT = r'C:\videoforge-ai' if os.name == 'nt' else os.path.expanduser('~/videoforge-ai')   # install.ps1
 
+_J = os.path.join   # defaults shown in this machine's path style (Windows: Scripts\python.exe; Linux/macOS: bin/python)
+_PY = ('Scripts', 'python.exe') if os.name == 'nt' else ('bin', 'python')
+
 # (name, default as shown, group, what it sets). Defaults mirror the code; the code stays the source of truth.
 SETTINGS = [
     ('VF_AI_ROOT', DEFAULT_AI_ROOT, 'paths', 'root of the AI venvs (tools/envs/), tools and models'),
-    ('VF_GEN_PYTHON', _AI + r'\tools\envs\gen\Scripts\python.exe', 'paths', 'interpreter of the gen venv'),
-    ('VF_TTS_PYTHON', _AI + r'\tools\envs\tts\Scripts\python.exe', 'paths', 'interpreter of the tts venv'),
-    ('VF_HF_HOME', _AI + r'\models\hf', 'paths', 'Hugging Face model cache'),
-    ('VF_GLOBAL_CACHE', r'.\cache', 'paths', 'shared cache of AI clips, voices, stills (relative = to the repo folder)'),
-    ('VF_FRAMECHECK_DIR', r'.\cache\framecheck', 'paths', 'learned frame checker: features, labels, model'),
-    ('VF_JOBS_DIR', r'.\jobs', 'paths', 'background job records and logs (tools/jobwatch.py; relative = to the repo folder)'),
-    ('VF_STATE_DIR', r'.\cache', 'paths', 'GPU job slot lock and terminal-command records (vf/procid.py; relative = to the repo folder)'),
-    ('VF_CONFIG_FILE', r'.\vf.config.json', 'paths', 'this settings file (environment only; relative = to the repo folder)'),
+    ('VF_GEN_PYTHON', _J(_AI, 'tools', 'envs', 'gen', *_PY), 'paths', 'interpreter of the gen venv'),
+    ('VF_TTS_PYTHON', _J(_AI, 'tools', 'envs', 'tts', *_PY), 'paths', 'interpreter of the tts venv'),
+    ('VF_HF_HOME', _J(_AI, 'models', 'hf'), 'paths', 'Hugging Face model cache'),
+    ('VF_GLOBAL_CACHE', _J('.', 'cache'), 'paths', 'shared cache of AI clips, voices, stills (relative = to the repo folder)'),
+    ('VF_FRAMECHECK_DIR', _J('.', 'cache', 'framecheck'), 'paths', 'learned frame checker: features, labels, model'),
+    ('VF_JOBS_DIR', _J('.', 'jobs'), 'paths', 'background job records and logs (tools/jobwatch.py; relative = to the repo folder)'),
+    ('VF_STATE_DIR', _J('.', 'cache'), 'paths', 'GPU job slot lock and terminal-command records (vf/procid.py; relative = to the repo folder)'),
+    ('VF_CONFIG_FILE', _J('.', 'vf.config.json'), 'paths', 'this settings file (environment only; relative = to the repo folder)'),
     ('VF_FFMPEG', 'a local ffmpeg build', 'paths', 'ffmpeg used by the clip generator'),
-    ('VF_RIFE', _AI + r'\tools\rife', 'paths', 'frame interpolation binary'),
-    ('VF_ESRGAN', _AI + r'\tools\esrgan', 'paths', 'anime upscaler binary'),
+    ('VF_RIFE', _J(_AI, 'tools', 'rife'), 'paths', 'frame interpolation binary'),
+    ('VF_ESRGAN', _J(_AI, 'tools', 'esrgan'), 'paths', 'anime upscaler binary'),
     ('VF_WATERMARK', '1', 'output', '0 = no corner mark (please keep it: README Watermark)'),
     ('VF_ENCODER', 'auto', 'output', 'auto = NVENC when it works, else CPU; nvenc; cpu'),
     ('VF_GPU', '1', 'output', '0 = NumPy instead of CUDA in the compositor (very slow)'),
@@ -185,11 +188,13 @@ def _drop_stale_force(d):
     return True
 
 
-def _order(name, value):
-    """Reason when `name = value` breaks resume < soft < max < crit with the other current values, else None."""
+def _order(name, value, pending=None):
+    """Reason when `name = value` breaks resume < soft < max < crit with the other current values, else None.
+    pending: values about to be saved with it (vf config import checks the imported set, not the old file)."""
     if name not in ORDER:
         return None
     cur = {n: v for n, v, *_ in rows() if n in ORDER}
+    cur.update({n: str(v) for n, v in (pending or {}).items() if n in ORDER})
     cur[name] = value
     try:
         vals = [float(cur[n]) for n in ORDER]
@@ -202,7 +207,7 @@ def _order(name, value):
     return None
 
 
-def validate(name, value, force=False):
+def validate(name, value, force=False, pending=None):
     """None when `vf config set name value` may be saved, else the reason (one line)."""
     if name not in NAMES:
         import difflib
@@ -229,7 +234,7 @@ def validate(name, value, force=False):
         p = os.path.normpath(os.path.join(ROOT, os.path.expanduser(p)))   # relative = to the repo, as the code reads it
         if os.path.exists(p) and not os.path.isdir(p):
             return f'{name} {value} resolves to {p}, which is a file, not a folder'
-    why = _order(name, value)
+    why = _order(name, value, pending)
     if why:
         return why
     if not force:
@@ -353,7 +358,11 @@ def main(argv):
         return 0
     if a.action == 'export':   # every setting with its current value (env > file > default): a machine's whole setup
         dst = a.name or 'vf.settings.json'
-        json.dump({n: v for n, v, s, d, g, h in rows() if n != 'VF_CONFIG_FILE'}, open(dst, 'w', encoding='utf-8'), indent=1, sort_keys=True)
+        try:
+            with open(dst, 'w', encoding='utf-8') as f:
+                json.dump({n: v for n, v, s, d, g, h in rows() if n != 'VF_CONFIG_FILE'}, f, indent=1, sort_keys=True)
+        except OSError as e:
+            raise ui.UsageError(f'cannot write {os.path.abspath(dst)}: {e.strerror} (does its folder exist?)')
         ui.ok(f'{len(rows())} settings exported to {os.path.abspath(dst)}')
         return 0
     if a.action == 'import':   # values that differ from the code default go into vf.config.json
@@ -373,11 +382,14 @@ def main(argv):
         n = 0
         for k, v in src.items():
             if str(v) != str(defaults.get(k)):
-                why = validate(k, str(v), a.force)
+                why = validate(k, str(v), a.force, pending=src)
                 if why:
                     ui.warn(f'skipped: {why}')
                     continue
                 d[k] = str(v)
+                n += 1
+            elif k in d:   # the imported setup uses the default: an older saved value must not survive it
+                del d[k]
                 n += 1
         _save(d)
         ui.ok(f'{n} setting(s) imported into {os.path.basename(path())} (the rest match the defaults)')
