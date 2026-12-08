@@ -6,13 +6,13 @@
 </picture>
 
 **Turn a script into finished, platform-ready episodes: YouTube 16:9 and Shorts / Reels 9:16.**
-**Open-weight models, running on your own GPU.**
+**Open-weight models, running on your own machine: an NVIDIA GPU or just the CPU.**
 
-For creators who make AI video series on one 8 GB NVIDIA card, with no paid APIs.
+For creators who make AI video series, with no paid APIs and no accounts.
 
 ![Python](https://img.shields.io/badge/python-3.12-3776AB?logo=python&logoColor=white)
-![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20%C2%B7%20Linux%2FmacOS%20(CPU%20render)-0078D6?logo=windows&logoColor=white)
-![GPU](https://img.shields.io/badge/GPU-NVIDIA%208%20GB-76B900?logo=nvidia&logoColor=white)
+![Platform](https://img.shields.io/badge/platform-Windows%20%C2%B7%20Linux%20%C2%B7%20macOS-0078D6)
+![Runs on](https://img.shields.io/badge/runs%20on-NVIDIA%20GPU%20%7C%20CPU-76B900)
 ![Models](https://img.shields.io/badge/models-open%20%26%20local-8A2BE2)
 ![Formats](https://img.shields.io/badge/output-16%3A9%20%7C%209%3A16%20%7C%204K-E34F26)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
