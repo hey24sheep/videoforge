@@ -245,3 +245,23 @@ def test_build_records_report_only_notes(suite):
     assert stages._smart_notes(dict(shots=[s]), s, take, logs.append) is None
     s['gen']['qc'] = {}
     assert stages._smart_notes(dict(shots=[s]), s, dict(take, out=suite['key'] + '.gone.mp4'), logs.append) == []
+
+
+def test_smart_notes_never_stop_a_build(monkeypatch):
+    from vf import clipqc, stages
+    monkeypatch.setattr(clipqc, 'measure_extra', lambda *a, **k: (_ for _ in ()).throw(RuntimeError('bad clip')))
+    out = []
+    s = dict(id='s1', dur=2.0, gen=dict(motion='x'))
+    assert stages._smart_notes(dict(shots=[s], gen={}), s, dict(out='c.mp4', qc={}), out.append) is None
+    assert 'smart checks skipped (RuntimeError: bad clip)' in out[0]
+
+
+def test_vf_check_survives_a_failing_colour_check(tmp_path, monkeypatch):
+    monkeypatch.setattr(checks, 'CHECK_CACHE', str(tmp_path / 'check'))
+    T = _texture()
+    y = _episode(tmp_path, [dict(id='s1', dur=2, gen={'motion': 'x'}), dict(id='s2', dur=2, gen={'motion': 'y'})])
+    v = _write(tmp_path / 'v.mp4', [_view(T) for _ in range(96)])
+    monkeypatch.setattr(checks, 'colour', lambda *a, **k: 1 / 0)
+    out = []
+    r = checks.check(y, v, do_sync=False, log=out.append)
+    assert 'pass_' in r and any('colour checks skipped: ZeroDivisionError' in x for x in out)

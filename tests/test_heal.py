@@ -150,3 +150,13 @@ def test_log_write_failure_does_not_raise(tmp_path):
     lg.add('s1', 0, 1, [], heal.Decision('keep', 'pass (score 0) -> keep', None))
     assert lg.write() is None and 'could not write' in msgs[-1]
     assert heal.Log(str(tmp_path)).write() is None   # nothing decided: no file
+
+
+def test_clear_removes_an_older_builds_heal_json(tmp_path):
+    from vf import heal
+    (tmp_path / 'out').mkdir()
+    (tmp_path / 'out' / 'heal.json').write_text('{}')
+    heal.clear(str(tmp_path))
+    assert not (tmp_path / 'out' / 'heal.json').exists()
+    heal.clear(str(tmp_path))   # nothing to remove: no error
+    heal.clear(None)

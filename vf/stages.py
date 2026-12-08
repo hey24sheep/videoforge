@@ -518,6 +518,8 @@ def _make_clips(bridge, batch, log):
 def generate(spec, formats, log=print, retries=None):
     """Fill every shot's gen block: keyframe -> clip -> QC (re-roll failing seeds, keep the best take) -> repair ->
     cleanest window -> 60 fps retime -> depth. Returns the number of shots that needed AI work."""
+    from . import heal
+    heal.clear(spec.get('root'))   # an older build's decisions must not outlive it (this build writes its own)
     shots = [s for s in spec['shots'] if s.get('gen')]
     if not shots:
         return 0

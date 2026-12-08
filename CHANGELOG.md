@@ -1,6 +1,9 @@
 # videoforge changelog
 
 ## Unreleased
+- `vf setup` reports a bad `VF_TIER` instead of failing (`--download` makes it a usage error); `vf plan` notes a
+  missing `gen.image` and an unknown engine by name, and probes the finish cache with the take's own fps and speed.
+- An older build's `out/heal.json` is removed when a build's clip stage starts.
 - Learning from picks: `out/clip_qc.json` lists every take of an AI shot (`candidates`: seed, engine, scores, judge
   verdict, cast score, smart notes); `vf pick <ep> clip <shot> <seed|n>` pins a take for the build and
   `vf pick <ep> reject <shot> <seed|n> [--why]` rejects one; new `vf tune <series> [--apply|--reset]` learns ranking
@@ -15,7 +18,8 @@
 - `--formats short,short` (CLI and MCP) counts once; before, it rendered twice and made landscape clips.
 - Final renders, releases and phone copies are written to `.part.mp4` and renamed, so a failed or killed join never
   leaves a truncated newest file for `vf check` / `vf cut --skip-build` to pick.
-- `vf framecheck` picks the same render as `vf check` (a final over a preview) and exits 2 when nothing is rendered.
+- `vf framecheck` picks the same render as `vf check` (the newest of a final and a preview) and exits 2 when nothing
+  is rendered.
 - Talk generation settings (size, pad, window cap, audio shift) are in the talk cache keys when they change.
 - Clip re-roll / keep / flag decisions now live in `vf/heal.py` (same behaviour as before). Every decision is
   printed and logged to `<episode>/out/heal.json`; `VF_HEAL` (off, report, act; default report) is in place for

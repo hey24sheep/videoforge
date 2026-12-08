@@ -63,6 +63,14 @@ def decide(attempt, retries, cast_rerolls, fail, cast_fail=False, swing=False, a
     return Decision('keep', f'pass (score {score}) -> keep', None)
 
 
+def clear(root):
+    """Remove out/heal.json at the start of a build's clip stage."""
+    try:
+        os.remove(os.path.join(root, 'out', 'heal.json'))
+    except (OSError, TypeError):
+        pass
+
+
 class Log:
     """out/heal.json: one entry per decision, in decision order. Deterministic (no times); written by write()."""
 

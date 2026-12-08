@@ -59,12 +59,13 @@ def _kept(spec):
 
 
 def _image(spec, s, by_id, kf):
+    """The shot's start image if it exists on disk, else None (a missing `image:` is noted by the caller)."""
     g = s['gen']
-    if g.get('image'):
-        return resolve(spec, g['image'])
     src = by_id.get(g.get('image_from')) if g.get('image_from') else s
-    if src is not s and src and src['gen'].get('image'):
-        return resolve(spec, src['gen']['image'])
+    for o in (s, src):
+        if o and o['gen'].get('image'):
+            p = resolve(spec, o['gen']['image'])
+            return p if os.path.exists(p) else None
     p = kf.get(src['id']) if src else None
     return p if p and os.path.exists(p) else None
 
@@ -86,9 +87,10 @@ def _cached(spec, s, g, img, formats, take):
     if g.get('lipsync') or not src or not os.path.exists(src):
         return True, None
     from .interp import target_fps
-    ft = round(target_fps(spec.get('fps', 60), float(g.get('speed', 1.0))), 4)
+    speed = float((take or {}).get('speed') or g.get('speed', 1.0))   # the build may have lowered it
+    ft = round(target_fps(spec.get('fps', 60), speed), 4)
     o = stages._k6_finish_opts(spec, sh, formats)
-    key = k6._fin_key(src, 24, ft, o['portrait'], None, o['expo'], o['grade'])
+    key = k6._fin_key(src, int((take or {}).get('fps') or 24), ft, o['portrait'], None, o['expo'], o['grade'])
     return True, os.path.exists(os.path.join(cache_dir('k6fin'), key + '.mp4'))
 
 
@@ -116,6 +118,8 @@ def shot_plan(spec, s, t, formats, by_id, kf, takes, notes):
     note = lambda lvl, msg: notes.append(dict(level=lvl, shot=sid, msg=msg))
     eta = dict(keyframe=0.0, clip=0.0, finish=0.0)
     img = _image(spec, s, by_id, kf)
+    if user.get('image') and not img:
+        note('error', f"gen.image not found: {user['image']}")
     if not img:
         if t.nvidia:
             eta['keyframe'] = ETA['keyframe'] * (1 if 'keyframe_seed' in user else int(user.get('keyframe_candidates', 3)))
@@ -158,7 +162,11 @@ def shot_plan(spec, s, t, formats, by_id, kf, takes, notes):
             close = bool(re.search(_CLOSE, str(user.get('keyframe', '')).lower()))
             g['hires'] = {'never': False, 'closeups': people and close, 'people': people, 'all': True}[t.hires]
     eng = _engine_of(spec, g)
-    if eng not in t.engines:
+    from . import engines as _eng
+    if g.get('engine') and _eng.ENGINES.get(g['engine']) is None and eng not in t.engines:
+        note('error', f"unknown engine {g['engine']!r}: choose from {', '.join(sorted(_eng.ENGINES))}")
+        eng = None
+    elif eng not in t.engines:
         note('error', f"engine {eng} needs an NVIDIA GPU; this machine ({t.name}) runs "
                       f"{', '.join(t.engines)}: set `engine: fastwan` or build on a GPU machine")
         eng = None
