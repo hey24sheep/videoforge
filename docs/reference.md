@@ -1,6 +1,6 @@
 # videoforge reference
 
-Details behind the README: the episode spec, the cast lock, styles, camera, caching, quality gates and models.
+Details behind the README and the [episodes guide](episodes.md): the episode spec, the cast lock, styles, camera, caching, quality gates and models.
 Start with the README; come here for the full field list.
 
 ## Episode format (episode.yaml)

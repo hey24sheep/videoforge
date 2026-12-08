@@ -469,6 +469,7 @@ def critic_table(out_dir: str) -> dict:
 
 # ------------------------------------------------------------------ docs
 for _uri, _rel, _desc in [('videoforge://docs/readme', 'README.md', 'Setup, commands, styles, timings'),
+                          ('videoforge://docs/episodes', 'docs/episodes.md', 'Series, voices, episodes, script checks, takes'),
                           ('videoforge://docs/workflow', 'docs/workflow.md', 'Idea to delivered video, with every gate'),
                           ('videoforge://docs/reference', 'docs/reference.md', 'Episode fields, camera, caching, models'),
                           ('videoforge://styles', 'styles/styles.yaml', 'Style profiles')]:

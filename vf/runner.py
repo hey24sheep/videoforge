@@ -339,7 +339,7 @@ if __name__ == '__main__':
 '''
 
 
-SERIES_TEMPLATE = """# Series-wide settings: every episode in this folder inherits these (README: Series and episode files).
+SERIES_TEMPLATE = """# Series-wide settings: every episode in this folder inherits these (docs/episodes.md).
 name: {name}
 style: realistic          # vf styles lists the profiles
 captions:
