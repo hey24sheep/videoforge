@@ -15,6 +15,24 @@ DEFAULT_LOOK = dict(exposure=1.0, bloom=0.5, bloom_threshold=0.9, tonemap='knee'
                     grain=0.018, split=0.12)
 
 
+def _camera(*levels):
+    """The default camera of style < series < episode: mappings merge, `camera: false` locks it (a later mapping opens
+    it again) -> dict or False. Any other value is a usage error that names the mapping form."""
+    acc = {}
+    for lv, name in zip(levels, ('style', 'series.yaml', 'episode.yaml')):
+        v = lv.get('camera')
+        if v is None:
+            continue
+        if v is False:
+            acc = False
+        elif isinstance(v, dict):
+            acc = _merge(acc or {}, v)
+        else:
+            raise ValueError(f'{name} camera: {v!r} is not a mapping; write camera: {{move: '
+                             f"{v if isinstance(v, str) else 'push_in'}}} or camera: false (locked)")
+    return acc
+
+
 def _merge(a, b):
     out = copy.deepcopy(a) if a is not None else {}
     for k, v in (b or {}).items():
@@ -107,7 +125,7 @@ def load(episode_path):
         # defaults merged under every shot's `gen:` block (e.g. size, upscale, profile)
         gen=_merge(_merge(style.get('gen'), se.get('gen')), ep.get('gen')),
         # default virtual camera for shots without their own `camera:` (vf/camera.py); `camera: false` = locked
-        camera=_merge(_merge(style.get('camera'), se.get('camera')), ep.get('camera')),
+        camera=_camera(style, se, ep),
         # the small corner mark on every render (vf/render.py watermark; README: Watermark). Episode beats series.
         watermark=ep.get('watermark', se.get('watermark', True)),
     )

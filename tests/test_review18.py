@@ -75,3 +75,21 @@ def test_lint_reports_scalar_transition_and_camera():
     assert any('camera: ' in m and 'camera: {move: truck_left}' in m for m in errs)
     ok = _shot(extra=dict(transition=None, camera=False))
     assert not _has(_spec([ok]), 'not a mapping')
+
+
+def test_transition_without_dur_is_flagged():
+    assert _has(_spec([_shot(extra=dict(transition=dict(type='fade')))]), 'has no `dur`', level='warn')
+    assert not _has(_spec([_shot(extra=dict(transition=dict(type='cut')))]), 'has no `dur`')
+    assert _has(_spec([_shot(extra=dict(transition=dict(type='wipe')))]), "type 'wipe' is unknown", level='error')
+
+
+def test_episode_camera_false_locks_and_a_scalar_is_named(tmp_path):
+    import pytest
+    from vf import camera, spec as sp
+    style = dict(camera=dict(move='push_in', handheld=0.15))
+    assert sp._camera(style, {}, dict(camera=False)) is False
+    assert camera.settings(dict(camera=False), dict(id='s1')) is None          # every shot locked
+    assert sp._camera(style, dict(camera=False), dict(camera=dict(move='drift'))) == dict(move='drift')
+    assert sp._camera(style, {}, {}) == dict(move='push_in', handheld=0.15)   # unchanged default
+    with pytest.raises(ValueError, match=r"episode.yaml camera: 'push_in' is not a mapping"):
+        sp._camera(style, {}, dict(camera='push_in'))
