@@ -49,7 +49,8 @@ git clone https://github.com/hey24sheep/videoforge.git
 cd videoforge
 py -3.12 -m pip install -e ".[gpu]"
 ```
-No NVIDIA GPU? Leave out `[gpu]`; renders then run on the CPU.
+No NVIDIA GPU? Leave out `[gpu]`; renders then run on the CPU (the demo below: ~10.5 min, or ~4 min with
+`VF_RENDER_JOBS=4`). Every command here works in PowerShell and in cmd.
 
 **2. Check this machine**: what it can run, what is missing, and how to fix each problem:
 ```powershell
@@ -63,7 +64,7 @@ If `vf` is not found, run `py -3.12 -m vf setup` instead (and the same form for 
 vf build series/demo/ep01 --formats short --preview
 ```
 Open `series/demo/ep01/out/demo_episode_01_short_preview.mp4`. The demo has no voices, so the
-`narrator ... no voice` warning is expected. Prefer a browser? Run `vf gui`.
+`narrator ... no voice` warning is expected. Prefer a browser? Run `vf gui` (it keeps running until Ctrl+C).
 
 **4. Install the AI stages** (voices, key frames, clips, music). One script sets up the AI environments, tool repos
 and helper binaries in a folder you pick. Plan for 30-90 minutes and ~20 GB of downloads; model weights download on

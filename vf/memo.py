@@ -73,6 +73,18 @@ def _vf_module(m):
     return bool(f) and os.path.abspath(f).startswith(os.path.join(ROOT, 'vf'))
 
 
+def _modname(fn):
+    """fn's module name for its key. A module run as a script (`python -m vf.gen.video jobs.json`, the one-shot gen
+    worker with VF_GEN_PERSIST=0) is `__main__` to Python; it keys under its real name, so the one-shot and the
+    warm worker share cache entries."""
+    m = getattr(fn, '__module__', None) or ''
+    if m == '__main__':
+        spec = getattr(sys.modules.get('__main__'), '__spec__', None)
+        if spec is not None and getattr(spec, 'name', None):
+            return spec.name
+    return m
+
+
 def _is_vf_obj(o):
     return _vf_module(sys.modules.get(getattr(o, '__module__', None) or ''))
 
@@ -231,7 +243,7 @@ def _walk(fn, h, seen):
         for k in c.co_consts:
             if isinstance(k, types.CodeType):
                 visit(k)
-        mods, files = _referenced_modules(c, g, getattr(fn, '__module__', ''))
+        mods, files = _referenced_modules(c, g, _modname(fn))
         for m in mods:  # module.attr and function-local `from .m import attr`
             for name in c.co_names:
                 if name in m.__dict__:
@@ -406,7 +418,7 @@ def key_for(fn, args, kwargs):
     loaders/speed code change often but must not throw away minutes of generated media; bump the version when
     the OUTPUT would change)."""
     c = _canon(fn, args, kwargs)
-    return hashlib.blake2b(f'{SALT}|{fn.__module__}.{fn.__qualname__}|{_code_part(fn)}{_defaults_part(fn, c)}|'
+    return hashlib.blake2b(f'{SALT}|{_modname(fn)}.{fn.__qualname__}|{_code_part(fn)}{_defaults_part(fn, c)}|'
                            f'{fingerprint(c)}'.encode(), digest_size=16).hexdigest()
 
 

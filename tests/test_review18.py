@@ -120,3 +120,21 @@ def test_ffmpeg_minimum_is_the_same_in_docs_and_vf_setup():
             for f in ('README.md', 'docs/setup.md', 'vf/runner.py')}
     said['README.md'] |= set(re.findall(r'ffmpeg (\d+(?:\.\d+)?) or newer', open(os.path.join(root, 'README.md'), encoding='utf-8').read()))
     assert set().union(*said.values()) == {'6.1'}, said
+
+
+def test_a_module_run_with_dash_m_keys_like_its_import():
+    """VF_GEN_PERSIST=0 runs `python -m vf.gen.video jobs.json`: its memo keys must equal the warm worker's"""
+    import json, subprocess
+    from vf.memo import key_for
+    import importlib.util
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    spec = importlib.util.spec_from_file_location('tests.memo_main_fixture',
+                                                  os.path.join(root, 'tests', 'memo_main_fixture.py'))
+    fx = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = fx
+    spec.loader.exec_module(fx)
+    fn = getattr(fx.clip, '__wrapped__', fx.clip)
+    out = subprocess.run([sys.executable, '-m', 'tests.memo_main_fixture'], cwd=root, capture_output=True, text=True,
+                         env=dict(os.environ, PYTHONPATH=root), timeout=120)
+    assert out.returncode == 0, out.stderr
+    assert json.loads(out.stdout.strip().splitlines()[-1]) == key_for(fn, ('a.png', 'p'), {'seed': 1})
