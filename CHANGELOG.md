@@ -1,6 +1,25 @@
 # videoforge changelog
 
 ## Unreleased
+- Review 31 fixes. `gen: {engine: wan}` makes clips again (its runner was given `out=` twice and failed every
+  clip). `vf check` no longer BLOCKs a still or title card as "frozen" (the gate covers AI shots). `vf lint` / the
+  spec catch, before any GPU time: a dialogue line without a numeric `at`, without `text`, or with an unknown `fx`;
+  an unknown `gen.lipsync.engine` or `late` with latentsync; a `gen.talk.line` that names no line; `lip_sync: true`
+  used as if it lip-synced; a shot too long for one clip (the frozen tail is now named); a keyframed title `x` no
+  longer crashes lint. `gen.lipsync.line` / `gen.talk.line` pick the matching line inside the shot first.
+- CLI: options can no longer be abbreviated (`--det` ran the build in the terminal); `vf logs` / `vf wait` /
+  `vf restart` take the running or newest job when an episode has several; a job's start date (`20261202`) is a job
+  id part, not a pid; `vf run` checks its target before the GPU slot; `--watch` needs seconds above 0; `vf archive`
+  works without directed voices and names a missing file with exit 2; `vf-mcp` without the extra prints the pip
+  line (exit 2). `vf doctor` / `vf setup`: low free disk is a warning (it failed "render" on a machine that renders),
+  measured on the repo, cache and AI disks; on Linux, CPU voices and fastwan clips are listed as usable.
+- AI stages: one failed voice take no longer aborts the directed-voice stage; a busy gen worker is no longer
+  duplicated (and its pid file kept); a Klein timeout kills the real model process; the plain voices, the vision
+  judge and the prop check take the GPU lock; a rejected take always loses to a non-rejected one.
+- A broken picks.yaml is skipped with a warning (writers refuse instead of overwriting it); `s03: 2001` and
+  `s04: [1001]` hand edits are read as seeds. A `synth:` bed without `dur=` lasts the episode (it stopped after 4 s).
+  An episode's `watermark: false` also covers its intro and outro in `vf cut`. Docs: CPU final-render speed, the
+  frame QC (warnings, not a withheld file).
 - The one-shot gen worker (`VF_GEN_PERSIST=0`) runs a module the warm worker serves through `vf/gen/oneshot.py`,
   imported under its real name, so it reuses the clips, key frames and prompt embeddings the warm worker cached
   (run as `python -m vf.gen.video` it keyed them under `__main__` and made them again), and a released `fast` /

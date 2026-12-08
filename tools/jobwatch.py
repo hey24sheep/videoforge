@@ -548,9 +548,10 @@ def _recent(hours):
 def match_id(key, jid):
     """Does `key` name job `jid`? The exact id, a prefix of it, or whole underscore-separated parts in a row
     (`build_demo_ep01`, `ep01`), never an arbitrary substring: `vf stop 1234` once stopped a job whose id held
-    those digits. An all-digit key never names a job (it is a terminal build's pid)."""
+    those digits. A short all-digit key never names a job (it is a terminal build's pid); an 8-digit one is the
+    start date that opens every id (`20261202`)."""
     key = (key or '').strip()
-    if not key or key.isdigit():
+    if not key or (key.isdigit() and len(key) <= 7):
         return False
     if jid == key or jid.startswith(key):
         return True

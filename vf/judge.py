@@ -94,7 +94,10 @@ def _vlm(clips, questions, frames):
         text, _, exp = q.rpartition('=') if re.search(r'=(yes|no)$', q) else (q, '', '')
         qs.append(dict(q=text, expect=exp) if exp else dict(q=text))
     jobs = [dict(clip=os.path.abspath(c), questions=qs, frames=frames, describe=True) for c in clips]
-    for r in run_gen('judge', jobs, persistent=False, check=False):
+    from .gpulock import gpu_lock
+    with gpu_lock('vf judge vlm'):   # Qwen3-VL on the GPU: one heavy model process at a time
+        res = run_gen('judge', jobs, persistent=False, check=False)
+    for r in res:
         print(json.dumps(r, ensure_ascii=False))
 
 

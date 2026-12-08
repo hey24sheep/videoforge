@@ -94,7 +94,7 @@ CPU voices and `fastwan` AI clips: [docs/setup.md: CPU only](docs/setup.md#cpu-o
 | ✅ Works on the CPU (slower) | 🟢 Needs an NVIDIA GPU |
 |---|---|
 | `vf lint`, script tools, `vf gui`, title sequences (`vf.mograph`) | key frames (Z-Image, FLUX.2 Klein) and the cast lock |
-| compositing, captions, audio mix: `vf build`, `vf cut`, `vf check --no-sync` (~10.5 s of work per video second on one job, ~3.9 s with `VF_RENDER_JOBS=4`) | the other clip engines (K6, LTX, Wan2.2 A14B, `fast` / `quality`) |
+| compositing, captions, audio mix: `vf build`, `vf cut`, `vf check --no-sync` (preview: ~10.5 s of work per video second on one job, ~3.9 s with `VF_RENDER_JOBS=4`; a final 1080p60 render: ~220 s per video second, hours per episode) | the other clip engines (K6, LTX, Wan2.2 A14B, `fast` / `quality`) |
 | AI clips with `gen: {engine: fastwan}` (FastWan2.2-TI2V-5B animates the shot's still: ~2.5 min per 2 s clip at 480x832 on 4 threads with AMX) | talking shots and lip-sync, the lip-sync check in `vf check` |
 | voices (Chatterbox, Kokoro) in a CPU `tts` venv (Linux; on macOS the pinned CUDA torch wheels do not install) | music (ACE-Step), the Qwen3-VL judge |
 

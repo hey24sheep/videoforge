@@ -19,7 +19,7 @@ Everything is cached in the global tier: the same prompt+seed+model+code is neve
 """
 import math, os, re
 from . import engines
-from .spec import resolve, FORMATS
+from .spec import resolve, FORMATS, line_for
 
 PROFILE_FPS = {'fast': 24, 'fast_vae': 24, 'fastwan': 24, 'quality': 16, 'k6': 24}
 K6_SKIP = 4  # frames dropped from the start of every k6 clip (start-of-clip pop)
@@ -1009,7 +1009,7 @@ def generate(spec, formats, log=print, retries=None):
                 sc = rep.get('score')   # recorded without the reject term: vf tune compares QC scores
                 no = str(s['id']) not in pins and seed in {x['seed'] for x in rej.get(str(s['id']), [])}
                 if no:   # vf pick reject: kept only when no other take exists; the ladder treats it as a fail
-                    rep = dict(rep, fail=True, score=rep.get('score', 0) + REJECTED_PENALTY,
+                    rep = dict(rep, fail=True, score=rep.get('score', 0) + REJECTED_PENALTY, rejected=True,
                                reasons=list(rep.get('reasons', [])) + ['rejected (vf pick reject)'])
                 take = dict(out=clip, raw=r['out'], fps=int(r.get('fps', 24)), qc=rep, seed=seed)
                 fixed = clip != r['out']   # _qc_clip kept its repaired copy
@@ -1019,7 +1019,8 @@ def generate(spec, formats, log=print, retries=None):
                     judge='fail' if v['fail'] else 'unjudged' if v['unjudged'] else 'pass', cast=cmed,
                     cast_fail=cfail, repaired=fixed, rejected=no, fp=cfp[i], **_raw_rec(r['out']),
                     rungs=(['reroll'] if seed != base[i] else []) + (['repair'] if fixed else []))))
-                if best[i] is None or rep.get('score', 0) < best[i]['qc'].get('score', 0):
+                rank = lambda q: (bool(q.get('rejected')), q.get('score', 0))   # a rejected take loses to any other,
+                if best[i] is None or rank(rep) < rank(best[i]['qc']):          # however high its QC score
                     best[i] = take
                 # the same judge question failing on two takes (different seeds) points at the keyframe, not the
                 # seed: more re-rolls of the clip only spend time (keyframes are never changed here: approved stills)
@@ -1200,7 +1201,7 @@ def generate(spec, formats, log=print, retries=None):
 def _lipsync_line(spec, s):
     """The dialogue line a shot's `gen.lipsync.line` prefix names (first match), or a clear error naming the shot."""
     pre = (s['gen'].get('lipsync') or {}).get('line')
-    d = None if pre is None else next((x for x in spec.get('dialogue') or [] if x['text'].startswith(str(pre))), None)
+    d = None if pre is None else line_for(spec, s, pre)
     if d is None:
         raise ValueError(f"shot {s['id']}: gen.lipsync.line {pre!r} is not the start of any dialogue line")
     return d

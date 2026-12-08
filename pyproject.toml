@@ -14,7 +14,7 @@ dependencies = ["numpy", "scipy", "pillow", "pyyaml", "opencv-python-headless", 
 [project.optional-dependencies]
 mcp = ["mcp>=2.3"]
 test = ["pytest>=8"]
-gpu = ["cupy-cuda12x[ctk]"]   # GPU compositor (NVIDIA + CUDA 12; ctk = NVRTC etc. as wheels, no CUDA toolkit install); without it renders run on NumPy, ~19x slower
+gpu = ["cupy-cuda12x[ctk]"]   # GPU compositor (NVIDIA + CUDA 12; ctk = NVRTC etc. as wheels, no CUDA toolkit install); without it renders run on NumPy, ~70x slower
 
 [project.scripts]
 vf = "vf.__main__:cli"

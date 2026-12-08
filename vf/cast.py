@@ -281,10 +281,21 @@ def run_klein(jobs, log=print, timeout=1800):
                 except Exception:  # so no client is mid-job; the worker restarts on the next run_gen (~7 s).
                     pass
                 t = time.time()
-                p = subprocess.run([GEN_PY, '-m', 'vf.gen.klein', path], cwd=ROOT, env=_env(), capture_output=True,
-                                   text=True, encoding='utf-8', errors='replace', timeout=timeout)
+                # Popen + _kill_tree: on a timeout subprocess.run kills only the venv launcher, and its real python
+                # child kept the VRAM after the lock was released (and on Windows blocked reading the pipes)
+                from .proc import _kill_tree
+                with tempfile.TemporaryFile('w+', encoding='utf-8', errors='replace') as o:
+                    p = subprocess.Popen([GEN_PY, '-m', 'vf.gen.klein', path], cwd=ROOT, env=_env(), stdout=o,
+                                         stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace')
+                    try:
+                        p.wait(timeout=timeout)
+                    except BaseException:
+                        _kill_tree(p)
+                        raise
+                    o.seek(0)
+                    output = o.read()
             if p.returncode:
-                tail = (p.stderr or p.stdout or '').strip().splitlines()[-3:]
+                tail = output.strip().splitlines()[-3:]
                 log(f'    cast: Klein failed (exit {p.returncode}): {" | ".join(tail)}')
             else:
                 log(f'    cast: Klein {len(todo)} frame(s) in {time.time() - t:.0f}s')

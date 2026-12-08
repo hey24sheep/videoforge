@@ -6,7 +6,7 @@
 check:
   - luma_dip     a shot's brightness drops > 18 % within 14 frames and recovers (a "bulb stutter": viewers read
                  one as a video glitch). A shot that really wants it says `allow_dip: true`.
-  - frozen       >= 6 identical frames in a row inside a shot (not on `allow_black` shots). Exact facts, so formulas.
+  - frozen       >= 6 identical frames in a row inside an AI (gen) shot (not on `allow_black` shots). Exact facts, so formulas.
   - lipsync      SyncNet (vf/gen/syncnet.py) audio-video offset of every lip-synced or talking shot: |offset| > 4 frames
                  (160 ms) or confidence < 4 fails. Calibrated on three test takes: approved -3, bad +11, fixed +2.
   - silent_mouth tools/silent_mouth.py on every talking shot of the FINAL video: the mouth open while no voice plays
@@ -223,7 +223,7 @@ def playback(video, shots):
                         i += GATES['dip_frames']
                         continue
                 i += 1
-        if not s['allow_black']:
+        if s['gen'] and not s['allow_black']:   # a still or card shot holds its picture on purpose: only AI clips freeze
             run = 0
             for i in range(a, min(b, len(d))):
                 run = run + 1 if d[i] < GATES['frozen_diff'] else 0
@@ -297,7 +297,9 @@ def props(video, shots, names, out_dir, log=print):
     miss = [i for i, r in enumerate(res) if r is None]
     log(f'[check] prop review ({", ".join(names)}) on {len(jobs)} shot(s) ({len(jobs) - len(miss)} unchanged, cached)')
     if miss:
-        got = run_gen('judge', [jobs[i] for i in miss], check=False)
+        from .gpulock import gpu_lock
+        with gpu_lock('vf check props'):   # the vision judge on the GPU: one heavy model process at a time
+            got = run_gen('judge', [jobs[i] for i in miss], check=False)
         for i, r in zip(miss, got):
             res[i] = r
             if r.get('ok'):

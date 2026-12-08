@@ -106,6 +106,8 @@ def test_tts_qc_reason_names_the_real_failure():
 
 def test_build_warning_uses_the_reason(tmp_path, monkeypatch, capsys):
     import vf.build as B, vf.gen.bridge as bridge
+    monkeypatch.setenv('VF_THERMAL', '0')   # the voice step takes the GPU lock, which waits for a sensor (none here)
+    monkeypatch.setenv('VF_STATE_DIR', str(tmp_path / 'state'))
     spec = S.load(_ep(tmp_path, {'nar': 'default'}))
     monkeypatch.setattr(bridge, 'run_gen', lambda m, jobs, **k: [dict(out='x.wav', checked=False, heard='Hello there.',
                                                                        why='speaking rate too fast: 5.00 w/s')] * len(jobs))

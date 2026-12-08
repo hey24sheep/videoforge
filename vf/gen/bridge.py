@@ -47,11 +47,19 @@ def _request(req, timeout=None):
 
 
 def _ping():
+    """The worker's pid when it answers; 'busy' when it accepts the connection but is serving another request (one
+    at a time: no answer within 5 s); False when nothing listens."""
     try:
         s, f = _request({'cmd': 'ping'}, timeout=5)
-        with s:
-            return json.loads(f.readline()).get('pong', False)
     except OSError:
+        return False
+    try:
+        with s:
+            r = json.loads(f.readline() or '{}')
+        return (r.get('pid') or True) if r.get('pong') else False
+    except socket.timeout:
+        return 'busy'
+    except (OSError, ValueError):
         return False
 
 
@@ -59,7 +67,8 @@ WORKER_PID = os.path.join(ROOT, 'cache', 'gen_worker.pid')
 
 
 def start_gen(wait=120):
-    """Start the persistent worker if it isn't running. Returns True when it answers."""
+    """Start the persistent worker if it isn't running. Returns True when it answers (or is busy serving another
+    request: a second worker could not bind the port, and its pid would overwrite the real one's)."""
     if _ping():
         return True
     os.makedirs(os.path.dirname(LOG), exist_ok=True)
@@ -71,16 +80,20 @@ def start_gen(wait=120):
     with open(LOG, 'a', encoding='utf-8') as log:
         p = subprocess.Popen([GEN_PY, '-m', 'vf.gen.server', '--port', str(PORT)], cwd=ROOT, env=_env(),
                              stdout=log, stderr=log, stdin=subprocess.DEVNULL, creationflags=flags)
-    try:   # the thermal guard pauses this worker with the job it serves (it may outlive the job that started it)
-        with open(WORKER_PID, 'w') as f:
-            f.write(str(p.pid))
-    except OSError:
-        pass
     STARTED[0] = True
     t = time.time()
     while time.time() - t < wait:
-        if _ping():
+        pid = _ping()
+        if pid:
+            try:   # the thermal guard pauses this worker with the job it serves (it may outlive the job that started
+                # it). The pid the worker reports: the launcher's pid is not the real python on Windows venvs
+                with open(WORKER_PID, 'w') as f:
+                    f.write(str(pid if isinstance(pid, int) and not isinstance(pid, bool) else p.pid))
+            except OSError:
+                pass
             return True
+        if p.poll() is not None:
+            break   # it died (e.g. the port is taken): no pid file for a dead process
         time.sleep(0.5)
     raise RuntimeError(f'gen worker did not start; see {LOG}')
 

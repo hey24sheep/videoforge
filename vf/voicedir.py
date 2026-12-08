@@ -202,7 +202,7 @@ def _kokoro_refs(qwen, judge):
     from .gen.bridge import run_gen
     from .gpulock import gpu_lock
     with gpu_lock('vf voicedir kokoro'):
-        res = run_gen('tts', [{'kokoro': n.split(':', 1)[1]} for n in names])
+        res = run_gen('tts', [{'kokoro': n.split(':', 1)[1]} for n in names], check=False)   # failures: below, named
     made = {}
     for n, r in zip(names, res):
         if not r.get('ok', True) or not r.get('out'):
@@ -256,7 +256,8 @@ def direct(spec, lines, resolve, log=print):
             from .gpulock import gpu_lock
             with gpu_lock('vf voicedir tts'):  # Chatterbox on the GPU, like every other voicedir step (_run)
                 res = run_gen('tts', [{x: tj[x] for x in ('text', 'voice', 'exaggeration', 'cfg_weight', 'temperature',
-                                                          'seed') if tj.get(x) is not None} for tj in cbox])
+                                                          'seed') if tj.get(x) is not None} for tj in cbox],
+                              check=False)   # one failed take must not drop the good ones: a missing take is re-made
             for tj, r in zip(cbox, res):
                 if r.get('ok', True) and r.get('out'):
                     atomic_copy(r['out'], tj['out'])   # a take file is reused whenever it exists: never half-written

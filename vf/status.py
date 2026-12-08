@@ -236,7 +236,7 @@ def main(argv):
     ap = argparse.ArgumentParser(prog='vf status', description='running and recent jobs, stage progress, GPU')
     ap.add_argument('--hours', type=float, default=48, help='window of recent jobs (default 48)')
     ap.add_argument('--all', action='store_true', help='every job in the window (default: running/failed + 8 newest)')
-    ap.add_argument('--watch', nargs='?', type=float, const=5, default=None, metavar='SECONDS',
+    ap.add_argument('--watch', nargs='?', type=_seconds, const=5, default=None, metavar='SECONDS',
                     help='refresh until Ctrl+C (default every 5 s)')
     ap.add_argument('--json', action='store_true', help='machine-readable output')
     a = ap.parse_args(argv)
@@ -276,13 +276,15 @@ def _shell(key):
     return next((b for b in _shell_builds() if k.isdigit() and str(b['pid']) == k), None)
 
 
-def _find(jw, key, hours=48, need_alive=False):
+def _find(jw, key, hours=48, need_alive=False, newest=False):
     """The job `key` names (jobwatch match_id: the exact id, a prefix, or whole `_` parts such as the episode name;
-    the newest job when key is empty); UsageError with the choices otherwise. An all-digit key (`1234`, `pid 1234`)
-    is a terminal command's pid and never falls through to job ids: `vf stop 1234` once stopped an unrelated job."""
+    the newest job when key is empty); UsageError with the choices otherwise. `newest` (logs, wait, restart): when
+    several match, the running one, else the newest - an episode built twice still answers to `vf logs ep02`; vf stop
+    keeps the error. A short all-digit key (`1234`, `pid 1234`) is a terminal command's pid and never falls through to
+    job ids: `vf stop 1234` once stopped an unrelated job. A longer one (a start date, 20261202) is a job id part."""
     from .ui import UsageError
     k = key.replace('pid', '').strip() if key else ''
-    if k.isdigit():
+    if k.isdigit() and (len(k) <= 7 or 'pid' in key):
         raise UsageError(f'no running terminal command with pid {k} (vf status lists the jobs and their ids)')
     jobs = list(reversed(jw._recent(hours)))
     if key and not any(jw.match_id(key, j['id']) for j in jobs):   # older than the window: look through all of jobs/
@@ -290,6 +292,9 @@ def _find(jw, key, hours=48, need_alive=False):
     if need_alive:
         jobs = [j for j in jobs if jw.classify(j, 10 ** 9)['alive']]
     hit = [j for j in jobs if jw.match_id(key, j['id'])] if key else jobs[:1]
+    if len(hit) > 1 and newest:
+        alive = [j for j in hit if jw.classify(j, 10 ** 9)['alive']]
+        hit = (alive or hit)[:1]
     if len(hit) == 1:
         return hit[0]
     if not hit:
@@ -313,7 +318,7 @@ def logs_main(argv):
     if sh:
         return _shell_log(sh, a.lines, a.follow)
     jw = _jobwatch()
-    j = _find(jw, a.job)
+    j = _find(jw, a.job, newest=True)
     from . import ui
     ui.info(f"{j['id']}  ({jw.classify(j, 12)['status']})  {j['log']}")
     with open(j['log'], 'rb') as f:
@@ -382,7 +387,7 @@ def wait_main(argv):
         ui.info(f"waiting for {sh['id']} (Ctrl+C stops waiting, not the build)")
         return _shell_log(sh, follow=True, quiet=True)
     jw = _jobwatch()
-    j = _find(jw, a.job)
+    j = _find(jw, a.job, newest=True)
     from . import ui
     from .progress import parse, fmt_eta
     path = os.path.join(jw.JOBS, j['id'] + '.json')
@@ -450,5 +455,17 @@ def restart_main(argv):
                                  'failed on a transient cause; only when nothing else runs and the GPU is clear')
     ap.add_argument('job', nargs='?', default='', help='job id or a unique part of it (default: any that needs it)')
     a = ap.parse_args(argv)
-    args = ['--id', _find(_jobwatch(), a.job)['id']] if a.job else []
+    args = ['--id', _find(_jobwatch(), a.job, newest=True)['id']] if a.job else []
     return subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'jobwatch.py'), 'restart'] + args).returncode
+
+
+def _seconds(v):
+    """--watch SECONDS: a refresh interval above 0 (0 spun a tight sensor loop, -1 crashed in sleep)."""
+    import argparse
+    try:
+        s = float(v)
+    except ValueError:
+        s = 0
+    if not s > 0:
+        raise argparse.ArgumentTypeError(f'--watch needs seconds above 0, not {v!r}')
+    return s

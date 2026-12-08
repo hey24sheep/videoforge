@@ -53,7 +53,9 @@ def dialogue_files(spec):
         json.dump(rows, open(os.path.join(spec['root'], 'out', 'voices.json'), 'w'), indent=1)
     if todo:
         from .gen.bridge import run_gen
-        res = run_gen('tts', [_tts_job(spec, d, voice_of(spec, d)) for d in todo])
+        from .gpulock import gpu_lock
+        with gpu_lock('vf voices tts'):   # Chatterbox on CUDA: one heavy model process at a time (as vf/voicedir.py)
+            res = run_gen('tts', [_tts_job(spec, d, voice_of(spec, d)) for d in todo])
         for d, r in zip(todo, res):
             d['_wav'] = r['out']
             if not r.get('checked', True):
@@ -399,7 +401,11 @@ def _build(path, formats, preview=False, force=False):
     a = spec['audio']
     from . import synth
     src = lambda p: synth.resolve(p) if str(p).startswith('synth:') else S.resolve(spec, p)
-    beds = a.get('beds') or []  # extra looping layers (ambience) mixed like music but never ducked
+    # ambience layers, never ducked. Played once from `at`: a synth bed without `dur=` lasts the episode (it was 4 s);
+    # a file bed should be as long as the episode
+    bed_src = lambda p: (p + ('&' if '?' in p else '?') + f"dur={spec['duration']:.2f}"
+                         if str(p).startswith('synth:') and 'dur=' not in str(p) else p)
+    beds = [dict(x, src=bed_src(x['src'])) for x in a.get('beds') or []]
     music = dict(a['music'], src=src(a['music']['src'])) if a.get('music') else None
     sfx = [(src(x['src']), float(x.get('at', 0)), float(x.get('gain_db', 0))) for x in a.get('sfx', []) + beds]
     dlg = []
@@ -468,7 +474,8 @@ def _build(path, formats, preview=False, force=False):
             out = None
         else:
             concat(parts, wav, out)
-            print(f'{fmt}: {fresh}/{len(parts)} shots rendered, {time.time() - t:.1f}s -> {out}')
+            print(f'{fmt}: {len(parts)} shots ({fresh} rendered, {len(parts) - fresh} cached), '
+                  f'{time.time() - t:.1f}s -> {out}')
         results[fmt] = dict(out=out, qc=items, parts=parts)
     _record_manifest(spec, results, wav, preview)
     print(f'total {time.time() - t_all:.1f}s for {spec["duration"]:.1f}s of video '
@@ -522,14 +529,16 @@ def main(argv=None):
         ui.warn('vf clean is now vf gc (a dry run unless --apply)')
         argv = ['gc'] + argv[1:]
     fmt = ui.help_formatter()
-    ap = argparse.ArgumentParser(prog='vf', formatter_class=fmt, add_help=False,
+    ap = argparse.ArgumentParser(prog='vf', formatter_class=fmt, add_help=False, allow_abbrev=False,
                                  description='videoforge: cached local GPU pipeline for AI series episodes.')
     ap.add_argument('--version', action='version', version=f'videoforge {ui.version()}')
     sub = ap.add_subparsers(dest='cmd', required=True, metavar='<command>')
 
     def cmd(name):
         h, _ = ui.COMMANDS[name]
-        return sub.add_parser(name, help=h, description=h, epilog=ui.examples(name), formatter_class=fmt)
+        # no abbreviations: --detach / --allow-encode / --no-watermark are also read as exact words (_detach)
+        return sub.add_parser(name, help=h, description=h, epilog=ui.examples(name), formatter_class=fmt,
+                              allow_abbrev=False)
 
     def episode(p):
         p.add_argument('episode', type=_episode_arg, help='episode.yaml, or its folder')
@@ -625,6 +634,8 @@ def main(argv=None):
         os.environ['VF_WATERMARK'] = '0'   # read by vf/render.py; inherited by every child build
     if a.cmd == 'run' and a.until not in ('gen', 'lint', 'voices') and not a.formats:
         ru.error(f'--until {a.until} needs --formats (e.g. --formats short or yt,short)')
+    if a.cmd == 'run' and not os.path.exists(a.target):   # before the GPU slot and the thermal guard
+        ru.error(f'no such file or folder: {a.target!r} (an episode folder, episode.yaml or <ep>_gen.py)')
     if a.cmd in GPU_CMDS and not (a.cmd == 'run' and (a.detach or a.until in ('gen', 'lint'))) and \
             not (a.cmd == 'check' and a.no_sync):
         gpu_slot(a.cmd, getattr(a, 'episode', None) or getattr(a, 'target', None), getattr(a, 'formats', None),

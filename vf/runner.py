@@ -221,9 +221,21 @@ def doctor_rows(gpu_probe=True):
                  pip if mod != 'cupy' else 'pip install -e ".[gpu]" (cupy-cuda12x; without it the compositor uses NumPy: ~70x slower)')
     for exe in ('ffmpeg', 'ffprobe'):
         item('core', shutil.which(exe), exe, shutil.which(exe) or 'not on PATH', 'install ffmpeg 6.1+ and put it on PATH')
-    free = shutil.disk_usage(ROOT).free / 2 ** 30
-    item('core', free > 40, 'free disk', f'{free:.0f} GB free at {os.path.splitdrive(ROOT)[0] or ROOT}',
-         'free space: vf gc --apply, or move VF_GLOBAL_CACHE to a bigger disk (~150 GB for models + cache)')
+    from .fhash import cache_root
+    seen = set()   # each disk once: the repo (renders), the cache and the AI folder (models)
+    for what, where in (('repo', ROOT), ('cache', cache_root()), ('AI folder', _AI)):
+        try:
+            du, dev = shutil.disk_usage(where), os.stat(where).st_dev
+        except OSError:
+            continue   # an AI folder that does not exist yet: its own row says so
+        if dev in seen:
+            continue
+        seen.add(dev)
+        free = du.free / 2 ** 30
+        # renders need a few GB; models + cache want ~150 GB, which is advice (a warn), not a broken renderer
+        item('core' if free < 5 else 'ai', free > 40, f'free disk ({what})', f'{free:.0f} GB free at {where}',
+             'free space: vf gc --apply, or move VF_GLOBAL_CACHE / VF_AI_ROOT to a bigger disk (~150 GB for models + '
+             'cache)')
     smi = shutil.which('nvidia-smi')
     q = ''
     if smi:
@@ -257,8 +269,9 @@ def doctor_rows(gpu_probe=True):
     venv = lambda k: ((f'powershell -ExecutionPolicy Bypass -File setup\\install.ps1 -AiRoot {_AI} '
                        f'(by hand: docs/setup.md step 3)') if os.name == 'nt' else
                       '')   # the OS row above already says why
-    item('ai', os.name == 'nt', 'Windows 10/11', f'{sys.platform}', 'the AI venvs, NVENC paths and tools are Windows '
-         'builds: on Linux/macOS vf lints, renders (CPU) and runs the GUI, but not the AI stages')
+    item('ai', os.name == 'nt', 'Windows 10/11', f'{sys.platform}', 'the GPU AI venvs and tools are Windows builds: on '
+         'Linux/macOS vf lints, renders (CPU) and runs the GUI; CPU voices and fastwan clips need a CPU venv '
+         '(Linux; docs/setup.md "CPU only")')
     for k, p_, opt in (('gen', GEN_PY, False),
                        ('tts', _venv_py('tts'), False),
                        ('talk', TALK_PY, False),
@@ -371,5 +384,6 @@ def new(series, ep, no, title, log=print, force=False):
         open(sy, 'w', encoding='utf-8').write(SERIES_TEMPLATE.format(name=series.replace('_', ' ').replace('-', ' ').title()))
         log(f'wrote {sy} (series-wide style, captions, voices)')
     open(p, 'w', encoding='utf-8').write(TEMPLATE.format(series=series, ep=ep, title=title, no=no))
-    log(f'wrote {p}\nnext: write the beats, then  vf run {os.path.relpath(p, ROOT)} --formats <formats>  (yt, short or yt,short)')
+    log(f'wrote {p}\nnext: write the beats, then  vf run {os.path.relpath(p, ROOT)} --formats <formats> --allow-encode  (yt, short or yt,short; '
+        '--allow-encode loads the text encoders for new prompts, ~20 GB free RAM)')
     return 0

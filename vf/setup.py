@@ -248,7 +248,9 @@ NEEDS = [
     ('Directed voices (act + judge)', ['tts', 'voice', 'judge'], 8, 16, 'the judge peaks ~6.7 GB VRAM'),
     ('Cast lock (FLUX.2 Klein)', ['gen'], 8, 32, 'a new prompt needs 20 GB free RAM to encode'),
     ('Music (ACE-Step, optional)', ['music'], 6, 16, 'optional'),
+    ('AI clips (FastWan, CPU engine)', ['gen'], 0, 16, 'gen: {engine: fastwan}, ~2.5 min per 2 s clip on 4 AMX threads'),
 ]
+CPU_OK = ('Voices (Chatterbox)', 'AI clips (FastWan, CPU engine)')   # also run without an NVIDIA GPU (slowly)
 
 
 def capabilities(m, doc):
@@ -280,8 +282,14 @@ def capabilities(m, doc):
         'run vf setup again when the job ends' if untested else 'needs an NVIDIA GPU and an ffmpeg built with NVENC')
     for feature, venvs, need_v, need_r, uses in NEEDS:
         miss = [k for k in venvs if not ok.get(f'{k} venv', False)]
-        if not win:
-            row(feature, 'no', 'the AI venvs and tools are Windows builds', 'run it on the Windows GPU machine')
+        if feature in CPU_OK and (not nv or not win):
+            row(feature, 'no' if miss else 'partial',
+                f'venv not found: {", ".join(miss)}' if miss else f'on the CPU (slow): {uses}',
+                'a CPU venv: docs/setup.md "CPU only"' if miss else 'an NVIDIA GPU is faster')
+        elif not win:
+            row(feature, 'no', 'the GPU AI venvs and tools are Windows builds',
+                'run it on a Windows NVIDIA machine' + ('' if sys.platform == 'darwin' else
+                                                         ' (CPU voices and fastwan clips work here)'))
         elif not nv:
             row(feature, 'no', 'needs an NVIDIA GPU', f'an NVIDIA card with {need_v}+ GB VRAM')
         elif vram < need_v - 2:

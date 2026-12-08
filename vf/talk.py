@@ -137,12 +137,13 @@ def _track(lines, w0, w1, shift, out):
     return out
 
 
-def _lines_of(spec, g):
+def _lines_of(spec, g, s=None):
+    from .spec import line_for
     want = g['talk']['line']
     want = want if isinstance(want, list) else [want]
     out = []
     for w in want:
-        d = next((x for x in spec['dialogue'] if x['text'].startswith(w)), None)
+        d = line_for(spec, s or {}, w)
         if d is None or not d.get('_wav'):
             raise ValueError(f"talk line '{w}' has no dialogue entry with a voice take")
         out.append(d)
@@ -331,7 +332,7 @@ def stage(spec, shots, formats, log=print):
         return []
     t_all = time.time()
     for s in talk:  # 1. pause-free takes, shared with the mix
-        for d in _lines_of(spec, s['gen']):
+        for d in _lines_of(spec, s['gen'], s):
             if not d.get('_tight'):
                 d['_wav'] = tighten(d['_wav'])
                 d['_tight'] = True
@@ -346,7 +347,7 @@ def stage(spec, shots, formats, log=print):
         i = ids.index(s['id'])
         if i and ids[i - 1] in talk_ids:
             continue
-        pl = _generate(spec, s, s['gen'], _lines_of(spec, s['gen']), log, None, 0, plan_only=True)
+        pl = _generate(spec, s, s['gen'], _lines_of(spec, s['gen'], s), log, None, 0, plan_only=True)
         if not os.path.exists(pl['clip']):
             plans.append((s['id'], pl))
     import contextlib
@@ -362,7 +363,7 @@ def stage(spec, shots, formats, log=print):
         i = ids.index(s['id'])
         prev = info.get(ids[i - 1]) if i else None
         w0_max = (prev['lim']['e_max'] - 2.0 / FPS) if prev else None
-        clip, w0, w1, an = _generate(spec, s, g, _lines_of(spec, g), log, w0_max)
+        clip, w0, w1, an = _generate(spec, s, g, _lines_of(spec, g, s), log, w0_max)
         info[s['id']] = dict(clip=clip, w0=w0, w1=w1, an=an, lim=_limits(an, w0), w0_max=w0_max, seed_add=0)
     by_id = {s['id']: s for s in talk}
 
@@ -428,7 +429,7 @@ def stage(spec, shots, formats, log=print):
             sa = I['seed_add'] + 1000
             log(f"    {who}: cut shows open mouth without voice -> re-roll (seed +{sa})")
             sh = by_id[who]
-            c2, a0, a1, an2 = _generate(spec, sh, sh['gen'], _lines_of(spec, sh['gen']), log, I['w0_max'], seed_add=sa)
+            c2, a0, a1, an2 = _generate(spec, sh, sh['gen'], _lines_of(spec, sh['gen'], sh), log, I['w0_max'], seed_add=sa)
             before = sum(c[0] for c in badcuts)
             old = info[who]
             info[who] = dict(clip=c2, w0=a0, w1=a1, an=an2, lim=_limits(an2, a0), w0_max=I['w0_max'], seed_add=sa)

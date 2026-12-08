@@ -18,7 +18,7 @@ RAM plan (31 GB box): UMT5-XXL (11 GB bf16) is loaded only on a prompt-embedding
 global tier), encoded in batches (encode_prompts) and freed right after, so it is never resident beside an engine.
 park() moves the 5B DiT to CPU RAM (~5 GB) so the renderer / TTS get the whole GPU; the next job moves it back in ~1 s.
 """
-import gc, json, os, sys, time
+import gc, json, os, shutil, sys, time
 _AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (docs/setup.md: Configuration)
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -591,6 +591,10 @@ def run_jobs(jobs, emit=None):
     """Run i2v over a list of kwarg dicts: encode every new prompt first, then load the engine once and generate.
     Cached jobs never touch the GPU. `emit(result)` is called per job (CLI: print a JSON line)."""
     emit = emit or (lambda r: print(json.dumps(r), flush=True))
+    # `out` (another engine's runner contract, k6._engine_clips) is where the caller wants the clip: i2v itself writes
+    # to its memo cache, so the clip is copied there afterwards and never enters the key
+    dests = [j.get('out') for j in jobs]
+    jobs = [{k: v for k, v in j.items() if k != 'out'} for j in jobs]
     todo = [j for j in jobs if not os.path.exists(cached_path(j))]
     if todo:
         TIMES.clear()
@@ -605,6 +609,9 @@ def run_jobs(jobs, emit=None):
         try:
             fps = resolve(j)[1]['fps']
             path = i2v(**j)
+            if dests[i]:
+                shutil.copyfile(path, dests[i])
+                path = dests[i]
             r = dict(i=i, ok=True, out=path, cached=hit, fps=fps, seconds=round(time.time() - t0, 2),
                      **{k: v for k, v in LAST.items() if k != 'fps'}, times=dict(TIMES), peak_ram_gb=_peak_ram_gb())
         except Exception as e:  # one bad job must not kill the batch

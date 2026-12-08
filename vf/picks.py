@@ -40,11 +40,21 @@ def path(root):
     return os.path.join(root, NAME)
 
 
-def load(root):
+def load(root, write=False):
+    """picks.yaml as a dict. A file that is not valid YAML is skipped with a warning (a hand edit never stops a
+    build, lint or check); `write`: the caller saves it back, so it refuses instead of overwriting the user's edits."""
     p = path(root)
     if not os.path.isfile(p):
         return {}
-    d = yaml.safe_load(open(p, encoding='utf-8')) or {}
+    try:
+        d = yaml.safe_load(open(p, encoding='utf-8')) or {}
+    except yaml.YAMLError as e:
+        msg = f"{p} is not valid YAML ({str(e).splitlines()[0]}{' ' + str(getattr(e, 'problem_mark', '')).strip()})"
+        if write:
+            raise ValueError(msg + ': fix the file first')
+        from . import ui
+        ui.warn(msg + ': its picks are ignored')
+        return {}
     return d if isinstance(d, dict) else {}
 
 
@@ -91,6 +101,8 @@ def clip_pins(root):
     for shot, v in section(root, 'clips').items():
         if _legacy_job(v):   # an older vf cut pin of a K6-path take: read as a `released:` pin (released())
             continue
+        if isinstance(v, int) and not isinstance(v, bool):   # a hand edit `s03: 2001` = that seed
+            v = dict(seed=v)
         try:
             w = v.get('window')
             out[str(shot)] = dict(seed=int(v['seed']), engine=v.get('engine') or None,
@@ -101,8 +113,14 @@ def clip_pins(root):
                                   **({'src': v['src'], 'raw': v['raw']} if isinstance(v.get('src'), str) and
                                      isinstance(v.get('raw'), str) else {}))
         except (AttributeError, KeyError, TypeError, ValueError, IndexError):
+            _dropped('clips', shot, v)
             continue
     return out
+
+
+def _dropped(sect, shot, v):
+    from . import ui
+    ui.warn(f'picks.yaml {sect}.{shot}: {v!r} is not understood and is ignored (vf pick writes the right form)')
 
 
 def pin_takes(root, log=print):
@@ -117,7 +135,7 @@ def pin_takes(root, log=print):
         takes = json.load(open(os.path.join(root, 'out', 'clip_qc.json'), encoding='utf-8')) or {}
     except (OSError, ValueError):
         return []
-    d = load(root)
+    d = load(root, write=True)
     clips = dict(section(root, 'clips', d))
     rel = dict(section(root, 'released', d))
     new = []
@@ -198,11 +216,14 @@ def rejected(root):
     """{shot: [dict(seed, why, fp)]} from `reject:` (malformed entries are ignored)."""
     out = {}
     for shot, rows in section(root, 'reject').items():
-        for r in rows if isinstance(rows, list) else []:
+        for r in rows if isinstance(rows, list) else [rows]:
+            if isinstance(r, int) and not isinstance(r, bool):   # a hand edit `s03: [1001]` = those seeds
+                r = dict(seed=r)
             try:
                 out.setdefault(str(shot), []).append(dict(seed=int(r['seed']), why=str(r.get('why') or ''),
                                                           fp=str(r['fp']) if r.get('fp') else None))
-            except (KeyError, TypeError, ValueError):
+            except (KeyError, TypeError, ValueError, AttributeError):
+                _dropped('reject', shot, r)
                 continue
     return out
 
@@ -366,7 +387,10 @@ def main(argv):
             raise ui.UsageError(f're-roll count must be 1 or more, not {val!r} (e.g. vf pick ep02 keyframe s03 1)')
     if a.kind == 'take' and val is not None and (os.path.basename(val) != val or not val.startswith(a.key + '_')):
         raise ui.UsageError(f'{val!r} is not a take of line {a.key}: use a take file name from out/voices.json')
-    d = load(root)
+    try:
+        d = load(root, write=True)
+    except ValueError as e:
+        raise ui.UsageError(str(e))
     m = dict(section(root, sect, d))
     if a.clear:
         m.pop(a.key, None)

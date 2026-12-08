@@ -10,6 +10,21 @@ Newest decisions at the top of each section. Move an item to "Done" with its com
   post-render loop (re-roll with fixed prompt suffixes, engine escalation opt-in per series AND asked before each
   switch, lip-sync redo, `vf check --fix`, `vf cut --heal N`, `vf build --heal MODE`), P7 GPU model checks.
 - **Review loop**: independent adversarial rescore until every area scores above 9, then fast-forward `main`.
+- **Review 31 open items** (found, not fixed: each needs a decision or re-renders/re-finishes caches):
+  - Font file contents are not in the render segment key (fonts are keyed by name): replacing `fonts/X.ttf` with a
+    new version serves stale titles and captions. Fix in render.py `shot_key` = every segment re-renders once.
+  - Log text inside `k6._finish_make` is part of the K6 finish key: editing a log line re-finishes every K6 clip.
+  - `render._keyed_shot` keys non-pixel gen fields (`retries`, `judge`, `heal`, `cast_rerolls`): editing them
+    re-renders the shot's segments although the kept take is the same.
+  - `vf check` frozen gate on AI shots: film grain (default 0.018) keeps a frozen clip's frame difference above the
+    0.03 threshold; clip QC catches frozen raw clips and lint now flags the speed-clamp hold, but the composite
+    gate cannot see a freeze under grain. Needs a grain-aware measure checked on real AI renders.
+  - `VF_THERMAL=0` in a hand-edited vf.config.json turns the guard off without `--force` (other loosened limits
+    are capped); `vf config import --force` does not write VF_TEMP_FORCE. Changing it breaks existing no-sensor
+    setups once.
+  - `.part.mp4` names collide if two builds pass the 4 h key-lock wait; `vf plan` ignores pinned / re-rolled seeds
+    when it reports "clip cached"; `vf.mograph` leaves its intermediate `_video.mp4`; `.mcp.json` runs `python`;
+    `vf new` on a CPU-only machine scaffolds a GPU (k6) episode.
 
 ## Done
 

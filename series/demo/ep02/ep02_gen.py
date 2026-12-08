@@ -26,7 +26,7 @@ BEATS = [
     insert('lamp',
            "Close-up of a huge brass lighthouse lamp, cold and unlit, salt crust on the lens, a cracked pane, "
            "moonlight through rain-streaked glass, nobody in frame.",
-           "Rain runs down the glass; the moonlight flickers as clouds pass. No people.",
+           "Rain runs down the glass; the moonlight stays steady. No people.",
            lines=[L('keeper', "The night I let it go dark, a ship came in.", "Quieter; the guilt he never names.")],
            mindur=3.0),
     insert('logbook',

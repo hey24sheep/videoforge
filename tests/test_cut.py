@@ -134,7 +134,7 @@ def test_unchecked_or_skip_build_release_pins_nothing(tmp_path, monkeypatch, fla
     _clip(root / 'out' / 'e_yt.mp4', ['red'])
     calls, logs = [], []
     monkeypatch.setattr(picks, 'pin_takes', lambda *a, **k: calls.append(a))
-    monkeypatch.setattr(C, '_build', lambda y, formats, log: {f: str(root / 'out' / 'e_yt.mp4') for f in formats})
+    monkeypatch.setattr(C, '_build', lambda y, formats, log, mark=True: {f: str(root / 'out' / 'e_yt.mp4') for f in formats})
     monkeypatch.setattr(C.subprocess, 'run', _ok_check(C.subprocess.run))
     r = C.cut(str(ep), formats=('yt',), log=logs.append, **flags)
     assert r['ok'] and calls == [] and any('takes not pinned' in x for x in logs)
@@ -165,7 +165,7 @@ def test_checked_cut_pins_the_outro_takes_too(tmp_path, monkeypatch):
     _clip(outro / 'out' / 'o_yt.mp4', ['blue'])
     calls = []
     monkeypatch.setattr(picks, 'pin_takes', lambda r, log=None: calls.append(os.path.realpath(r)) or [])
-    monkeypatch.setattr(C, '_build', lambda y, formats, log: {
+    monkeypatch.setattr(C, '_build', lambda y, formats, log, mark=True: {
         f: str((outro if 'outro' in str(y) else root) / 'out' / ('o_yt.mp4' if 'outro' in str(y) else 'e_yt.mp4'))
         for f in formats})
     monkeypatch.setattr(C.subprocess, 'run', _ok_check(C.subprocess.run))

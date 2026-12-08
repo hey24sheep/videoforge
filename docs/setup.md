@@ -11,7 +11,7 @@ failure.
 ## 1. What you need
 | Item | Used for |
 |---|---|
-| Windows 10/11 | the AI venvs and helper binaries are Windows builds; lint, CPU render and the GUI also run on Linux/macOS |
+| Windows 10/11 | the GPU AI venvs and helper binaries are Windows builds; lint, CPU render and the GUI also run on Linux/macOS, and CPU voices and `fastwan` clips on Linux ([CPU only](#cpu-only)) |
 | NVIDIA GPU, 8 GB+ VRAM, driver 570 or newer | AI generation, CUDA compositing, NVENC encoding |
 | 32 GB RAM | the AI stages (loading a text encoder needs ~20 GB free) |
 | Python 3.12 | the render environment and the AI environments (4, plus the optional `judge`) |
@@ -28,7 +28,7 @@ talking shots, lip-sync and music need the GPU.
 |---|---|---|
 | `vf lint`, script tools, editing specs | ✅ | no GPU code |
 | title sequences (`vf.mograph`) | ✅ | CPU by design, ~4 min per 12 s at 1080x1920/60 |
-| compositor in `vf build` | ⚠️ slow | NumPy instead of CUDA: ~10.5 s per video second on one job (`VF_RENDER_JOBS=4`: ~3.9 s) vs ~0.15 s on the GPU; camera moves without depth parallax, and stronger film grain |
+| compositor in `vf build` | ⚠️ slow | NumPy instead of CUDA: a preview takes ~10.5 s per video second on one job (`VF_RENDER_JOBS=4`: ~3.9 s) vs ~0.15 s on the GPU, a final 1080p60 render ~220 s ([benchmarks](benchmarks.md)); camera moves without depth parallax, and stronger film grain |
 | encoding in `vf build` / `vf cut` | ✅ | libx264 / libx265 when NVENC is missing (`VF_ENCODER`) |
 | voices (Chatterbox, Kokoro) | ⚠️ slow | CPU `tts` venv (Linux; on macOS the pinned CUDA torch wheels do not install) |
 | clips with `gen: {engine: fastwan}` | ⚠️ slow | CPU `gen` venv, ~2.5 min per 2 s clip at 480x832 on 4 threads with AMX; needs a still per shot (`image:`) |

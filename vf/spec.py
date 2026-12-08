@@ -148,11 +148,38 @@ def load(episode_path):
                 p = v.get('src')
                 if p and not any(c in p for c in '*?') and not os.path.exists(resolve(spec, p)):
                     problems.append(f"shot {s['id']} layer {j + 1} ({L.get('type')}): missing file {p}")
+    # dialogue: a bad `at`, `text` or `fx` would only fail in the audio mix, after the voices and AI clips (GPU time)
+    for i, d in enumerate(spec['dialogue']):
+        name = f"dialogue line {i + 1}" + (f" ({str(d.get('text'))[:30]!r})" if isinstance(d, dict) else '')
+        if not isinstance(d, dict):
+            problems.append(f'{name}: must be a mapping (who, at, text)')
+            continue
+        if isinstance(d.get('at'), bool) or not isinstance(d.get('at'), (int, float)):
+            problems.append(f"{name}: `at` (start time in seconds) must be a number, got {d.get('at')!r}")
+        if not isinstance(d.get('text'), str) or not d['text'].strip():
+            problems.append(f'{name}: `text` must be the spoken words')
+        if d.get('fx') not in _VOICE_FX:
+            problems.append(f"{name}: unknown fx {d.get('fx')!r} (null, phone, radio, room)")
+    for who, v in (spec['voices'] or {}).items():
+        if isinstance(v, dict) and v.get('fx') not in _VOICE_FX:
+            problems.append(f"voices.{who}: unknown fx {v.get('fx')!r} (null, phone, radio, room)")
     if problems:
         raise ValueError('episode problems:\n  ' + '\n  '.join(problems))
     from .picks import apply_keyframes
     apply_keyframes(spec)   # picks.yaml next to episode.yaml (vf pick / the GUI); none = nothing changes
     return spec
+
+
+def line_for(spec, s, prefix):
+    """The dialogue line a shot's `gen.lipsync.line` / `gen.talk.line` prefix names: the first match that starts inside
+    the shot, else the first match in the episode (None if no line starts with it)."""
+    hits = [d for d in spec.get('dialogue') or [] if isinstance(d, dict) and str(d.get('text', '')).startswith(str(prefix))]
+    t0 = float(s.get('start', 0))
+    inside = [d for d in hits if isinstance(d.get('at'), (int, float)) and t0 <= d['at'] < t0 + float(s.get('dur', 0))]
+    return (inside or hits or [None])[0]
+
+
+_VOICE_FX = (None, False, 'phone', 'radio', 'room')   # vf/audio.py voice_fx
 
 
 def resolve(spec, p):

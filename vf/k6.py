@@ -178,7 +178,8 @@ LIPSYNC_NEEDS_GPU = ('gen.lipsync needs an NVIDIA GPU (MuseTalk / LatentSync run
 
 def _hold_fps(src, fps_out, out):
     """Clip -> fps_out by repeating frames (no interpolation without the GPU)."""
-    subprocess.run(['ffmpeg', '-y', '-v', 'error', '-i', src, '-vf', f'fps={fps_out}', '-c:v', 'libx264', '-crf', '12',
+    from .render import ffmpeg   # the PATH or WinGet ffmpeg, as every other step
+    subprocess.run([ffmpeg(), '-y', '-v', 'error', '-i', src, '-vf', f'fps={fps_out}', '-c:v', 'libx264', '-crf', '12',
                     '-preset', 'fast', '-pix_fmt', 'yuv420p', '-an', out], check=True)
 
 

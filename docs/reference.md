@@ -120,8 +120,8 @@ Change a shot -> only its segment re-renders. Change renderer code -> all segmen
 ## Quality gates (vf/qc.py)
 Every frame: black / blown-out frames, flicker spikes not at cuts/flashes (stored with each cached segment, so
 cache hits still report them). Layout: each text's rendered box inside the safe area (checked before rendering).
-Sources: straight-edged matte slabs in cut-outs. QC errors stop the build (layout) or withhold the final file
-(frames) unless `--force`; warnings are listed in `out/qc_<fmt>.json`.
+Sources: straight-edged matte slabs in cut-outs. Layout errors stop the build unless `--force`; frame findings are
+warnings, listed in `out/qc_<fmt>.json` (`vf check` is the gate that blocks a release).
 
 ## Models
 Tuned for an 8 GB RTX 4060; measurements in [lab-notes/video_model.md](lab-notes/video_model.md) and

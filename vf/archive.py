@@ -39,9 +39,12 @@ def archive(yaml_path, out_dir=None, log=print):
     ep = spec['root']
     out = os.path.join(ep, 'out')
     dst = os.path.abspath(out_dir or os.path.join(ep, 'archive'))
-    if not os.path.exists(os.path.join(out, 'voices.json')):
-        raise SystemExit('archive: run the final build first (missing out/voices.json)')
-    voices = json.load(open(os.path.join(out, 'voices.json'), encoding='utf-8'))
+    directed = any(isinstance(v, dict) and v.get('direct') for v in (spec.get('voices') or {}).values())
+    if not os.path.isdir(out) or (directed and not os.path.exists(os.path.join(out, 'voices.json'))):
+        raise SystemExit('archive: run the final build first (missing ' +
+                         ('out/voices.json)' if os.path.isdir(out) else 'out/)'))
+    # out/voices.json lists the directed (voices.<who>.direct) takes; an episode without them has none to keep
+    voices = json.load(open(os.path.join(out, 'voices.json'), encoding='utf-8')) if directed else []
     if os.path.exists(os.path.join(out, 'shots.json')):
         shots = json.load(open(os.path.join(out, 'shots.json'), encoding='utf-8'))
     else:   # built before shots.json existed: episode.yaml gen blocks + clip_qc takes + cast_qc keyframes
@@ -141,6 +144,9 @@ def main(argv=None):
     ap.add_argument('episode', help='episode.yaml of a finished build')
     ap.add_argument('--out', default=None, metavar='DIR', help='where to write (default <episode folder>/archive)')
     a = ap.parse_args(argv)
+    if not os.path.isfile(a.episode):
+        from .ui import UsageError
+        raise UsageError(f'no episode file {a.episode!r} (vf archive takes an episode.yaml or its folder)')
     archive(a.episode, a.out)
     return 0
 

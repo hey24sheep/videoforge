@@ -895,7 +895,7 @@ def guard_children(what='this command', log=None, exit=None):
 def main(argv=None):
     import argparse
     ap = argparse.ArgumentParser(prog='vf thermal', description='CPU / GPU / RAM temperatures and the thermal limits')
-    ap.add_argument('--watch', nargs='?', type=float, const=5, default=None, metavar='SECONDS',
+    ap.add_argument('--watch', nargs='?', type=_seconds, const=5, default=None, metavar='SECONDS',
                     help='refresh until Ctrl+C (default every 5 s)')
     ap.add_argument('--json', action='store_true', help='machine-readable output')
     a = ap.parse_args(argv)
@@ -930,3 +930,15 @@ def main(argv=None):
 
 if __name__ == '__main__':
     sys.exit(main())
+
+
+def _seconds(v):
+    """--watch SECONDS: a refresh interval above 0 (0 spun a tight sensor loop, -1 crashed in sleep)."""
+    import argparse
+    try:
+        s = float(v)
+    except ValueError:
+        s = 0
+    if not s > 0:
+        raise argparse.ArgumentTypeError(f'--watch needs seconds above 0, not {v!r}')
+    return s

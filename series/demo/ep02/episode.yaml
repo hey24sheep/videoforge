@@ -44,7 +44,7 @@ shots:
     handheld: 0.04
     ease: lin
   gen:
-    motion: Rain runs down the glass; the moonlight flickers as clouds pass. No people.
+    motion: Rain runs down the glass; the moonlight stays steady. No people.
     seed: 7
     keyframe: Close-up of a huge brass lighthouse lamp, cold and unlit, salt crust on the lens, a cracked pane, moonlight through rain-streaked glass, nobody in frame.
   layers: []

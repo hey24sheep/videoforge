@@ -13,7 +13,11 @@ Design:
 """
 import argparse, glob, json, os, re, subprocess, sys
 
-from mcp.server.mcpserver import MCPServer
+try:
+    from mcp.server.mcpserver import MCPServer
+except ImportError as _e:   # the optional extra: one FAIL line (stderr: stdout is the stdio protocol), exit 2
+    print(f'FAIL the MCP SDK is not installed ({_e})\nhint pip install -e ".[mcp]"', file=sys.stderr)
+    sys.exit(2)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PY = sys.executable
@@ -330,7 +334,7 @@ def job_log(job: str, lines: int = 60) -> str:
     job: the id, or a unique part of it."""
     from .status import _find, _jobwatch, _shell
     try:
-        j = _shell(job) or _find(_jobwatch(), job)   # `pid N`: a command running in a terminal, as in vf logs
+        j = _shell(job) or _find(_jobwatch(), job, newest=True)   # `pid N`: a command running in a terminal, as in vf logs
     except (SystemExit, Exception) as e:
         raise ValueError(str(e))
     if not j.get('log') or not os.path.isfile(j['log']):

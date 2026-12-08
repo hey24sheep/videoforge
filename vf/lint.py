@@ -92,11 +92,26 @@ def _engine_rules(spec, s, g):
             if prof != 'k6' and m['engine'] != engines.DEFAULT:
                 out.append(('warn', sid, f"engine {m['engine']!r} only acts with `profile: k6`; this shot sets "
                                          f"profile {prof!r}, so it is ignored"))
+    from .spec import line_for
     ls = g.get('lipsync')
     if isinstance(ls, dict):
         pre = ls.get('line')
-        if pre is None or not any(str(d.get('text', '')).startswith(str(pre)) for d in spec.get('dialogue') or []):
+        if pre is None or line_for(spec, s, pre) is None:
             out.append(('error', sid, f'gen.lipsync.line {pre!r} is not the start of any dialogue line'))
+        eng = ls.get('engine', 'musetalk')
+        if eng not in ('musetalk', 'latentsync'):   # k6 runs MuseTalk for any other value, keyed as neither
+            out.append(('error', sid, f'gen.lipsync.engine {eng!r} is unknown (musetalk, latentsync)'))
+        elif eng == 'latentsync' and ls.get('late'):
+            out.append(('error', sid, 'gen.lipsync.late runs MuseTalk only: drop `late` or use engine: musetalk'))
+    if g.get('lip_sync') and not ls and not g.get('talk'):
+        out.append(('warn', sid, '`lip_sync: true` is only a QC hint: it does not lip-sync. Use '
+                                 '`lipsync: {line: ...}` (or a `talk:` shot) to move the mouth to the voice'))
+    tk = g.get('talk')
+    if isinstance(tk, dict):
+        want = tk.get('line')
+        for pre in (want if isinstance(want, list) else [want]):
+            if pre is None or line_for(spec, s, pre) is None:
+                out.append(('error', sid, f'gen.talk.line {pre!r} is not the start of any dialogue line'))
     return out
 
 
@@ -333,9 +348,14 @@ def lint(spec, formats=LAYOUT_FORMATS):
             out += _lesson_rules(spec, sid, mot)
             out += [('warn', sid, m) for m in _heal_problems(g.get('heal'), shot=True)]
             need = s['dur'] * float(g.get('speed', 1.0))
-            if need > 5.0 + 1e-6:
+            if need > 5.0 + 1e-6:   # stages: speed = max(0.6, clip / dur); below 0.6 the last frame holds
+                sp = max(0.6, 5.0 / s['dur'])
+                hold = s['dur'] - 5.0 / sp
                 out.append(('warn', sid, f'needs {need:.2f}s of clip but clips are 5 s: it will be slowed to '
-                                         f'speed {5.0 / s["dur"]:.2f} automatically (or shorten the shot)'))
+                                         f'speed {sp:.2f} automatically (or shorten the shot)') if hold <= 1e-6 else
+                           ('warn', sid, f'{s["dur"]:.2f}s is too long for one 5 s clip: even slowed to speed 0.60 '
+                                         f'the last {hold:.2f}s would be a frozen frame. Split the shot (max '
+                                         f'{5.0 / 0.6:.1f}s)'))
         if s['dur'] < 0.8:
             out.append(('warn', sid, f'{s["dur"]}s is very short for a cut on Shorts'))
         out += _render_names(spec, s)
@@ -345,7 +365,9 @@ def lint(spec, formats=LAYOUT_FORMATS):
                                          'into the prop with gen.ink (vf/inktext.py)'))
         if not g:  # title / card shots: text centred on the frame
             for L in s.get('layers', []):
-                if L.get('type') == 'text' and abs(float(L.get('x', 0.5)) - 0.5) > 1e-3 and not L.get('anchor_left'):
+                x = L.get('x', 0.5)   # keyframed ([[t, v], ...]) = a move: only a constant x is checked
+                if L.get('type') == 'text' and isinstance(x, (int, float)) and abs(float(x) - 0.5) > 1e-3 \
+                        and not L.get('anchor_left'):
                     out.append(('warn', sid, f'title text "{L.get("text")}" at x={L.get("x")} is off-centre (use 0.5)'))
     # the `vf new` template's placeholder text still in a shot: it would spend GPU time on "..."
     for s in spec['shots']:

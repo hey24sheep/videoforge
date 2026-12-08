@@ -63,11 +63,13 @@ def _newest(d, fmt):
     return max(c, key=os.path.getmtime)
 
 
-def _build(yaml_path, formats, log):
-    """Build every format in one run; {fmt: newest render}. Text encoders follow the caller's VF_ALLOW_ENCODE."""
+def _build(yaml_path, formats, log, mark=True):
+    """Build every format in one run; {fmt: newest render}. Text encoders follow the caller's VF_ALLOW_ENCODE.
+    mark=False: --no-watermark (the episode's `watermark: false` also covers its intro and outro)."""
     log(f'=== build {yaml_path} ({",".join(formats)})')
     t0 = time.time()
-    r = subprocess.run([PY, '-m', 'vf', 'build', yaml_path, '--formats', ','.join(formats)])
+    r = subprocess.run([PY, '-m', 'vf', 'build', yaml_path, '--formats', ','.join(formats)] +
+                       ([] if mark else ['--no-watermark']))
     if r.returncode:
         raise SystemExit(f'build failed: {yaml_path}')
     out = {f: _newest(os.path.dirname(yaml_path), f) for f in formats}
@@ -170,9 +172,10 @@ def cut(episode_yaml, skip_build=False, no_check=False, phone_mb=28.0, log=print
         b_main = {f: _newest(root, f) for f in formats}
         b_outro = {f: _newest(os.path.dirname(opath), f) for f in formats} if opath else None
     else:
-        b_intro = _build(ipath, formats, log) if ipath else None
+        mark = ep.get('watermark', se.get('watermark', True)) is not False
+        b_intro = _build(ipath, formats, log, mark) if ipath else None
         b_main = _build(episode_yaml, formats, log)
-        b_outro = _build(opath, formats, log) if opath else None
+        b_outro = _build(opath, formats, log, mark) if opath else None
     name = (se.get('release') or {}).get('name') or os.path.basename(sdir).title().replace('_', '')
     e = ep.get('episode') or {}
     tag = f"ep{int(e['no']):02d}_" if e.get('no') else ''
