@@ -33,7 +33,7 @@ from . import venvs as _venvs
 import numpy as np
 import yaml
 
-GATES = dict(dip_drop=0.18, dip_frames=14, frozen_run=6, frozen_diff=0.03, sync_frames=4, sync_conf=4.0,
+GATES = dict(dip_drop=0.18, dip_min=6.0, dip_frames=14, frozen_run=6, frozen_diff=0.03, sync_frames=4, sync_conf=4.0,
              script_margin=0.25, silent_mouth_ms=100,
              colour_jump_de=10.0, keyframe_outlier_de=8.0)   # WARN only, estimates (calibrate on the GPU PC)
 TALK_PY = _venvs.python('talk')
@@ -220,9 +220,12 @@ def playback(video, shots):
                     w = L[i:i + dw]
                     k = int(np.argmin(w))
                     after = L[min(i + dw, b - 1)]
-                    if w[k] < (1 - GATES['dip_drop']) * base and abs(after - base) < 0.12 * base:
+                    # dip_min (levels of 255): on a near-black card a title swap is a large share of a tiny mean
+                    if w[k] < (1 - GATES['dip_drop']) * base and base - w[k] >= GATES['dip_min'] \
+                            and abs(after - base) < 0.12 * base:
                         flags.append(dict(gate='luma_dip', shot=s['id'], t=round(i / fps, 2),
-                                          detail=f'brightness {base:.1f} -> {w[k]:.1f} ({(1 - w[k] / base) * 100:.0f} % dip) and back'))
+                                          detail=f'brightness {base:.1f} -> {w[k]:.1f} ({(1 - w[k] / base) * 100:.0f} % dip) '
+                                                 'and back (a dip the shot wants: `allow_dip: true` on the shot)'))
                         i += dw
                         continue
                 i += 1

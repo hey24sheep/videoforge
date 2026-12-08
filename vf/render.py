@@ -224,6 +224,28 @@ def frame(spec, i, u, fmt, ctx):
     return compose(spec, shot, u, fmt, ctx)
 
 
+def graded(spec, i, u, fmt, ctx, look):
+    """frame() graded for display. While a transition still shows the previous shot and that shot has another
+    `look:` (or a talk shot's talk_look), each side is graded with its own look and they are mixed after the grade:
+    one look for both re-graded the outgoing shot, so the picture jumped at the cut."""
+    shot = spec['shots'][i]
+    tr = shot.get('transition') or {}
+    d = float(tr.get('dur', 0.0))
+    prev = spec['shots'][i - 1] if i > 0 else None
+    plook = dict(spec['look'], **(prev.get('look') or {})) if prev else look
+    typ = tr.get('type', 'fade')
+    if not (prev and d > 0 and u < d and plook != look and typ in ('fade', 'dip', 'dip_white')):
+        return gpu.grade(frame(spec, i, u, fmt, ctx), look)
+    k = u / d
+    if typ == 'fade':
+        return gpu.grade(compose(spec, prev, prev['dur'] + u, fmt, ctx), plook) * (1 - k) + \
+            gpu.grade(compose(spec, shot, u, fmt, ctx), look) * k
+    a = 1 - abs(2 * k - 1)
+    img = gpu.grade(compose(spec, prev, prev['dur'] + u, fmt, ctx), plook) if k < 0.5 else \
+        gpu.grade(compose(spec, shot, u, fmt, ctx), look)
+    return img * (1 - a) + (1.0 if typ == 'dip_white' else 0.0) * a
+
+
 def overlay(img, spec, i, u, fmt, ctx):
     """Titles + captions on the graded (display-encoded) frame."""
     shot = spec['shots'][i]
@@ -336,7 +358,7 @@ def render_segment(key, i, fmt, fps, scale, code, deps, out=None, _spec=None, _q
     try:
         for k in range(n):
             u = k / fps
-            disp = gpu.grade(frame(spec, i, u, fmt, ctx), look)
+            disp = graded(spec, i, u, fmt, ctx, look)
             disp = overlay(disp, spec, i, u, fmt, ctx)
             means.append(disp.mean())  # stays on the device: one sync per shot, not per frame
             wr.write(gpu.to_nv12(disp, gf + k, grain, look.get('grain_luma', False)))

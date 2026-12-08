@@ -131,7 +131,7 @@ def _clip_key(j, prec=None):
     """Cache key of one raw clip. prec: the K6 DiT precision (K6 jobs only)."""
     E = _batch_engine(j)
     if E is not None:   # every registered engine, built-in or new: its own name, version and settings
-        return _key(CLIP_KEY, E.name, E.version, _num(E.settings()), _fhash(j['image']), j['prompt'],
+        return _key(CLIP_KEY, E.name, E.version, _num(E.settings()), _fhash(j['image']) if j['image'] else '', j['prompt'],
                     _num(j['seed']), _num(j['frames']), _num(j['width']), _num(j['height']),
                     _fhash(j['last_image']) if j.get('last_image') and E.last_image else None)
     env = _k6_env()
@@ -358,6 +358,8 @@ def _run_watched(cmd, name, log, on_line, env=None):
     ... (killed)', ...). Raises OSError when the child cannot start; kills the child on any exception."""
     import sys, threading
     from .proc import _kill_tree
+    # the models live under the AI root (VF_HF_HOME, as vf/gen/bridge.py): without it a runner downloads them again
+    env = dict(os.environ if env is None else env, HF_HOME=os.environ.get('VF_HF_HOME', os.path.join(_AI, 'models', 'hf')))
     p = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors='replace',
                          env=env)
     last = [time.time()]

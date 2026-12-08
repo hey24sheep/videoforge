@@ -261,23 +261,23 @@ def _video_jobs(spec, shots, formats):
     jobs = []
     for s in shots:
         g = s['gen']
-        if not g.get('_image'):
-            raise ValueError(f"shot {s['id']}: gen needs `image:` or `keyframe:`")
         prof = profile_of(spec, g)
         fps = PROFILE_FPS.get(prof, 24)
         eng = _engine(s)
+        if not g.get('_image') and not (prof == 'k6' and eng.t2v):
+            raise ValueError(f"shot {s['id']}: gen needs `image:` or `keyframe:`")
         if prof == 'k6':  # vf/k6.py + vf/engines.py: K6 384x672 (480x864 with hires), or the engine's own size;
             # `k6_size: [W, H]` (portrait, multiples of 32) overrides it where the engine allows
             w, h = eng.portrait_size(g)
             W, H = (w, h) if formats == ['short'] else (h, w)
         else:
             W, H = _aspect(formats, g.get('size'))
-        img = g['_image']
-        if g.get('ink'):  # baked ink: the model animates the inked keyframe, so the text moves with the prop
+        img = g.get('_image') or ''   # '' = text-to-video (an engine with t2v)
+        if img and g.get('ink'):  # baked ink: the model animates the inked keyframe, so the text moves with the prop
             from .inktext import baked, ink
             if baked(g['ink']):
                 img = ink(g['_image'], g['ink'])[0]
-        job = dict(image=os.path.abspath(img),
+        job = dict(image=os.path.abspath(img) if img else '',
                    # motion prompts follow the EPISODE style; `motion_style` (opt-in) overrides it per shot, e.g. a
                    # trailer reusing another episode's shots must wrap them in that episode's style (same cache key)
                    prompt=_wrap(spec, g.get('motion', g.get('keyframe', '')), kind='motion',
@@ -813,6 +813,20 @@ def _candidates(spec, s, cands, best, notes, fp=None, prev=()):
     return out
 
 
+def _first_frame(clip):
+    """<clip>.kf.png: the first frame of a text-to-video clip (made once, next to the cached clip)."""
+    import cv2
+    out = clip + '.kf.png'
+    if not os.path.exists(out):
+        cap = cv2.VideoCapture(clip)
+        ok, im = cap.read()
+        cap.release()
+        if not ok:
+            raise RuntimeError(f'cannot read the first frame of {clip}')
+        cv2.imwrite(out, im)
+    return out
+
+
 def _make_clips(bridge, batch, log):
     """Raw clips for one attempt: K6-path jobs (profile k6, any engine) -> vf/k6.clips (its own processes), the
     rest (fast / quality / ... profiles) -> the gen worker. One result per job, in order: dict(out, fps, error);
@@ -987,6 +1001,9 @@ def generate(spec, formats, log=print, retries=None):
                     nxt.append(i)
                 hlog.add(s['id'], attempt, batch[pending.index(i)]['seed'], heal.classes(made=False), d,
                          dict(error=missing[i]))
+            for i, r in made:   # text-to-video: the clip's first frame stands in for the keyframe (QC, heal, archive)
+                if not shots[i]['gen'].get('_image'):
+                    shots[i]['gen']['_image'] = _first_frame(r['out'])
             checked = [(i, r) + (_pinned_qc(spec, shots[i], pins.get(str(shots[i]['id'])), r['out'], log)
                                  if str(shots[i]['id']) in pins else _qc_clip(r['out'], qc_hints(spec, shots[i])))
                        for i, r in made]

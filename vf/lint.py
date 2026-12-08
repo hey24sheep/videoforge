@@ -267,7 +267,7 @@ def layout(spec, formats=LAYOUT_FORMATS):
 # after the voices and AI clips (numbers may be keyframed: [[t, v], ...])
 _LAYER_NUM = ('opacity', 'rotate', 'zoom', 'tint_amount', 'x', 'y')   # a number or keyframes [[t, v], ...]
 _LAYER_PT = ('focus',)                                                 # [x, y] or keyframes [[t, [x, y]], ...]
-_LAYER_HEX = ('tint', 'top', 'bottom')
+_LAYER_HEX = ('tint', 'top', 'bottom', 'color')
 _LOOK_NUM = ('exposure', 'bloom', 'bloom_threshold', 'vignette', 'grain', 'split', 'saturation', 'knee', 'black',
              'contrast', 'lift', 'temp')                               # plain numbers (the grade is not keyframed)
 _CAM_NUM = ('amount', 'start', 'end', 'handheld', 'blur', 'parallax')
@@ -427,8 +427,10 @@ def lint(spec, formats=LAYOUT_FORMATS):
                     out.append(('error', sid, f'{{{name}}} is not in series.yaml characters or cast'))
             # "cigarette smoke hanging in the air" names smoke, not a cigarette anyone holds
             kfr_src = re.sub(r'\b(cigarette|cigar|pipe) smoke\b', 'smoke', kfr)
-            given_image = bool(g.get('image')) and not kfr  # a supplied first frame: its content can't be read here
-            if given_image:  # the motion prompt describes it instead ("from the burning cigarette in the ashtray")
+            # a supplied first frame (its content can't be read here) or text-to-video (no first frame at all): the
+            # motion prompt describes the scene instead ("from the burning cigarette in the ashtray")
+            given_image = not kfr and not g.get('image_from')
+            if given_image:
                 kfr = kfr_src = mot
             if re.search(SMOKE, mot) and not re.search(SMOKE_SOURCE, kfr_src):
                 out.append(('error', sid, 'motion asks for smoke/steam but the keyframe shows no source (cigarette, '

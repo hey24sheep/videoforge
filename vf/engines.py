@@ -30,6 +30,7 @@ class Engine:
     size: tuple = None           # portrait (W, H) default; None = k6.SIZE[hires]
     k6_size: bool = True         # `gen.k6_size: [W, H]` overrides the default size
     last_image: bool = False     # the runner pins an end frame (`last_image` / `last_keyframe` / `last_image: same`)
+    t2v: bool = False            # text-to-video: a shot with no `image:` / `keyframe:` runs from its motion prompt alone
     extra: dict = field(default_factory=dict)  # fixed arguments added to every runner job (part of the job payload)
     env: tuple = ()              # ((setting, VF_ENV_NAME, default), ...) read by the runner: part of the cache key
 
@@ -72,7 +73,7 @@ ENGINES = {e.name: e for e in (
            extra=dict(model='i2v_2_2', round=4, fps=16, wgp=_k6._WAN22_WGP)),
     # runs on the CPU by default (no NVIDIA GPU needed); sizes snap down to multiples of 32
     Engine('fastwan', 'FastWan 2.2 TI2V 5B (3-step, CPU)', _k6.FASTWAN_VERSION, 'batch', 'gen', 'vf.gen.fastwan_batch',
-           24, size=_k6.FASTWAN_SIZE, env=(('device', 'VF_FASTWAN_DEVICE', 'cpu'), ('vae', 'VF_FASTWAN_VAE', 'tiny'))),
+           24, size=_k6.FASTWAN_SIZE, t2v=True, env=(('device', 'VF_FASTWAN_DEVICE', 'cpu'), ('vae', 'VF_FASTWAN_VAE', 'tiny'))),
 )}
 
 

@@ -1093,3 +1093,51 @@ def test_text_values_yaml_reads_as_other_types(tmp_path):
     with pytest.raises(ValueError) as e:
         spec.load(q)
     assert 'put it in quotes' in str(e.value)
+
+
+def test_dip_gate_ignores_a_title_swap_on_a_near_black_card(monkeypatch):
+    import numpy as np
+    from vf import checks
+    fps, n = 60.0, 180
+    L = np.full(n, 15.6, np.float32)
+    L[80:95] = 11.9   # a title fades out and the next fades in: -3.7 levels of 255 (24 %)
+    G = np.random.default_rng(0).random((n, 4, 4)).astype(np.float32) * 50
+    monkeypatch.setattr(checks, '_series', lambda v: (fps, L, G))
+    shot = dict(id='card', start=0.0, end=3.0, allow_black=False, allow_dip=False, gen=False, trans=0)
+    assert checks.playback('x.mp4', [shot]) == []
+    L2 = np.full(n, 70.0, np.float32)
+    L2[80:92] = 40.0   # a real stutter on a lit shot is still caught, and the message names allow_dip
+    monkeypatch.setattr(checks, '_series', lambda v: (fps, L2, G))
+    f = checks.playback('x.mp4', [shot])
+    assert [x['gate'] for x in f] == ['luma_dip'] and 'allow_dip' in f[0]['detail']
+
+
+def test_fade_grades_the_outgoing_shot_with_its_own_look(monkeypatch):
+    import numpy as np
+    from vf import render
+    seen = []
+    monkeypatch.setattr(render, 'compose', lambda spec, shot, u, fmt, ctx: np.full((2, 2, 3), 0.5, np.float32))
+    monkeypatch.setattr(render.gpu, 'grade', lambda img, look: seen.append(look['exposure']) or img * look['exposure'])
+    spec = dict(look=dict(exposure=1.0), shots=[dict(id='a', dur=2.0, look=dict(exposure=0.4)),
+                                                dict(id='b', dur=2.0, transition=dict(type='fade', dur=0.5))])
+    look_b = dict(spec['look'])
+    out = render.graded(spec, 1, 0.0, 'yt', {}, look_b)   # the fade's first frame shows only shot a, graded as a
+    assert abs(float(out.mean()) - 0.2) < 1e-6 and 0.4 in seen
+    seen.clear()
+    spec['shots'][0]['look'] = None   # one look on both sides: the old single grade
+    render.graded(spec, 1, 0.1, 'yt', {}, look_b)
+    assert seen == [1.0]
+
+
+def test_lint_checks_solid_colour_and_cut_rebases_frame_patterns(tmp_path):
+    from vf import cut, lint, spec
+    sp = spec.load(_ep2(tmp_path, shots=[dict(id='s1', dur=2, layers=[dict(type='solid', color='#000')])]))
+    assert any('`color`' in m for lvl, _, m in lint.lint(sp, formats=()) if lvl == 'error')
+    src = tmp_path / 'intro_src'
+    (src / 'frames').mkdir(parents=True)
+    (src / 'frames' / 'f001.png').write_bytes(b'x')
+    dst = tmp_path / 'ep' / 'intro'
+    dst.mkdir(parents=True, exist_ok=True)
+    assert cut._rebase_path('frames/*.png', str(src), str(dst)) == '../../intro_src/frames/*.png'
+    assert cut._rebase_path('frames/f%03d.png', str(src), str(dst)) == '../../intro_src/frames/f%03d.png'
+    assert cut._rebase_path('nothing/*.png', str(src), str(dst)) == 'nothing/*.png'

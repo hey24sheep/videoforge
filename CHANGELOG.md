@@ -1,6 +1,16 @@
 # videoforge changelog
 
 ## Unreleased
+- `gen: {engine: fastwan}` is text-to-video too: a shot with a `motion:` prompt and no `image:` / `keyframe:` makes its
+  clip from the prompt alone (the clip's first frame then stands in for the keyframe in QC, heal and archive), so a
+  machine without a GPU makes AI footage end to end. `vf lint` reads such a prompt as the scene (steam from the stall
+  it names is not "from nowhere"). Clip runners (fastwan, ltx, wan22, k6) now get HF_HOME = `VF_HF_HOME` (default
+  `<AI root>/models/hf`) like the gen worker: before, a runner downloaded its ~23 GB model again into ~/.cache.
+- Review 31m (twelfth scoring round). **One-time cost: every render segment re-renders once** (render.py changed): a
+  fade or dip between shots with different `look:` grades each side with its own look (the incoming look was applied
+  to the outgoing shot). `vf check` ignores a brightness dip smaller than 6 levels (a title swap on a near-black card
+  blocked it). `vf lint` checks `color` / `tint` / `top` / `bottom` of every layer as `#rrggbb`; `vf cut` rebases a
+  `%04d` frame pattern. AI clips, voices and keyframes are kept.
 - Review 31l (eleventh scoring round). A text layer YAML reads as something else is fixed at load: `text: 11:45`
   stays "11:45" (YAML 1.1 read it as the number 705; episode and series files now load without base-60 numbers),
   `text: 2026-01-01` stays the date as written, and `text: NO` / `YES` / `ON` / `OFF` is an error that says to quote

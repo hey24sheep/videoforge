@@ -24,7 +24,7 @@ short keeps the old name <...>_FULL.mp4, the others add _<fmt>. A finished intro
 with bars (and the log says so). Text encoders load only with --allow-encode.
 Run it detached: python tools/jobwatch.py run --name <x> --env VF_GC=0 -- python -m vf cut <episode.yaml> --formats short
 """
-import os, re, subprocess, sys, time
+import glob, os, re, subprocess, sys, time
 
 import yaml
 
@@ -49,7 +49,11 @@ def _rebase(x, src_dir, dst_dir):
 
 
 def _rebase_path(p, src_dir, dst_dir):
-    if not isinstance(p, str) or os.path.isabs(p) or ':' in p or not os.path.exists(os.path.join(src_dir, p)):
+    if not isinstance(p, str) or os.path.isabs(p) or ':' in p:
+        return p
+    q = os.path.join(src_dir, p)
+    pat = re.sub(r'%0?\d*d', '*', q)   # a frame pattern (frames/*.png, f%03d.png) exists when it matches a file
+    if not (glob.glob(pat) if pat != q or any(c in q for c in '*?') else os.path.exists(q)):
         return p
     return os.path.relpath(os.path.join(src_dir, p), dst_dir).replace(os.sep, '/')
 

@@ -289,3 +289,53 @@ def test_finish_run_calls_the_step_functions_like_their_main(monkeypatch):
     assert got == [('s.mp4', 'o.mp4', 960, 1728, 'HIGH'), ('s.mp4', 24.0, 59.94, 'o.mp4', 'HIGH')]
     with pytest.raises(ValueError):
         finish_run.step(['vf.gen.lipsync', 'x'])
+
+
+def test_text_to_video_shot_needs_no_keyframe(tmp_path):
+    """fastwan is text-to-video too: a shot with only a motion prompt makes a job with an empty image and a key;
+    an engine without t2v still asks for an image."""
+    import cv2
+    from vf import stages
+    spec = dict(shots=[], series={}, style=None, root=str(tmp_path), look={})
+    shot = dict(id='a', dur=2.0, gen=dict(engine='fastwan', motion='lanterns sway over a miniature street'))
+    j = stages._video_jobs(spec, [shot], ['yt'])[0]
+    assert j['image'] == '' and j['engine'] == 'fastwan' and (j['width'], j['height']) == (832, 480)
+    assert k6._clip_key(j) != k6._clip_key(dict(j, prompt='other'))
+    with pytest.raises(ValueError, match='image'):
+        stages._video_jobs(spec, [dict(id='b', dur=2.0, gen=dict(engine='ltx', motion='x'))], ['yt'])
+    clip = str(tmp_path / 'c.mp4')
+    w = cv2.VideoWriter(clip, cv2.VideoWriter_fourcc(*'mp4v'), 24, (64, 32))
+    for v in (200, 10):
+        w.write(np.full((32, 64, 3), v, np.uint8))
+    w.release()
+    kf = stages._first_frame(clip)
+    assert kf == clip + '.kf.png' and abs(int(cv2.imread(kf).mean()) - 200) < 8
+
+
+def test_engine_runners_read_models_from_the_ai_root(monkeypatch, tmp_path):
+    """A clip runner gets HF_HOME = VF_HF_HOME (or <AI root>/models/hf), like the bridge: else it downloads ~23 GB of
+    models again into ~/.cache."""
+    import sys
+    monkeypatch.setenv('VF_HF_HOME', str(tmp_path / 'hf'))
+    monkeypatch.setenv('HF_HOME', '/elsewhere')
+    seen = []
+    rc = k6._run_watched([sys.executable, '-c', 'import os; print(os.environ["HF_HOME"])'], 't', lambda *a: None,
+                         seen.append)
+    assert rc is None and seen and seen[0].strip() == str(tmp_path / 'hf')
+
+
+def test_lint_reads_a_text_to_video_prompt_as_the_scene(tmp_path):
+    """No keyframe and no image: the motion prompt is the whole scene, so steam from the noodle stall it names is not
+    'from nowhere'; a keyframe that shows no source still is."""
+    import yaml
+    from vf import spec as S
+    from vf.lint import lint
+    ep = tmp_path / 's' / 'e'
+    ep.mkdir(parents=True)
+    (tmp_path / 's' / 'series.yaml').write_text('name: s\n')
+    mot = 'steam rises from a noodle stall kettle, lanterns sway'
+    def errs(g):
+        (ep / 'episode.yaml').write_text(yaml.safe_dump(dict(title='t', shots=[dict(id='a', dur=2.0, gen=g)])))
+        return [m for lvl, w, m in lint(S.load(str(ep / "episode.yaml"))) if lvl == 'error' and 'nowhere' in m]
+    assert not errs(dict(engine='fastwan', motion=mot))
+    assert errs(dict(engine='fastwan', keyframe='a dark street at night', motion='steam rises, lanterns sway'))

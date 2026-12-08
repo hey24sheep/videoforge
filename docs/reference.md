@@ -47,11 +47,11 @@ shots:
       - {type: sprite, src: cutout_frames/, x: 0.3, y: 0.92, h: 0.7, fps: 16, anchor: [0.5, 1.0], mirror: false}
       - {type: text, text: "TITLE", font: title, size: 0.08, x: 0.5, y: 0.4, at: 0.5, until: 4.5,
          anim: fade|pop|slide|type, stroke: 0.04, plate: 0.0, short: {y: 0.3}}   # per-format override
-      - {type: gradient, top: '#101820', bottom: '#000', glow: '#ff9a4a', glow_at: [0.5, 0.6]}
+      - {type: gradient, top: '#101820', bottom: '#000000', glow: '#ff9a4a', glow_at: [0.5, 0.6]}
       - {type: text, in_scene: true, text: "1205", font: segoepr.ttf, rotate: -4, soft: 0.05, blend: screen}
         # in-scene props the model can't draw: writing in fog, ink in a ledger (blend: multiply), a stamp
       - {type: rain, intensity: 0.75, angle: 7, speed: 1.0, opacity: 0.14, layers: 3}   # procedural depth rain
-      - {type: solid, color: '#000', radial: {center: [0.5, 0.42], radius: 0.28}, opacity: [[0, 0], [2, 0.9]]}
+      - {type: solid, color: '#000000', radial: {center: [0.5, 0.42], radius: 0.28}, opacity: [[0, 0], [2, 0.9]]}
         # a light source dying: darken the bulb and its glow, not the whole frame (invert: true = all but it)
 ```
 Any value can be keyframed `[[t, v], ...]` (shot-local seconds, eased). Any layer can override settings per
