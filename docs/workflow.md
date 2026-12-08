@@ -71,6 +71,12 @@ identity 0.60 is regenerated and flagged; profile shots are unreliable for the f
 machine's hardware tier and an ETA from the cache. Advice only; copy a suggestion into the episode to use it.
 `vf build <episode.yaml> --formats short --preview` first, then the final once the formats are chosen.
 `VF_GC=0` while iterating. Clip QC, repairs and re-rolls are automatic (`out/clip_qc.json`).
+Every take a shot made is listed there (`candidates`). Overrule QC with `vf pick <ep> clip <shot> <seed|n>` (the
+build uses that take, no re-rolls; `--window A B` sets its first clip frame) or `vf pick <ep> reject <shot> <seed|n>
+[--why text]` (never kept while another take exists; name a smart-check class such as `wobble` in `--why`).
+`vf tune <series>` learns from those picks once there are 8: judge/cast ranking weights, smart-check thresholds
+(`clipqc.TH_EXTRA`) and the heal ladder order, each within 25 % of its default. It prints the proposal; `--apply`
+writes `series/<s>/tuning.yaml` (commit it; builds read nothing else), `--reset` deletes it.
 
 Heal (vf/heal.py, every decision in `out/heal.json` with its rung, estimated cost and reason). The default is report:
 the smart-check notes (section 6) are written and nothing else changes. A series, episode or shot that sets
@@ -86,7 +92,8 @@ the smart-check notes (section 6) are written and nothing else changes. A series
   unless the episode sets `grade:` or the shot `grade: false`.
 A repair is kept only when a targeted note is gone and clip QC is not worse. The work is bounded by a fixed cost
 table: 900 s per build with an NVIDIA GPU, 600 s without (`gen.heal.budget_s`, `VF_HEAL_BUDGET_S`), at most 4
-actions per shot. `gen.heal.deny: [lock, R3, ...]` turns actions or rungs off. A shot with `retries: 0` or a pin is
+actions per shot, in the order of the series' learned ladder (`vf tune`; default trim, repair, resynth, refinish).
+`gen.heal.deny: [lock, R3, ...]` turns actions or rungs off. A shot with `retries: 0` or a pin is
 never changed. Precedence: picks.yaml `heal:` > `VF_HEAL` > `gen.heal`. picks.yaml:
 ```yaml
 clips: {s03: {seed: 1001, engine: k6, window: [4, 53]}}   # pin: this seed and window, no re-roll, no heal

@@ -80,11 +80,17 @@ def budget(spec, gpu):
     return Budget(BUDGET_S['gpu' if gpu else 'cpu'])
 
 
-def decide_cheap(notes, ctx, bud, deny=()):
+LADDER_OF = dict(trim='trim', lock='repair', colour_hold='repair', deflicker='repair', resynth='resynth',
+                 regrade='refinish')   # action -> its vf/tune.py LADDER name
+
+
+def decide_cheap(notes, ctx, bud, deny=(), ladder=None):
     """Act mode: the cheap rungs for one kept take -> (actions, skipped).
     notes: clipqc.verdict_extra items (+ dict(cls='smear', ...) for short smears the patch could not fix);
     ctx: gpu, allow_dip, lock_crop (zoom the lock needs, from clipqc.lock_crop; None = no path), platelock,
     trimmed (classes the R0 window already leaves out), grade_set (an episode `grade:`), finish (K6 finish path).
+    ladder: the series' learned rung order (vf/tune.py ladder); it orders the actions, so it decides which ones the
+    budget and the per-shot cap keep first.
     actions: [dict(action, rung, cls, est_cost_s, why)], one R1/R2 plan cost counted once; skipped: [dict(cls, why)].
     Pure: the same notes, context and budget give the same answer on every machine."""
     cost = COST['gpu' if ctx.get('gpu') else 'cpu']
@@ -126,6 +132,9 @@ def decide_cheap(notes, ctx, bud, deny=()):
                 want.append(('regrade', c, f'grade toward the keyframe (a, b; strength {STRENGTH:g})'))
         else:
             skipped.append(dict(cls=c, why='no cheap fix (re-rolls are a later rung)'))
+    if ladder:
+        rank = {r: n for n, r in enumerate(ladder)}
+        want.sort(key=lambda x: rank.get(LADDER_OF[x[0]], len(rank)))   # stable: note order within a rung
     repair_paid = False
     for act, c, why in want:
         rung = RUNGS[act]
@@ -187,6 +196,14 @@ def decide(attempt, retries, cast_rerolls, fail, cast_fail=False, swing=False, a
         return Decision('keep', f"QC still failing after {retries} re-rolls; kept the best take "
                                 f"(score {best.get('score')}) - consider restaging the shot", None)
     return Decision('keep', f'pass (score {score}) -> keep', None)
+
+
+def clear(root):
+    """Remove out/heal.json at the start of a build's clip stage."""
+    try:
+        os.remove(os.path.join(root, 'out', 'heal.json'))
+    except (OSError, TypeError):
+        pass
 
 
 class Log:

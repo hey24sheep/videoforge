@@ -304,3 +304,23 @@ def test_plan_cli_writes_plan_yaml(tmp_path, monkeypatch, capsys):
     with pytest.raises(SystemExit) as e:   # a talking shot on the CPU is an error-level note: exit 1
         build.main(['plan', ep2, '--formats', 'short'])
     assert e.value.code == 1
+
+
+def test_plan_missing_image_and_unknown_engine_are_notes(tmp_path):
+    shots = [dict(id='gone', dur=2.0, gen=dict(image='nope.png', motion='Waves.')),
+             dict(id='odd', dur=2.0, gen=dict(image='o.png', motion='Waves.', engine='foo'))]
+    ep = _episode(tmp_path, shots[1:])
+    y = yaml.safe_load(open(ep))
+    y['shots'].insert(0, shots[0])   # its image is never written
+    open(ep, 'w').write(yaml.safe_dump(y))
+    p = plan.plan(S.load(ep), ['short'], hw.tier(p=GPU8))
+    msgs = {n['shot']: n['msg'] for n in p['notes'] if n['level'] == 'error'}
+    assert 'gen.image not found' in msgs['gone']
+    assert "unknown engine 'foo'" in msgs['odd'] and p['shots']['odd']['engine'] is None
+
+
+def test_bad_vf_tier_never_crashes_setup(monkeypatch):
+    monkeypatch.setenv('VF_TIER', 'gpu99')
+    monkeypatch.setattr(hw, 'probe', lambda *a, **k: GPU8)
+    with pytest.raises(ui.UsageError):
+        setup.main(['--download'])

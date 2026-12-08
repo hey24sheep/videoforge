@@ -387,11 +387,14 @@ def scan(search=True, deep=False, log=None):
         step(7)
         s = search_ai_roots(deep=deep)
     from . import hw
-    t = hw.tier(p=hw.probe(m['gpus'], m['ram_gb'], cores))
+    try:   # the hardware tier never stops the scan (a bad VF_TIER in the environment is reported, as in vf doctor)
+        t, t_err = hw.tier(p=hw.probe(m['gpus'], m['ram_gb'], cores)), None
+    except Exception as e:
+        t, t_err = None, f'{type(e).__name__}: {e}'
     res = dict(when=time.time(), machine=m, search=s, doctor=doc, ready=verdict,
                can=capabilities(m, doc), suggest=suggestions(m, s, t),
                tier=dict(t.as_dict(), implies=hw.lines(t), next=hw.next_up(t), next_adds=hw.unlocks(t),
-                         download=hw.downloads(t), offer=hw.offer(t)))
+                         download=hw.downloads(t), offer=hw.offer(t)) if t else dict(error=t_err))
     try:
         os.makedirs(os.path.dirname(LAST), exist_ok=True)
         with open(LAST + '.tmp', 'w', encoding='utf-8') as f:
@@ -446,7 +449,10 @@ def main(argv):
         raise ui.UsageError('--bigger goes with --download (vf setup --download --bigger)')
     if a.download:
         from . import hw
-        t = hw.tier()
+        try:
+            t = hw.tier()
+        except ValueError as e:   # a bad VF_TIER / tier: value is the user's to fix
+            raise ui.UsageError(f'hardware tier: {e} (vf config set VF_TIER auto)')
         sets = hw.downloads(t, bigger=a.bigger)
         if a.bigger and not hw.offer(t):
             ui.info(f'tier {t.name}: the next tier adds no models to download')
@@ -517,7 +523,10 @@ def main(argv):
         if c['fix']:
             print(f"       fix: {c['fix']}")
     t = res.get('tier')
-    if t:   # an old cache/setup.json (--last) has no tier
+    if t and t.get('error'):
+        print()
+        ui.mark_line('partial', f"Hardware tier: could not be read ({t['error']}); check VF_TIER (vf config get VF_TIER)")
+    elif t:   # an old cache/setup.json (--last) has no tier
         print()
         print(f"Hardware tier: {t['name']}" + (f"  ({t['source']}; the probe says {t['detected']})"
                                                 if t['source'] != 'probe' else ''))

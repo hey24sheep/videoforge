@@ -276,7 +276,7 @@ def test_act_trims_before_repairing_and_respects_allow_dip(build):
 
 def test_pins_win(build):
     pin = dict(clips=dict(s0=dict(seed=1001, engine='k6', window=[6, 55])))
-    spec, h, fin, logs = build(['dip'], ep_gen=ACT, picked=pin)
+    spec, h, fin, logs = build(['dip'], durs=dict(dip=0.5), ep_gen=ACT, picked=pin)
     rows = [(e['shot'], e['attempt'], e['seed'], e['action']) for e in h['decisions']]
     assert rows == [('s0', 0, 1001, 'keep')]   # the pinned seed, QC fail kept: no re-roll and no heal action
     t = spec['shots'][0]['gen']['_take']
@@ -317,3 +317,12 @@ def test_pick_clip_cli(tmp_path):
     assert picks.load(str(tmp_path))['clips'] == dict(s3=dict(seed=1001))
     assert picks.main([str(tmp_path), 'clip', 's3', '--clear']) == 0
     assert not os.path.exists(tmp_path / 'picks.yaml')
+
+
+def test_learned_ladder_orders_the_cheap_rungs():
+    notes = [_n('camera_move'), _n('colour_drift'), _n('luma_pump'), _n('smear'), _n('colour_ref')]
+    acts, sk = heal.decide_cheap(notes, CTX, heal.Budget(600), ladder=['refinish', 'resynth', 'trim', 'repair'])
+    assert [a['action'] for a in acts] == ['regrade', 'resynth', 'lock', 'colour_hold'] and sk[0]['cls'] == 'luma_pump'
+    from vf import tune
+    assert heal.decide_cheap(notes, CTX, heal.Budget(600), ladder=tune.LADDER)[0] == \
+        heal.decide_cheap(notes, CTX, heal.Budget(600))[0]   # the default ladder = the note order

@@ -337,7 +337,8 @@ def _smart_notes(spec, s, take, log, act=False):
             fr = castmod.clip_scores(os.path.abspath(take['out']),
                                      {k: sheet[k]['refs'] for k in castmod.shot_cast(spec, s, sheet)})
             ex['identity'] = [min(v.values()) if v and all(x is not None for x in v.values()) else None for _, v in fr]
-        notes = clipqc.verdict_extra(ex, h)
+        from .tune import th_extra
+        notes = clipqc.verdict_extra(ex, h, th=th_extra(spec))   # series tuning.yaml (vf tune); none = defaults
     except Exception as e:   # a report must never stop the build
         log(f"    {s['id']}: smart checks skipped ({type(e).__name__}: {e})")
         return None
@@ -347,33 +348,9 @@ def _smart_notes(spec, s, take, log, act=False):
     return notes
 
 
-def _take_engine(job):
-    """What made a clip, for picks.yaml pins: the K6-path engine name, else the profile (fast, quality, ...)."""
-    return job.get('engine', engines.DEFAULT) if job.get('profile') == 'k6' else job.get('profile')
-
-
-def _pins(picked, shots, jobs, log):
-    """{shot index: pin} from picks.yaml `clips:` ({seed, engine, window}; `vf cut` writes them for released takes). A
-    pin made on another engine than the shot now uses is stale and ignored (an explicit shot key wins)."""
-    out = {}
-    for i, (s, j) in enumerate(zip(shots, jobs)):
-        p = (picked.get('clips') or {}).get(s['id'])
-        if not isinstance(p, dict) or not isinstance(p.get('seed'), int) or isinstance(p.get('seed'), bool):
-            continue
-        if p.get('engine') and p['engine'] != _take_engine(j):
-            log(f"    {s['id']}: clip pin ignored (made with {p['engine']}, the shot now uses {_take_engine(j)})")
-            continue
-        out[i] = p
-        log(f"    {s['id']}: pinned take (picks.yaml clips: seed {p['seed']}): no re-rolls or heal actions")
-    return out
-
-
 def _window(qc, need, job, bad=None, pin=None):
     """First clip frame of the shot's span: a pin's window, else the cleanest `need` frames (clipqc.best_window; bad:
     act-mode R0 terms added to per_frame_bad), never inside the K6 start pop."""
-    w = (pin or {}).get('window')
-    if isinstance(w, (list, tuple)) and len(w) == 2 and 0 <= int(w[0]) < max(int(qc.get('frames') or 0), 1):
-        return int(w[0])
     from . import clipqc
     rep = qc
     if bad is not None and qc.get('per_frame_bad'):
@@ -384,6 +361,10 @@ def _window(qc, need, job, bad=None, pin=None):
     a = clipqc.best_window(rep, need)[0] if qc.get('frames', 0) > need else 0
     if job.get('profile') == 'k6' and qc.get('frames', 0) - K6_SKIP >= need:
         a = max(a, K6_SKIP)  # Kandinsky's first ~4 frames "pop" (measured 2026-11-02: transient 79 vs 14 median)
+    pw = (pin or {}).get('window')
+    if pw:   # vf pick clip --window / vf cut: the pinned start frame (kept inside the clip)
+        nf = qc.get('frames') or 0
+        a = max(0, min(int(pw[0]), nf - need) if nf else int(pw[0]))
     return a
 
 
@@ -401,7 +382,7 @@ def _heal_take(spec, s, take, notes, job, need, cfg, bud, hlog):
     """Act mode (docs/design/smart-harness.md P4): the cheap rungs on the kept take. R0 window terms, R1/R2 in one
     clipqc repair plan (kept only when a targeted class is gone and QC is not worse), R3 a grade toward the keyframe
     at finishing. -> (take, notes, grade or None, R0 terms, [heal record])."""
-    from . import clipqc, heal
+    from . import clipqc, heal, tune
     from .k6 import _nvidia
     g = s['gen']
     h = _smart_hints(spec, s)
@@ -418,7 +399,7 @@ def _heal_take(spec, s, take, notes, job, need, cfg, bud, hlog):
     ctx = dict(gpu=_nvidia(), allow_dip=h['allow_dip'], lock_crop=clipqc.lock_crop(take['qc'], k0),
                platelock=bool(g.get('lock')), trimmed=trimmed, finish=job.get('profile') == 'k6',
                grade_set=bool(spec.get('grade')) or g.get('grade') is False)
-    acts, skipped = heal.decide_cheap(items, ctx, bud, cfg.get('deny'))
+    acts, skipped = heal.decide_cheap(items, ctx, bud, cfg.get('deny'), tune.ladder(spec))
     rec = []
     for x in skipped:
         hlog.act(s['id'], take['seed'], x)
@@ -432,7 +413,7 @@ def _heal_take(spec, s, take, notes, job, need, cfg, bud, hlog):
         fixed = clipqc.heal_repair(take['out'], take['qc'], rep_acts, k0, heal.LOCK_CAP)
         base = clipqc.analyze(take['out'], hints)
         rep2 = clipqc.analyze(fixed, hints) if fixed != take['out'] else base
-        notes2 = clipqc.verdict_extra(clipqc.measure_extra(fixed, g.get('_image')), h)
+        notes2 = clipqc.verdict_extra(clipqc.measure_extra(fixed, g.get('_image')), h, th=tune.th_extra(spec))
         left = {x['cls'] for x in notes2} | ({'smear'} if clipqc.heal_smears(rep2) else set())
         gone = {x['cls'] for x in rep_acts} - left
         keep = fixed != take['out'] and gone and rep2.get('score', 99) <= base.get('score', 99) + 0.5 \
@@ -583,6 +564,27 @@ def _seed_fixable(err):
 
 
 UNJUDGED_PENALTY = 1.0  # score added to a take the judge could not check: a judged clean take is preferred
+# (the judge / unjudged / cast terms the build adds are vf/tune.py WEIGHTS; a series tuning.yaml moves them +-25 %)
+REJECTED_PENALTY = 100.0  # a take you rejected (vf pick reject) loses to any other take
+
+
+def _take_engine(job):
+    """The clip engine of a K6-path job (vf/engines.py name), None for the other profiles."""
+    return (job.get('engine') or engines.DEFAULT) if job.get('profile') == 'k6' else None
+
+
+def _candidates(spec, s, cands, best, notes):
+    """clip_qc.json `candidates` of a shot: every take in the order it was made, with its smart-check classes (the
+    kept take's own notes; the others are measured quietly, report only) and `kept`. Records only: the kept take,
+    its window and every cache key stay as they were."""
+    out = []
+    for c in cands:
+        rec = dict(c['rec'], kept=c['take'] is best)
+        nn = notes if c['take'] is best else _smart_notes(spec, s, c['take'], lambda *a: None)
+        if nn is not None:
+            rec['smart'] = sorted({n['cls'] for n in nn})
+        out.append(rec)
+    return out
 
 
 def _make_clips(bridge, batch, log):
@@ -616,6 +618,8 @@ def _make_clips(bridge, batch, log):
 def generate(spec, formats, log=print, retries=None):
     """Fill every shot's gen block: keyframe -> clip -> QC (re-roll failing seeds, keep the best take) -> repair ->
     cleanest window -> 60 fps retime -> depth. Returns the number of shots that needed AI work."""
+    from . import heal
+    heal.clear(spec.get('root'))   # an older build's decisions must not outlive it (this build writes its own)
     shots = [s for s in spec['shots'] if s.get('gen')]
     if not shots:
         return 0
@@ -657,13 +661,23 @@ def generate(spec, formats, log=print, retries=None):
         _cast_report(spec, log)
         return len(stills) + len(talked)
     retries = int((spec.get('gen') or {}).get('retries', 2) if retries is None else retries)
+    from . import picks, tune
+    # picks.yaml `clips:` pins (vf pick clip): the pinned take is made (same job = same cache key) and kept, no QC
+    # re-rolls; `reject:` takes are never kept while another take exists. tuning.yaml (vf tune) sets the score terms.
+    pins, rej, w = picks.clip_pins(spec.get('root')), picks.rejected(spec.get('root')), tune.weights(spec)
     jobs = _video_jobs(spec, shots, formats)
-    from . import heal, picks as pk
-    picked = pk.load(spec['root']) if spec.get('root') else {}
-    pins = _pins(picked, shots, jobs, log)   # released takes (vf cut): same seed and window, nothing heals them
-    for i, p in pins.items():
-        jobs[i] = dict(jobs[i], seed=int(p['seed']))
-    hset = [heal.settings(spec, s, (picked.get('heal') or {}).get(s['id'])) for s in shots]
+    for i, s in enumerate(shots):
+        p = pins.get(s['id'])
+        if p and p['engine'] and p['engine'] != _take_engine(jobs[i]):   # stale: an explicit shot key wins
+            log(f"    {s['id']}: clip pin ignored (made with {p['engine']}, the shot now uses "
+                f"{_take_engine(jobs[i]) or profile_of(spec, s['gen'])})")
+            pins.pop(s['id'])
+        elif p:
+            jobs[i]['seed'] = p['seed']
+            log(f"    {s['id']}: pinned take (picks.yaml clips: seed {p['seed']}): no re-rolls or heal actions")
+    cands = [[] for _ in shots]       # every take of each shot -> clip_qc.json `candidates` (vf pick, vf tune)
+    hover = (picks.load(spec['root']).get('heal') or {}) if spec.get('root') else {}   # picks.yaml `heal:`
+    hset = [heal.settings(spec, s, hover.get(s['id'])) for s in shots]
     bud = None   # the build's heal budget, made when the first shot acts
     log(f'  clips: {len(jobs)} (QC re-rolls up to {retries} per shot)')
     best = [None] * len(shots)
@@ -675,9 +689,10 @@ def generate(spec, formats, log=print, retries=None):
     cast_on = castmod.enabled(spec) and bool(castmod.sheet(spec))
     # cast gate (vf/cast.py): a clip whose face drifts below the identity threshold re-rolls even when QC re-rolls
     # are off for the shot (`retries: 0` protects approved takes from QC false positives, not from a wrong face)
-    cast_rr = lambda s: int((s.get('gen') or {}).get('cast_rerolls', 1)) if cast_on else 0
-    pinned = {shots[i]['id'] for i in pins}
-    shot_rr = lambda s: 0 if s['id'] in pinned else int((s.get('gen') or {}).get('retries', retries))  # 0 = approved
+    # (a picks.yaml clip pin: no re-roll of any kind, the user chose that take)
+    cast_rr = lambda s: 0 if s['id'] in pins else int((s.get('gen') or {}).get('cast_rerolls', 1)) if cast_on else 0
+    shot_rr = lambda s: 0 if s['id'] in pins else int(  # gen retries: 0 = take approved by the user
+        (s.get('gen') or {}).get('retries', retries))
     seen_qs = [set() for _ in shots]   # judge questions each shot already failed on an earlier take
     flags = [[] for _ in shots]        # per shot: kept-take warnings for out/clip_qc.json
     missing = {}                       # shot index -> why its last clip could not be made
@@ -714,12 +729,12 @@ def generate(spec, formats, log=print, retries=None):
             verdicts = _run_judge(bridge, spec, [(shots[i], clip) for i, _, clip, _ in checked], log, off=judge_off)
             for (i, r, clip, rep), v in zip(checked, verdicts):
                 s = shots[i]
-                qc_fail = bool(rep.get('fail'))
+                qc_fail, qc_score = bool(rep.get('fail')), rep.get('score')
                 if v['fail']:  # semantic error (prop teleports, someone pops in): worse than any pixel defect
-                    rep = dict(rep, fail=True, score=rep.get('score', 0) + 5.0,
+                    rep = dict(rep, fail=True, score=rep.get('score', 0) + w['judge_fail'],
                                reasons=list(rep.get('reasons', [])) + ['judge: ' + '; '.join(v['reasons'])])
                 elif v['unjudged']:  # the judge errored: not a pass. A judged clean take beats it; no re-roll for it
-                    rep = dict(rep, unjudged=v['unjudged'], score=rep.get('score', 0) + UNJUDGED_PENALTY,
+                    rep = dict(rep, unjudged=v['unjudged'], score=rep.get('score', 0) + w['unjudged'],
                                reasons=list(rep.get('reasons', [])) + [f"judge: unjudged ({v['unjudged']})"])
                 cmed, cthr = castmod.clip_gate(spec, s, clip) if cast_on else (None, None)
                 # the gate sees the RAW clip, the report (and the viewer) the finished one: finishing moved identity
@@ -728,11 +743,23 @@ def generate(spec, formats, log=print, retries=None):
                                 (spec.get('series') or {}).get('cast_clip_margin', 0.04)))
                 cfail = cmed is not None and cmed < cthr + cmargin
                 if cmed is not None:
-                    rep = dict(rep, cast=cmed, score=rep.get('score', 0) + (5.0 + 10 * (cthr + cmargin - cmed) if cfail else 0))
+                    rep = dict(rep, cast=cmed, score=rep.get('score', 0) + (
+                        w['cast_fail'] + 10 * (cthr + cmargin - cmed) if cfail else 0))
                     if cfail:
                         rep['reasons'] = list(rep.get('reasons', [])) + [f'cast identity {cmed} < {cthr} + {cmargin}']
-                take = dict(out=clip, raw=r['out'], fps=int(r.get('fps', 24)), qc=rep,
-                            seed=batch[pending.index(i)]['seed'])
+                seed = batch[pending.index(i)]['seed']
+                no = s['id'] not in pins and seed in {x['seed'] for x in rej.get(s['id'], [])}
+                if no:   # vf pick reject: kept only when no other take exists; the ladder treats it as a fail
+                    rep = dict(rep, fail=True, score=rep.get('score', 0) + REJECTED_PENALTY,
+                               reasons=list(rep.get('reasons', [])) + ['rejected (vf pick reject)'])
+                take = dict(out=clip, raw=r['out'], fps=int(r.get('fps', 24)), qc=rep, seed=seed)
+                fixed = clip != r['out']   # _qc_clip kept its repaired copy
+                cands[i].append(dict(take=take, rec=dict(
+                    n=len(cands[i]) + 1, attempt=attempt, seed=seed, engine=_take_engine(jobs[i]),
+                    score=rep.get('score'), qc_score=qc_score, fail=bool(rep.get('fail')),
+                    judge='fail' if v['fail'] else 'unjudged' if v['unjudged'] else 'pass', cast=cmed,
+                    cast_fail=cfail, repaired=fixed, rejected=no,
+                    rungs=(['reroll'] if attempt else []) + (['repair'] if fixed else []))))
                 if best[i] is None or rep.get('score', 0) < best[i]['qc'].get('score', 0):
                     best[i] = take
                 # the same judge question failing on two takes (different seeds) points at the keyframe, not the
@@ -768,6 +795,8 @@ def generate(spec, formats, log=print, retries=None):
     for i, b in enumerate(best):
         if b['qc'].get('unjudged'):
             flags[i].append(f"unjudged: {b['qc']['unjudged']}")
+        if 'rejected (vf pick reject)' in (b['qc'].get('reasons') or []):
+            flags[i].append('kept a take you rejected: no other take could be made (raise gen.retries)')
     for i, s in enumerate(shots):
         g, b = s['gen'], best[i]
         clip, fps = b['out'], b['fps']
@@ -776,8 +805,11 @@ def generate(spec, formats, log=print, retries=None):
                           **({'unjudged': True} if b['qc'].get('unjudged') else {}),
                           **({'flags': flags[i]} if flags[i] else {}))
         hm, hcfg = hset[i]
-        act = hm == 'act' and i not in pins and shot_rr(s) > 0   # a pin or `retries: 0` = an approved take
+        act = hm == 'act' and s['id'] not in pins and shot_rr(s) > 0   # a pin or `retries: 0` = an approved take
         notes = _smart_notes(spec, s, b, log, act=act)
+        if s['id'] in pins:
+            g['_take']['pinned'] = True
+        g['_take']['candidates'] = _candidates(spec, s, cands[i], b, notes)   # the takes as made (before heal)
         need = int(math.ceil(s['dur'] * float(g.get('speed', 1.0)) * fps)) + 1
         grade, terms = None, None
         if act and notes is not None:
@@ -795,7 +827,7 @@ def generate(spec, formats, log=print, retries=None):
                 g['_take']['heal'] = [{k: x[k] for k in ('action', 'rung', 'cls', 'result')} for x in rec]
         if notes is not None:
             g['_take']['smart'] = notes
-        a = _window(b['qc'], need, jobs[i], terms, pins.get(i))
+        a = _window(b['qc'], need, jobs[i], terms, pins.get(s['id']))
         g['_take'].update(window=[a, a + need], engine=_take_engine(jobs[i]))   # vf cut pins these (picks.yaml clips)
         n_clip = b['qc'].get('frames') or 0
         span = (n_clip - a if n_clip else 0) / fps

@@ -6,10 +6,9 @@ Newest decisions at the top of each section. Move an item to "Done" with its com
 
 ## Now
 
-- **Smart harness** ([design](design/smart-harness.md)). P0-P4 done (see Done). Next: P5 expensive fixes +
+- **Smart harness** ([design](design/smart-harness.md)). P0-P4 and P6 done (see Done). Next: P5 expensive fixes +
   post-render loop (re-roll with fixed prompt suffixes, engine escalation opt-in per series AND asked before each
-  switch, lip-sync redo, `vf check --fix`, `vf cut --heal N`, `vf build --heal MODE`), P6 learning from picks
-  (`vf tune`), P7 GPU model checks.
+  switch, lip-sync redo, `vf check --fix`, `vf cut --heal N`, `vf build --heal MODE`), P7 GPU model checks.
 - **Review loop**: independent adversarial rescore until every area scores above 9, then fast-forward `main`.
 
 ## Done
@@ -21,6 +20,11 @@ Newest decisions at the top of each section. Move an item to "Done" with its com
   (tests/test_heal_act.py). Still needs the GPU PC: act mode on a real episode (before/after BLOCK counts, clean
   demo rebuild gives identical hashes), the R1 repairs on real K6 clips, GPU frame generation for R2 (TODO, CPU
   blend only today).
+- Smart harness P6 learning from picks: take `candidates` in out/clip_qc.json, `vf pick clip|reject` (picks.yaml
+  `clips:` / `reject:`, honoured by the build), `vf tune <series> [--apply|--reset]` -> committed
+  `series/<s>/tuning.yaml` (vf/tune.py, tests/test_tune.py). Builds use its weights and smart-check thresholds; the
+  learned `ladder` order (`tune.ladder(spec)`) orders the P4 cheap rungs in act mode (trim, repair, resynth,
+  refinish); the P5 rungs will follow it too.
 - Smart harness P0 heal skeleton: `vf/heal.py` holds the old re-roll ladder 1:1, `out/heal.json`, `VF_HEAL`
   (tests/test_heal.py). Still to confirm on the GPU PC: the demo build gives the same clip_qc.json and render hashes.
 - Smart harness P2 smart checks, report only: `clipqc.measure_extra` / `verdict_extra` (camera move, doubled move,

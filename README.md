@@ -281,7 +281,15 @@ path in one go: `vf run series/<series>/<ep>/<ep>_gen.py --formats short --detac
 `--until cut` goes on to the release). New or changed prompts need `--allow-encode` (the text encoders want ~20 GB of
 free RAM, so a run stops early and says so without it).
 Keep a voice take or re-roll one shot's key frame with `vf pick` (or the GUI's "Use this take" / "Re-roll"); the
-choices go to `<ep>/picks.yaml`, so commit it with the episode.
+choices go to `<ep>/picks.yaml`, so commit it with the episode. After a build, every AI shot lists the takes it made in
+`out/clip_qc.json` (`candidates`: seed, engine, QC score, judge verdict, cast score, smart-check notes):
+```bash
+vf pick series/<series>/<ep> clip s03 2                  # build with take 2 (or a seed): no QC re-rolls for s03
+vf pick series/<series>/<ep> reject s03 1001 --why wobble   # never keep that take while another exists
+vf tune series/<series>            # what your picks teach (8+ picks); --apply writes tuning.yaml, --reset deletes it
+```
+`vf tune` moves the judge/cast ranking weights, the smart-check thresholds and the fix order by at most 25 % of each
+default and writes `series/<series>/tuning.yaml` (commit it); builds read only that file.
 
 ---
 

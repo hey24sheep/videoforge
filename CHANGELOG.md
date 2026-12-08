@@ -1,13 +1,22 @@
 # videoforge changelog
 
 ## Unreleased
+- `vf setup` reports a bad `VF_TIER` instead of failing (`--download` makes it a usage error); `vf plan` notes a
+  missing `gen.image` and an unknown engine by name, and probes the finish cache with the take's own fps and speed.
+- An older build's `out/heal.json` is removed when a build's clip stage starts.
+- Learning from picks: `out/clip_qc.json` lists every take of an AI shot (`candidates`: seed, engine, scores, judge
+  verdict, cast score, smart notes); `vf pick <ep> clip <shot> <seed|n>` pins a take for the build and
+  `vf pick <ep> reject <shot> <seed|n> [--why]` rejects one; new `vf tune <series> [--apply|--reset]` learns ranking
+  weights, smart-check thresholds and the heal ladder order from 8+ picks, within 25 % of each default, into a
+  committed `series/<s>/tuning.yaml`. No tuning.yaml and no picks = the same takes as before; no cache key changes.
 - Heal act mode (opt-in: `gen: {heal: {mode: act}}` per series, episode or shot, or `VF_HEAL=act`): the kept take
   of an AI shot gets the cheap fixes for its smart-check notes: a window that skips a dip or frozen run, a lock that
   undoes an AI camera move (up to 5 % zoom), colour hold, deflicker, a blend over short unpatched smears, and a grade
   toward the keyframe at finishing. Each step is in `out/heal.json` with its rung, estimated cost and reason, bounded
-  by a budget (900 s GPU / 600 s CPU, `VF_HEAL_BUDGET_S`). picks.yaml `clips:` pins a take (seed, window) and
-  `heal:` overrides a shot; `vf cut` pins the released takes; `vf pick <episode> clip <shot> --clear` unpins. Report
-  mode (the default) builds exactly as before: same decisions, clips and cache keys.
+  by a budget (900 s GPU / 600 s CPU, `VF_HEAL_BUDGET_S`) and ordered by a series' learned ladder (`vf tune`). A
+  pinned take (picks.yaml `clips:`) is never healed, and a pin made on another engine is ignored; picks.yaml `heal:`
+  overrides a shot; `vf cut` pins the released takes; `vf pick <episode> clip <shot> --clear` unpins. Report mode
+  (the default) builds exactly as before: same decisions, clips and cache keys.
 - MCP `release_cut` works again (its phone size reached the job runner as a number and every call failed).
 - `vf check` and `vf framecheck` check the newest render of a format: a preview built after a final is checked, not
   the older final.
@@ -17,7 +26,8 @@
 - `--formats short,short` (CLI and MCP) counts once; before, it rendered twice and made landscape clips.
 - Final renders, releases and phone copies are written to `.part.mp4` and renamed, so a failed or killed join never
   leaves a truncated newest file for `vf check` / `vf cut --skip-build` to pick.
-- `vf framecheck` picks the same render as `vf check` (a final over a preview) and exits 2 when nothing is rendered.
+- `vf framecheck` picks the same render as `vf check` (the newest of a final and a preview) and exits 2 when nothing
+  is rendered.
 - Talk generation settings (size, pad, window cap, audio shift) are in the talk cache keys when they change.
 - Clip re-roll / keep / flag decisions now live in `vf/heal.py` (same behaviour as before). Every decision is
   printed and logged to `<episode>/out/heal.json`; `VF_HEAL` (off, report, act; default report) is in place for
