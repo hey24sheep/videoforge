@@ -69,13 +69,23 @@ def load_image(path):
     return _HOST.get(('img', path, _mt(path)), make)
 
 
+def vglob(pattern):
+    """Files a vf path pattern matches, sorted. vf patterns use `*` and `?` only: a `[` is part of a folder or file
+    name (`Show [2026]/frames/*.png`), never a character class."""
+    return sorted(glob.glob(pattern.replace('[', '[[]')))
+
+
+def is_seq(path):
+    """A frame folder or a frame pattern (`*` / `?`), not a single image or video file."""
+    return os.path.isdir(path) or any(c in path for c in '*?')
+
+
 def _frame_files(path):
     if os.path.isdir(path):
-        fs = sorted(glob.glob(os.path.join(path, 'rgba_*.png'))) or sorted(glob.glob(os.path.join(path, '*.png'))) \
-            or sorted(glob.glob(os.path.join(path, '*.jpg')))
-        return fs
+        return vglob(os.path.join(path, 'rgba_*.png')) or vglob(os.path.join(path, '*.png')) \
+            or vglob(os.path.join(path, '*.jpg'))
     if any(c in path for c in '*?'):
-        return sorted(glob.glob(path.replace('[', '[[]')))   # vf patterns use * and ?: a `[` is part of a name
+        return vglob(path)
     return None
 
 
@@ -391,7 +401,7 @@ def draw_sprite(canvas, L, u, ctx):
     """Cut-out (RGBA png or frame folder). x,y = frame fractions of the anchor point; h = height fraction."""
     H, W = ctx['H'], ctx['W']
     path = resolve(ctx['spec'], L['src'])
-    src = _video_frame(path, L, u) if (os.path.isdir(path) or '*' in path) else _dev_image(path)
+    src = _video_frame(path, L, u) if is_seq(path) else _dev_image(path)
     hs, ws = src.shape[:2]
     s = float(kf(L.get('h', 0.6), u)) * H / hs
     ax, ay = L.get('anchor', [0.5, 1.0])

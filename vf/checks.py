@@ -495,7 +495,7 @@ def needs_gpu(yaml_path):
 def check(yaml_path, video=None, do_sync=True, log=print):
     root = os.path.dirname(os.path.abspath(yaml_path))
     if not video:
-        c = [p for p in glob.glob(os.path.join(root, 'out', '*.mp4')) if 'phone' not in p]
+        c = [p for p in glob.glob(os.path.join(glob.escape(root), 'out', '*.mp4')) if 'phone' not in p]
         if not c:
             from .ui import UsageError
             raise UsageError(f'nothing rendered yet under {os.path.join(root, "out")}: run vf build first, '

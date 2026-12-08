@@ -342,7 +342,8 @@ def resolve(spec, p):
 
 def _glob_in(base, pat):
     """Files matching a relative pattern under base: the folder's own `[` / `*` are literal (glob.escape)."""
-    return glob.glob(os.path.normpath(os.path.join(base, pat)).replace('[', '[[]'))   # `[` is part of a name
+    from .layers import vglob
+    return vglob(os.path.normpath(os.path.join(base, pat)))   # `[` is part of a name
 
 
 def _glob(spec, p):

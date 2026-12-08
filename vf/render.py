@@ -52,7 +52,7 @@ def shot_deps(spec, i):
                     if os.path.exists(p):
                         out.add(os.path.abspath(p))
                     elif any(c in p for c in '*?'):   # an image sequence: every frame it matches
-                        out.update(os.path.abspath(q) for q in glob.glob(p))
+                        out.update(os.path.abspath(q) for q in layers.vglob(p))
     return sorted(out)
 
 
@@ -139,7 +139,7 @@ def layer_state(L, u, ctx):
     keyed = repr(tuple(sorted((k, u if _animated(v) else None) for k, v in L.items())))
     if t in ('video', 'sprite'):
         path = resolve(ctx['spec'], L['src'])
-        if t == 'sprite' and not (os.path.isdir(path) or '*' in path):
+        if t == 'sprite' and not layers.is_seq(path):
             return ('img', keyed)
         return ('vid', keyed, layers._video_index(path, L, u))  # held drawings share an index
     return ('st', keyed)

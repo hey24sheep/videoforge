@@ -285,7 +285,7 @@ def check(episode: str, video: str = '', formats: str = '', lipsync: bool = True
     brightness dips, frozen frames, lip-sync (lipsync=False skips the SyncNet model), loudness.
     Exit 1 in the log = BLOCK; results in <episode>/out/check_<fmt>.json."""
     ep = _ep(episode)
-    if not video and not glob.glob(os.path.join(ROOT, os.path.dirname(ep), 'out', '*.mp4')):
+    if not video and not glob.glob(os.path.join(glob.escape(os.path.join(ROOT, os.path.dirname(ep))), 'out', '*.mp4')):
         return dict(ok=False, error=f'no render of {ep} yet: nothing to check',
                     hint='build(episode, formats, preview=True) first, then check')
     if video and not os.path.isfile(os.path.join(ROOT, _path(video))):

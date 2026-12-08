@@ -24,6 +24,10 @@
   `image_from:` chains and numeric ids as the build does, rejects `synth:` lengths of 0 / negative / nan and negative
   seeds, and names `last_keyframe` (never supported: use `last_image`). A `synth:` music source lasts the episode
   (it looped a 4 s clip with a dip at every seam); an audio item's `dur:` sets a synth's length.
+- Review 31p. A `[` in a folder name is literal everywhere vf matches files (`vf.layers.vglob`): frame folders, the
+  render cache key of a frame sequence (new frames under the same names were not seen), `vf check` and the MCP
+  check. A sprite with a `?` pattern draws as a sequence. An audio item's `dur:` is checked as the mix renders it,
+  synth music played from `start:` lasts the episode, and a negative piano note time is a lint error.
 - Review 31l (eleventh scoring round). A text layer YAML reads as something else is fixed at load: `text: 11:45`
   stays "11:45" (YAML 1.1 read it as the number 705; episode and series files now load without base-60 numbers),
   `text: 2026-01-01` stays the date as written, and `text: NO` / `YES` / `ON` / `OFF` is an error that says to quote

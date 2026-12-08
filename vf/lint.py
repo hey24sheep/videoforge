@@ -405,10 +405,11 @@ def _value_problems(spec):
                 nums(where, v, _LAYER_NUM, 'kf')
                 nums(where, v, _LAYER_PT, 'pt')
                 hexes(where, v, _LAYER_HEX)
+                from .layers import vglob as _vglob
                 for f in ('mask', 'depth'):
                     p = v.get(f)
                     if isinstance(p, str) and spec.get('root') and not (
-                            glob.glob(resolve(spec, p)) if any(c in p for c in '*?') else os.path.exists(resolve(spec, p))):
+                            _vglob(resolve(spec, p)) if any(c in p for c in '*?') else os.path.exists(resolve(spec, p))):
                         out.append((where, f'missing {f} file {p}'))
     return out
 
@@ -544,8 +545,8 @@ def lint(spec, formats=LAYOUT_FORMATS):
             [(f'audio.{k}[{i}]', x) for k in ('sfx', 'beds') for i, x in enumerate(a.get(k) or [])]:
         p = x.get('src') if isinstance(x, dict) else None
         if p and str(p).startswith('synth:'):
-            from .synth import problem as _synth_problem
-            why = _synth_problem(p)
+            from .synth import problem as _synth_problem, sized as _sized
+            why = _synth_problem(_sized(p, x.get('dur')))   # the source as the mix renders it (with an item `dur:`)
             if why:
                 out.append(('error', 'audio', f'{name}: {why}'))
             elif x.get('dur') is not None and 'dur=' in str(p):

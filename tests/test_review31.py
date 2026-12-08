@@ -1223,3 +1223,31 @@ def test_round_31o_brackets_talk_image_from_synth_values_last_keyframe(tmp_path)
     assert "str(s['id'])" in src and 'while src is not None' in src
     # synth music lasts the episode
     assert "syn(a['music'], True)" in inspect.getsource(build)
+
+
+def test_round_31p_bracket_folders_everywhere_question_sprites_synth_item_dur(tmp_path):
+    import inspect
+    from vf import layers, lint, spec, synth, build, render, checks
+    show = tmp_path / 'Show [2026]'
+    fr = show / 'e1' / 'fr'
+    fr.mkdir(parents=True)
+    (fr / 'f_01.png').write_bytes(b'x')
+    assert layers._frame_files(str(fr)) == [str(fr / 'f_01.png')]       # a frame folder under a [ folder
+    assert layers.vglob(str(fr / 'f_??.png')) == [str(fr / 'f_01.png')]
+    assert layers.is_seq(str(fr / 'f_??.png')) and not layers.is_seq(str(fr / 'f_01.png'))
+    sp = dict(root=str(show / 'e1'), series_dir=str(show), shots=[dict(id='a', dur=1, layers=[
+        dict(type='sprite', src='fr/f_*.png')])])
+    assert render.shot_deps(sp, 0) == [str(fr / 'f_01.png')]   # frame content is in the segment key
+    out = show / 'e1' / 'out'
+    out.mkdir()
+    assert "glob.escape(root)" in inspect.getsource(checks.check)
+    # an item's `dur:` is checked as the mix renders it
+    sp2 = spec.load(_ep2(tmp_path / 'x', audio=dict(sfx=[dict(src='synth:hit', at=0.5, dur=-2),
+                                                         dict(src='synth:riser', dur=0.00001),
+                                                         dict(src='synth:piano?notes=A3@-1'),
+                                                         dict(src='synth:hit', dur=0.5)])))
+    au = [m for lvl, w, m in lint.lint(sp2, formats=()) if lvl == 'error' and w == 'audio']
+    assert any('sfx[0]' in m for m in au) and any('sfx[1]' in m for m in au) and any('sfx[2]' in m for m in au)
+    assert not any('sfx[3]' in m for m in au)
+    assert synth.sized('synth:drone', 5.0) == 'synth:drone?dur=5.000' and synth.sized('synth:x?dur=2', 5) == 'synth:x?dur=2'
+    assert "float(x.get('start') or 0)" in inspect.getsource(build)   # music from `start:` is not looped short

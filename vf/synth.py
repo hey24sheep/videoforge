@@ -129,6 +129,8 @@ def piano(dur, rng, notes='A3@0', vel=0.6, room=0.5):
             continue
         name, at = tok.split('@')
         f = hz(name.strip())
+        if not float(at) >= 0:
+            raise ValueError(f'note {tok.strip()!r}: the time after @ must be >= 0 seconds')
         i0 = int(float(at) * SR)
         if i0 >= len(t):
             continue
@@ -263,6 +265,14 @@ def render(kind, params, out=None):
     x = _fade(np.asarray(x, np.float64))
     x *= 10 ** (-3 / 20) / (np.abs(x).max() + 1e-9)
     wavfile.write(out, SR, (x.T * 32767).astype(np.int16))
+
+
+def sized(src, dur):
+    """`synth:<kind>?...` with `dur=<dur>` added when the source sets no length of its own (dur None: unchanged)."""
+    p = str(src)
+    if not p.startswith('synth:') or dur is None or 'dur=' in p:
+        return src
+    return p + ('&' if '?' in p else '?') + f'dur={float(dur):.3f}'
 
 
 def problem(src):

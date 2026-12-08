@@ -420,10 +420,10 @@ def _build(path, formats, preview=False, force=False):
     # ambience layers, never ducked. Played once from `at`: a synth bed without `dur=` lasts the episode (it was 4 s);
     # a file bed should be as long as the episode
     # music too (a 4 s synth looped with a dip at every seam); an item's own `dur:` sets a synth's length
-    def syn(x, whole):
-        p, d = str(x['src']), x.get('dur') or (spec['duration'] if whole else None)
-        return p + ('&' if '?' in p else '?') + f'dur={float(d):.2f}' if p.startswith('synth:') and d and \
-            'dur=' not in p else x['src']
+    def syn(x, whole):   # music played from `start:` needs that much more (it was looped with a seam)
+        d = x.get('dur')
+        return synth.sized(x['src'], d if d is not None else
+                           spec['duration'] + float(x.get('start') or 0) if whole else None)
     beds = [dict(x, src=syn(x, True)) for x in a.get('beds') or []]
     music = dict(a['music'], src=src(syn(a['music'], True))) if a.get('music') else None
     sfx = [(src(x['src']), float(x.get('at', 0)), float(x.get('gain_db', 0)))
