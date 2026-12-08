@@ -146,7 +146,7 @@ def _fmts(formats):
     bad = [f for f in fs if f not in FORMATS]
     if not fs or bad:
         raise ValueError(f"formats {formats!r}: choose from {', '.join(FORMATS)} (comma list); ask the user")
-    return ','.join(fs)
+    return ','.join(dict.fromkeys(fs))
 
 
 def _wm(on):

@@ -40,6 +40,7 @@ def __getattr__(name):   # talk.CACHE still reads as the folder
 
 VERSION = 'talk|infinitetalk-wan2gp|v1'
 FPS = 25
+SIZE, PAD, WS_CAP = '480x832', 0, 9   # talk_video.py generation settings
 SHIFT = 0.08        # audio fed to the model this much later than the timeline (mouth leads the voice by 2-3 frames)
 MARGIN = 0.8        # the generated window may reach this far outside the planned shot (room to move cut points)
 TOL = 1             # open-and-silent frames tolerated next to a word (one frame = 40 ms)
@@ -68,16 +69,25 @@ def _tight_path(wav):
     return os.path.join(_C(), 'tight_' + _key('tight|v1', _fh(wav)) + '.wav')
 
 
+_KEYED_AT = dict(shift=0.08, size='480x832', pad=0, ws_cap=9)   # the values the existing cache keys were made with
+
+
+def _changed(**now):
+    """Settings that differ from _KEYED_AT, as key parts: a change re-makes the takes, the old keys stay valid."""
+    return [(k, v) for k, v in sorted(now.items()) if _KEYED_AT[k] != v]
+
+
 def _track_path(w0, w1, lines):
     return os.path.join(_C(), 'gen_' + _key('talktrack|v2', VERSION, _num(w0), _num(w1),
-                                              [(_fh(d['_wav']), _num(float(d['at']))) for d in lines]) + '.wav')
+                                              [(_fh(d['_wav']), _num(float(d['at']))) for d in lines],
+                                              *_changed(shift=SHIFT)) + '.wav')
 
 
 def _clip_path(image, track, prompt, seed, steps, cfg, sc, mult):
     f = _fh
     extra = [sc, mult] if sc else []   # the opt-in step cache is only keyed when set
     return os.path.join(_C(), _key('talkclip|v2', VERSION, f(image), f(track), prompt, seed, steps, _num(cfg),
-                                    *[_num(x) for x in extra]) + '.mp4')
+                                    *[_num(x) for x in extra], *_changed(size=SIZE, pad=PAD, ws_cap=WS_CAP)) + '.mp4')
 
 
 def _ff(args):
@@ -251,8 +261,8 @@ def _act(spec, s, g, lines, log, w0, w1, gen_track, prompt, seed, sc, tk, clip):
         run([TALK_PY, os.path.join(ROOT, 'tools', 'talk_video.py'), '--image', os.path.abspath(g['_image']),
              '--audio', gen_track, '--prompt', prompt, '--out', clip + '.part.mp4', '--seed',
              str(seed), '--steps', str(int(tk.get('steps', 4))),
-             '--size', '480x832', '--audio-cfg', str(float(tk.get('audio_cfg', 2.0))), '--pad', '0',
-             '--ws-cap', '9'] + (['--step-cache', sc, '--step-cache-mult', str(float(tk.get('step_cache_mult', 1.5)))]
+             '--size', SIZE, '--audio-cfg', str(float(tk.get('audio_cfg', 2.0))), '--pad', str(PAD),
+             '--ws-cap', str(WS_CAP)] + (['--step-cache', sc, '--step-cache-mult', str(float(tk.get('step_cache_mult', 1.5)))]
                                 if sc else []), timeout=3600, cwd=ROOT, env=dict(os.environ, PYTHONUNBUFFERED='1'))
     os.replace(clip + '.part.mp4', clip)
 
@@ -296,8 +306,8 @@ def _prefetch(plans, log):
         jf = os.path.join(_C(), 'batch_' + _key(VERSION, [p['out'] for _, p in plans]) + '.json')
         json.dump([{k: v for k, v in p.items() if k != 'clip'} for _, p in plans], open(jf, 'w'))
         try:
-            run([TALK_PY, os.path.join(ROOT, 'tools', 'talk_video.py'), '--jobs', jf, '--size', '480x832', '--pad', '0',
-                 '--ws-cap', '9'], timeout=3600 * len(plans), cwd=ROOT, env=dict(os.environ, PYTHONUNBUFFERED='1'))
+            run([TALK_PY, os.path.join(ROOT, 'tools', 'talk_video.py'), '--jobs', jf, '--size', SIZE, '--pad', str(PAD),
+                 '--ws-cap', str(WS_CAP)], timeout=3600 * len(plans), cwd=ROOT, env=dict(os.environ, PYTHONUNBUFFERED='1'))
         except Exception as e:   # whatever finished is kept; the loop below generates the rest one by one
             log(f'  talk: batch stopped ({type(e).__name__}): the remaining takes run one by one')
         for _, p in plans:

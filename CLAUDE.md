@@ -41,9 +41,9 @@ Put your own rules (house style, private series, machine paths) in `CLAUDE.local
 ## Cache keys (vf/fhash.py, vf/memo.py)
 - Files are keyed by CONTENT (sqlite stat cache `cache/_fhash.sqlite3`, rebuildable), so moving or copying the repo or
   the cache keeps every key. Arguments are bound by name; an argument equal to its default is left out (`version=`
-  functions add the defaults of omitted parameters).
+  functions add the defaults of omitted parameters, so a new optional parameter there re-makes their outputs once).
 - Code is keyed by NORMALISED source (no comments, docstrings or blank lines) of the function and every vf function it
-  reaches. Public module constants (names without a leading `_`) that a reached function reads as a bare global name
+  reaches (also the vf functions held in a dict/list/tuple global, e.g. a dispatch table). Public module constants (names without a leading `_`) that a reached function reads as a bare global name
   are keyed by value when they are an int, float, str, bool, tuple, or a dict/list with a stable repr, except values
   holding an absolute path (memo.py `_walk`, `_const_repr`, `_has_path`). Not keyed: `_private` constants and
   constants read as a module attribute (`mod.CONST`) or through a function-local import. A real code change re-makes
@@ -73,7 +73,8 @@ Put your own rules (house style, private series, machine paths) in `CLAUDE.local
   falling back to one process per step on any failure, `VF_FINISH_ONE=0` forces that): optional lip-sync (MuseTalk / LatentSync), RTX VSR 1x
   DENOISE_MEDIUM, exposure match, optional grade, NVIDIA frame generation, RTX VSR upscale (`VF_UP`, default 2x;
   quality `VF_UPQ`, default HIGH). Without an NVIDIA GPU (k6.py `_nvidia`: no nvidia-smi) it keeps exposure and grade,
-  holds frames to the output rate and skips denoise, frame generation, the upscale and a `late: true` lip-sync.
+  holds frames to the output rate and skips denoise, frame generation and the upscale; a K6 lip-sync shot
+  (`gen.lipsync`, `late: true` too) stops the build before keyframes (needs an NVIDIA GPU).
 - Keyframes: Z-Image-Turbo (`vf keyframes <ep> --formats short` -> out/keyframes_sheet.jpg; re-roll with
   `keyframe_seed:` or `vf pick`).
 - Cast lock (vf/cast.py): series `cast:` sheet with refs; Z-Image candidates -> FLUX.2 Klein edit with face crops ->

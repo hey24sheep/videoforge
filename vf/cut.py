@@ -120,7 +120,8 @@ def _join(parts, W, H, full, log=print):
     inputs = sum([(list(p[1]) + ['-i', p[0]]) if isinstance(p, tuple) else ['-i', p] for p in parts], [])
     subprocess.run(['ffmpeg', '-v', 'error', '-y'] + inputs +
                    ['-filter_complex', fc, '-map', '[v]', '-map', '[a]'] + enc.join() + [
-                    '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', full], check=True)
+                    '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', full[:-4] + '.part.mp4'], check=True)
+    os.replace(full[:-4] + '.part.mp4', full)   # a failed join leaves no truncated release
 
 
 def cut(episode_yaml, skip_build=False, no_check=False, phone_mb=28.0, log=print, formats=('short',)):
@@ -211,7 +212,8 @@ def cut(episode_yaml, skip_build=False, no_check=False, phone_mb=28.0, log=print
         kbps = int(min(4000, max(500, (phone_mb * 8 * 1024 * enc.phone_overshoot()) / dur - 128)))
         phone = full[:-4] + '_phone.mp4'
         subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', full] + enc.phone(kbps) + ['-c:a', 'aac',
-                        '-b:a', '128k', '-movflags', '+faststart', phone], check=True)
+                        '-b:a', '128k', '-movflags', '+faststart', phone[:-4] + '.part.mp4'], check=True)
+        os.replace(phone[:-4] + '.part.mp4', phone)
         mb = os.path.getsize(phone) / 2 ** 20
         log(f'[cut] {"PASS" if ok else "CHECK BLOCKED"}: {full} ({dur:.1f} s); phone {phone} ({mb:.1f} MB at {kbps} kb/s)')
         if mb > phone_mb + 1.5:

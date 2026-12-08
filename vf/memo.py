@@ -219,6 +219,11 @@ def _walk(fn, h, seen):
                     h.update(_src(o).encode())
                 except (OSError, TypeError):
                     pass
+            elif isinstance(o, (dict, list, tuple)) and any(isinstance(x, types.FunctionType) and _is_vf_obj(x)
+                                                            for x in (o.values() if isinstance(o, dict) else o)):
+                for x in (o.values() if isinstance(o, dict) else o):   # a dispatch table (synth KINDS): its functions
+                    if isinstance(x, types.FunctionType) and _is_vf_obj(x):
+                        _walk(x, h, seen)
             elif not name.startswith('_') and name in g:
                 r = _const_repr(o)
                 if r is not None:
@@ -336,7 +341,8 @@ def _is_default(v, d):
 def _canon(fn, args, kwargs):
     """Arguments bound to parameter names; an argument equal to its parameter's default is LEFT OUT: f(1), f(a=1)
     and f(1, b=2) (b's default) give one key, and adding a new optional parameter keeps every existing key
-    (CLAUDE.md: omit unset optionals). Falls back to the raw (args, kwargs) when the call can't be bound."""
+    (CLAUDE.md: omit unset optionals), except in `version=` functions: their key also lists the defaults of omitted
+    parameters (_defaults_part), so a new optional parameter there re-makes their outputs once. Falls back to the raw (args, kwargs) when the call can't be bound."""
     kw = {k: v for k, v in kwargs.items() if not k.startswith('_')}
     try:
         sig = _SIG.get(fn)

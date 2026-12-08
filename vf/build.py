@@ -79,8 +79,10 @@ def concat(parts, wav, out):
         cmd = [ffmpeg(), '-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', lst.name]
         if wav:
             cmd += ['-i', wav, '-map', '0:v', '-map', '1:a', '-c:a', 'aac', '-b:a', '320k', '-shortest']
-        cmd += ['-c:v', 'copy', '-movflags', '+faststart', out]
+        part = out[:-4] + '.part.mp4'   # a failed or killed join must not leave a newest, truncated render
+        cmd += ['-c:v', 'copy', '-movflags', '+faststart', part]
         subprocess.run(cmd, check=True, timeout=600)
+        os.replace(part, out)
     finally:
         lst.close()
         os.unlink(lst.name)
@@ -197,6 +199,18 @@ def _unregister_build():
             pass
 
 
+def renders(o, formats=None):
+    """[(format, newest render)] under out/ o: a final over a preview, never a release (_FULL) or phone copy."""
+    files = [f for f in (os.listdir(o) if os.path.isdir(o) else []) if f.endswith('.mp4')
+             and not f.endswith('_phone.mp4') and not f.endswith('.part.mp4') and '_FULL' not in f]
+    vids = []
+    for fmt in (formats or S.FORMATS):
+        pick = [f for f in files if f.endswith(f'_{fmt}.mp4')] or [f for f in files if f.endswith(f'_{fmt}_preview.mp4')]
+        if pick:
+            vids.append((fmt, os.path.join(o, max(pick, key=lambda f: os.path.getmtime(os.path.join(o, f))))))
+    return vids
+
+
 def check_formats(formats):
     """['yt', 'short'] from 'yt,short' or a list; SystemExit on an unknown name, before any GPU work (a typo used to
     run the whole AI stage, then crash at the first render, and `shrot` made landscape clips)."""
@@ -206,7 +220,7 @@ def check_formats(formats):
         from .ui import UsageError
         raise UsageError(f"unknown format {', '.join(map(repr, bad)) or '(none)'}: choose from {', '.join(S.FORMATS)}"
                          " (comma list, e.g. yt,short)")
-    return fs
+    return list(dict.fromkeys(fs))   # short,short is short (a repeat rendered twice and made landscape clips)
 
 
 def _formats_arg(s):
@@ -613,16 +627,9 @@ def main(argv=None):
             vids = [(None, a.video)]
         else:
             o = os.path.join(os.path.dirname(os.path.abspath(a.episode)), 'out')
-            files = [f for f in (os.listdir(o) if os.path.isdir(o) else []) if f.endswith('.mp4')
-                     and not f.endswith('_phone.mp4') and '_FULL' not in f]   # a title may say "phone"
-            vids = []
-            for fmt in (a.formats or S.FORMATS):
-                fin = [f for f in files if f.endswith(f'_{fmt}.mp4')]
-                pre = [f for f in files if f.endswith(f'_{fmt}_preview.mp4')]
-                pick = fin or pre
-                if pick:
-                    vids.append((fmt, os.path.join(o, max(pick, key=lambda f: os.path.getmtime(os.path.join(o, f))))))
-                elif a.formats:
+            vids = renders(o, a.formats)
+            for fmt in (a.formats or []):
+                if fmt not in dict(vids):
                     raise ui.UsageError(f'no {fmt} render under {o}: vf build {a.episode} --formats {fmt}')
             if not vids:
                 raise ui.UsageError(f'nothing rendered yet under {o}: run vf build first, or pass --video <file.mp4>')

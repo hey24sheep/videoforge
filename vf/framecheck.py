@@ -102,12 +102,12 @@ def _sha(path):
 def _video(yaml_path, video):
     if video:
         return os.path.abspath(video)
-    root = os.path.dirname(os.path.abspath(yaml_path))
-    c = [p for p in glob.glob(os.path.join(root, 'out', '*.mp4'))
-         if not p.endswith('_phone.mp4') and '_FULL' not in os.path.basename(p)]
+    from .build import renders
+    from .ui import UsageError
+    c = [p for _, p in renders(os.path.join(os.path.dirname(os.path.abspath(yaml_path)), 'out'))]
     if not c:
-        raise SystemExit('no rendered episode video under out/: pass --video')
-    return max(c, key=os.path.getmtime)
+        raise UsageError('no rendered episode video under out/: run vf build first, or pass --video <file.mp4>')
+    return max(c, key=os.path.getmtime)   # the newest format's render; a final over its preview (as vf check)
 
 
 def grids(yaml_path, video=None, out_dir=None, log=print):
