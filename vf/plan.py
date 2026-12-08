@@ -190,7 +190,9 @@ def shot_plan(spec, s, t, formats, by_id, kf, takes, notes):
         clip, fin = _cached(spec, s, g, img, formats, takes.get(sid))
     if eng and not clip:
         rr = int(user.get('retries', (spec.get('gen') or {}).get('retries', 2)))
-        eta['clip'] = _clip_eta(t, eng, hires, frames) * (1 + ETA['p_fail'] * rr)
+        from .tune import fail_rate   # learned from the series' takes (vf tune `reroll:`), else the default
+        pf = fail_rate(spec.get('series_dir'), eng)
+        eta['clip'] = _clip_eta(t, eng, hires, frames) * (1 + (ETA['p_fail'] if pf is None else pf) * rr)
     if eng in K6_PATH and not fin:
         eta['finish'] = ETA['finish_gpu' if t.nvidia else 'finish_cpu']
     device = None if not eng else (os.environ.get('VF_FASTWAN_DEVICE', 'cpu') if eng == 'fastwan' else 'cuda')

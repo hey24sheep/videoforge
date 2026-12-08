@@ -1,4 +1,6 @@
-"""`vf tune <series>`: learn QC weights, smart-check thresholds and the heal ladder order from your picks.
+"""`vf tune <series>`: learn QC weights, smart-check thresholds and the heal ladder order from your picks, and prompt
+words that keep failing (`words:`, vf lint) and engine fail rates (`reroll:`, vf plan) from every take the builds made
+(<ep>/out/take_history.jsonl, appended by each build; `vf archive` keeps a copy; docs/design/caching-lessons.md L).
 
 Learning is offline (docs/design/smart-harness.md P6): only an explicit `vf tune --apply` writes the committed, plain
 data file series/<s>/tuning.yaml; builds read that file and nothing machine-local (no cache/ ledger). No file = the
@@ -24,7 +26,7 @@ Rules (deterministic: same files, same tuning.yaml):
   ranked by a Beta mean shrunk toward the default order with 2 pseudo-trials; `stop` stays last.
 Every number stays within +-BOUND of its default (also when tuning.yaml is edited by hand: load() clamps it).
 """
-import argparse, json, os
+import argparse, json, os, re
 
 import yaml
 
@@ -41,6 +43,13 @@ CLASS_TH = dict(camera_move=(('move_pct', 'move_log_s', 'move_rot_deg'), 1),
                 frozen=(('frozen_diff',), -1), wobble=(('wobble_px',), 1), identity_drift=(('identity_drop',), 1))
 # heal ladder rungs, cheapest first (docs/design/smart-harness.md section 2, R0..R8)
 LADDER = ('trim', 'repair', 'resynth', 'refinish', 'lipsync', 'reroll', 'reroll_prompt', 'escalate', 'stop')
+# learning from past takes (docs/design/caching-lessons.md L): <ep>/out/take_history.jsonl, every build, every mode
+HISTORY = 'take_history.jsonl'
+STOP = frozenset('a an and the of to in on at with into onto from over under by for as is are be its it his her their '
+                 'he she they them this that these those up down out off very slowly slow gently softly only no not '
+                 'while then still steady'.split())
+WORD_MIN_TAKES, WORD_MIN_SHOTS, WORD_MIN_RATE, WORD_LIFT, WORD_MAX = 4, 2, 0.6, 2.0, 20
+REROLL_MIN_SHOTS, REROLL_RANGE = 5, (0.05, 0.9)
 
 
 def _th_defaults():
@@ -80,7 +89,27 @@ def load(series_dir):
     lad = d.get('ladder')
     if isinstance(lad, list) and sorted(lad) == sorted(LADDER):
         out['ladder'] = list(lad)
+    w = _words_ok(d.get('words'))
+    if w:
+        out['words'] = w
+    rr = d.get('reroll')
+    if isinstance(rr, dict):
+        lo, hi = REROLL_RANGE
+        m = {k: min(hi, max(lo, float(x))) for k, x in rr.items()
+             if isinstance(k, str) and isinstance(x, (int, float)) and not isinstance(x, bool)}
+        if m:
+            out['reroll'] = m
     return out
+
+
+def _words_ok(v):
+    """the `words:` entries of a tuning.yaml that are well formed"""
+    out = []
+    for e in v if isinstance(v, list) else []:
+        if isinstance(e, dict) and isinstance(e.get('word'), str) and isinstance(e.get('cls'), str) and all(
+                isinstance(e.get(k), int) and not isinstance(e.get(k), bool) for k in ('fail', 'takes', 'shots')):
+            out.append({k: e[k] for k in ('word', 'cls', 'fail', 'takes', 'shots')})
+    return out[:WORD_MAX]
 
 
 def _of(spec):
@@ -100,6 +129,133 @@ def th_extra(spec):
 def ladder(spec):
     """The heal ladder order (LADDER when not tuned)."""
     return list(_of(spec).get('ladder') or LADDER)
+
+
+def lessons(series_dir):
+    """The learned `words:` of a series (prompt words whose takes kept failing), [] when none."""
+    return load(series_dir).get('words') or []
+
+
+def fail_rate(series_dir, engine):
+    """The learned share of failed takes of an engine (vf plan), or None (the default)."""
+    return (load(series_dir).get('reroll') or {}).get(engine)
+
+
+def words(text):
+    """The motion-prompt words lessons count: lower-case, letters only, no STOP words, each once, in order."""
+    return list(dict.fromkeys(w for w in re.findall(r"[a-z][a-z'-]*", str(text or '').lower()) if w not in STOP))
+
+
+def _row(shot, c, motion):
+    return dict(shot=shot, fp=c.get('fp'), seed=c.get('seed'), engine=c.get('engine'),
+                smart=sorted(c.get('smart') or []), fail=bool(c.get('fail')), judge=c.get('judge'), words=words(motion))
+
+
+def _rkey(r):
+    return json.dumps([r.get('shot'), r.get('fp'), r.get('seed'), r.get('engine')], default=str)
+
+
+def record(spec, log=print):
+    """Append this build's candidate takes to <ep>/out/take_history.jsonl (vf tune learns `words:` and `reroll:`
+    from it). A line equal to the latest one for its (shot, fp, seed, engine) is not written again."""
+    root = spec.get('root')
+    if not root:
+        return 0
+    p = os.path.join(root, 'out', HISTORY)
+    last = {}
+    for r in _read(p):
+        last[_rkey(r)] = r
+    new = []
+    for s in spec['shots']:
+        g = s.get('gen') or {}
+        t = g.get('_take') if isinstance(g.get('_take'), dict) else {}
+        for c in t.get('candidates') or []:
+            if isinstance(c, dict):
+                r = _row(s['id'], c, g.get('motion'))
+                if last.get(_rkey(r)) != r:
+                    last[_rkey(r)] = r
+                    new.append(r)
+    if new:
+        try:
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, 'a', encoding='utf-8') as f:
+                f.writelines(json.dumps(r, sort_keys=True, default=str) + '\n' for r in new)
+        except OSError as e:
+            log(f'[tune] WARN take history not written: {e}')
+    return len(new)
+
+
+def _read(p):
+    rows = []
+    try:
+        with open(p, encoding='utf-8') as f:
+            for line in f:
+                try:
+                    r = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(r, dict) and isinstance(r.get('words', []), list):
+                    rows.append(r)
+    except OSError:
+        pass
+    return rows
+
+
+def _history_rows(series_dir):
+    """Every take of the series once: per episode archive/ then out/ take_history.jsonl in file order, the last line
+    per (shot, fp, seed, engine) wins; sorted, so the result does not depend on line order beyond that."""
+    rows = []
+    for ep in _episodes(series_dir):
+        last = {}
+        for p in (os.path.join(ep, 'archive', HISTORY), os.path.join(ep, 'out', HISTORY)):
+            for r in _read(p):
+                last[_rkey(r)] = r
+        rows += [dict(r, ep=os.path.basename(ep)) for _, r in sorted(last.items())]
+    return rows
+
+
+def _fails(r):
+    """the failure classes of one take: its smart-check classes, plus qc / judge"""
+    return set(x for x in r.get('smart') or [] if isinstance(x, str)) | ({'qc'} if r.get('fail') else set()) | \
+        ({'judge'} if r.get('judge') == 'fail' else set())
+
+
+def learn_takes(series_dir):
+    """dict(words=[...], reroll={engine: rate}, takes=n) from the take history. Pure and deterministic."""
+    rows = _history_rows(series_dir)
+    n = len(rows)
+    base, by = {}, {}
+    for r in rows:
+        fs = _fails(r)
+        for c in fs:
+            base[c] = base.get(c, 0) + 1
+        for w in r.get('words') or []:
+            if not isinstance(w, str):
+                continue
+            e = by.setdefault(w, dict(takes=0, shots=set(), fail={}))
+            e['takes'] += 1
+            e['shots'].add((r['ep'], r.get('shot')))
+            for c in fs:
+                e['fail'][c] = e['fail'].get(c, 0) + 1
+    found = []
+    for w, e in by.items():
+        if e['takes'] < WORD_MIN_TAKES or len(e['shots']) < WORD_MIN_SHOTS:
+            continue
+        for c, k in e['fail'].items():
+            rate = k / e['takes']
+            if rate >= WORD_MIN_RATE and rate >= WORD_LIFT * base[c] / n:
+                found.append(dict(word=w, cls=c, fail=k, takes=e['takes'], shots=len(e['shots'])))
+    found.sort(key=lambda e: (-e['fail'], -e['takes'], e['word'], e['cls']))
+    eng = {}
+    for r in rows:
+        if isinstance(r.get('engine'), str):
+            x = eng.setdefault(r['engine'], [0, 0, set()])
+            x[0] += 1
+            x[1] += bool(_fails(r))
+            x[2].add((r['ep'], r.get('shot')))
+    lo, hi = REROLL_RANGE
+    rr = {k: round(min(hi, max(lo, f / t)), 3) for k, (t, f, sh) in sorted(eng.items()) if len(sh) >= REROLL_MIN_SHOTS}
+    return dict(words=found[:WORD_MAX], reroll=rr, takes=n)
 
 
 # ------------------------------------------------------------------ reading the series
@@ -231,6 +387,12 @@ def learn(series_dir):
     prop['samples'] = dict(weights={k: v for k, v in votes.items() if any(v)},
                            th_extra={k: v for k, v in counts.items() if any(v)},
                            ladder={k: v for k, v in wl.items() if any(v)})
+    lt = learn_takes(series_dir)   # needs no picks: not gated by MIN_PICKS
+    prop['takes'] = lt['takes']
+    if lt['words']:
+        prop['words'] = lt['words']
+    if lt['reroll']:
+        prop['reroll'] = lt['reroll']
     if prop['ready']:
         if w:
             prop['weights'] = w
@@ -242,8 +404,10 @@ def learn(series_dir):
 
 
 def _dump(prop):
-    body = {k: prop[k] for k in ('version', 'picks', 'weights', 'th_extra', 'ladder', 'samples') if k in prop}
-    return ('# vf tune: learned from your picks (vf pick clip|reject). Every value stays within 25 % of its default.\n'
+    body = {k: prop[k] for k in ('version', 'picks', 'weights', 'th_extra', 'ladder', 'samples', 'takes', 'words',
+                                 'reroll') if k in prop}
+    return ('# vf tune: learned from your picks (vf pick clip|reject; every value stays within 25 % of its default)\n'
+            '# and from the take history (words: vf lint warnings, reroll: vf plan estimates).\n'
             '# Builds read it; delete it (vf tune <series> --reset) for the defaults.\n'
             + yaml.safe_dump(body, sort_keys=True, default_flow_style=None))
 
@@ -278,15 +442,20 @@ def main(argv):
         return 0
     prop = learn(sd)
     if not prop['ready']:
-        ui.warn(f"{prop['picks']} usable pick(s); tuning starts at {MIN_PICKS} (vf pick <ep> clip|reject <shot> "
-                '<seed|n>, after a build recorded the candidates). Nothing changes.')
-        return 0
+        ui.warn(f"{prop['picks']} usable pick(s); weights, thresholds and the ladder start at {MIN_PICKS} (vf pick <ep> "
+                'clip|reject <shot> <seed|n>, after a build recorded the candidates).')
     thd = _th_defaults()
     rows = ([f'weight {k}: {WEIGHTS[k]:g} -> {v:g}' for k, v in sorted(prop.get('weights', {}).items())] +
             [f'threshold {k}: {thd[k]:g} -> {v:g}' for k, v in sorted(prop.get('th_extra', {}).items())] +
-            ([f"ladder: {' > '.join(prop['ladder'])}"] if prop.get('ladder') else []))
-    print(f"vf tune {sd}: {prop['picks']} picks")
-    for r in rows or ['no change: your picks agree with the defaults']:
+            ([f"ladder: {' > '.join(prop['ladder'])}"] if prop.get('ladder') else []) +
+            [f"word '{e['word']}': {e['cls']} in {e['fail']}/{e['takes']} takes over {e['shots']} shots (vf lint warns)"
+             for e in prop.get('words', [])] +
+            [f'engine {k}: {v:.0%} of takes failed (vf plan estimate)' for k, v in sorted(prop.get('reroll', {}).items())])
+    if not prop['ready'] and not rows:
+        print(f"vf tune {sd}: {prop['takes']} take(s) in the history, nothing learned yet. Nothing changes.")
+        return 0
+    print(f"vf tune {sd}: {prop['picks']} picks, {prop['takes']} takes")
+    for r in rows or ['no change: your picks and takes agree with the defaults']:
         print('  ' + r)
     if not a.apply:
         ui.next_step(f'vf tune {a.series} --apply')

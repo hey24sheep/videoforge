@@ -359,3 +359,152 @@ def test_malformed_clip_qc_json_is_no_evidence(tmp_path, body):
     (tmp_path / 'out' / 'clip_qc.json').write_text(json.dumps(body))
     got = tune._candidates(str(tmp_path))
     assert all(isinstance(c, dict) for v in got.values() for c in v)
+
+
+# ---------------------------------------------------------------- caching C1: earlier candidate takes stay in the manifest
+def test_candidate_raw_paths_are_cache_relative(tmp_path, monkeypatch):
+    from vf import fhash
+    monkeypatch.setattr(fhash, 'CACHE_ROOT', str(tmp_path / 'cache'))
+    assert stages._raw_rec(str(tmp_path / 'cache' / 'k6' / 'a.mp4')) == {'raw': 'k6/a.mp4'}
+    assert stages._raw_rec(str(tmp_path / 'elsewhere' / 'a.mp4')) == {}
+
+
+def test_carried_candidates_are_touched_only_inside_the_cache(tmp_path, monkeypatch):
+    from vf import fhash, memo
+    cache = tmp_path / 'cache'
+    (cache / 'k6').mkdir(parents=True)
+    (cache / 'k6' / 'a.mp4').write_bytes(b'x')
+    (tmp_path / 'out.mp4').write_bytes(b'x')
+    monkeypatch.setattr(fhash, 'CACHE_ROOT', str(cache))
+    monkeypatch.setattr(memo, 'TOUCHED', set())
+    got = []
+    monkeypatch.setattr(memo, 'touch', lambda p: got.append(os.path.abspath(p)))
+    for raw in ('k6/a.mp4', '../out.mp4', str(tmp_path / 'out.mp4'), 'C:/x.mp4', 'k6/missing.mp4', None, 3):
+        stages._touch_raw({'raw': raw})
+    stages._touch_raw({})
+    assert got == [os.path.abspath(str(cache / 'k6' / 'a.mp4'))]
+
+
+def test_earlier_candidates_are_touched_when_carried_forward(tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(stages, '_touch_raw', lambda c: seen.append(c['seed']))
+    prev = [dict(seed=1, engine='k6', fp='F', raw='k6/1.mp4'), dict(seed=2, engine='k6', fp='OLD', raw='k6/2.mp4'),
+            dict(seed=3, engine='k6', fp='F', raw='k6/3.mp4')]
+    take = dict(out='x', qc={})
+    cands = [dict(take=take, rec=dict(seed=3, engine='k6', fp='F'))]
+    out = stages._candidates({}, dict(id='s', gen={}), cands, take, [], 'F', prev)
+    assert seen == [1] and [c['seed'] for c in out] == [1, 3]   # 2: other inputs (dropped); 3: made again now
+
+
+# ---------------------------------------------------------------- learning from past takes (caching-lessons L)
+def _hist(sd, ep, rows):
+    d = sd / ep / 'out'
+    d.mkdir(parents=True, exist_ok=True)
+    (sd / ep / 'episode.yaml').write_text('shots: []')
+    with open(d / tune.HISTORY, 'a') as f:
+        for r in rows:
+            f.write(json.dumps(r) + '\n')
+
+
+def _take(shot, seed, motion, smart=(), fail=False, engine='k6', fp='F'):
+    return dict(shot=shot, fp=fp, seed=seed, engine=engine, smart=sorted(smart), fail=fail, judge='pass',
+                words=tune.words(motion))
+
+
+def _spin_series(tmp_path, n_bad=4):
+    sd = tmp_path / 'ser'
+    rows = [_take('a', i, 'the wheel spins', smart={'camera_move'}) for i in range(n_bad // 2)]
+    rows += [_take('b', i, 'a top spins', smart={'camera_move'}) for i in range(n_bad - n_bad // 2)]
+    rows += [_take(f'c{i}', 1, 'steam rises') for i in range(6)]
+    _hist(sd, 'ep01', rows)
+    return sd
+
+
+def test_words_are_learned_with_evidence(tmp_path):
+    lt = tune.learn_takes(str(_spin_series(tmp_path)))
+    assert lt['words'] == [dict(word='spins', cls='camera_move', fail=4, takes=4, shots=2)]
+    assert lt['takes'] == 10 and lt['reroll'] == {'k6': 0.4}   # 10 takes over 8 shots, 4 failed
+
+
+def test_three_takes_are_no_lesson_and_one_shot_is_not_enough(tmp_path):
+    assert tune.learn_takes(str(_spin_series(tmp_path, n_bad=3)))['words'] == []
+    sd = tmp_path / 'one'
+    _hist(sd, 'ep01', [_take('a', i, 'it spins', smart={'camera_move'}) for i in range(5)] +
+          [_take(f'c{i}', 1, 'steam rises') for i in range(6)])
+    assert tune.learn_takes(str(sd))['words'] == []
+
+
+def test_history_order_does_not_matter_and_the_last_line_wins(tmp_path):
+    a, b = tmp_path / 'a', tmp_path / 'b'
+    rows = [_take('a', i, 'it spins', smart={'camera_move'}) for i in range(3)] + \
+           [_take('b', i, 'it spins', smart={'camera_move'}) for i in range(3)] + [_take('c', 1, 'x')]
+    _hist(a, 'ep01', rows)
+    _hist(b, 'ep01', rows[::-1])
+    assert tune.learn_takes(str(a)) == tune.learn_takes(str(b))
+    _hist(a, 'ep01', [dict(r, smart=[]) for r in rows])   # a later build: the same takes measured clean
+    assert tune.learn_takes(str(a))['words'] == []
+
+
+def test_record_appends_each_take_once(tmp_path):
+    spec = dict(root=str(tmp_path), shots=[dict(id='s', gen=dict(motion='The wheel spins', _take=dict(candidates=[
+        dict(seed=1, engine='k6', fp='F', smart=['camera_move'], fail=False, judge='pass'), 'junk'])))])
+    assert tune.record(spec) == 1 and tune.record(spec) == 0
+    spec['shots'][0]['gen']['_take']['candidates'][0]['fail'] = True
+    assert tune.record(spec) == 1
+    rows = tune._read(str(tmp_path / 'out' / tune.HISTORY))
+    assert [r['fail'] for r in rows] == [False, True] and rows[0]['words'] == ['wheel', 'spins']
+
+
+def test_reroll_rate_needs_five_shots_and_is_clamped(tmp_path):
+    sd = tmp_path / 'ser'
+    _hist(sd, 'ep01', [_take(f's{i}', 1, 'x', fail=True) for i in range(4)])
+    assert tune.learn_takes(str(sd))['reroll'] == {}
+    _hist(sd, 'ep01', [_take('s9', 1, 'x', fail=True)])
+    assert tune.learn_takes(str(sd))['reroll'] == {'k6': 0.9}
+
+
+def test_apply_writes_words_without_picks_and_load_validates(tmp_path, capsys):
+    sd = _spin_series(tmp_path)
+    assert tune.main([str(sd), '--apply']) == 0
+    assert tune.lessons(str(sd))[0]['word'] == 'spins' and tune.fail_rate(str(sd), 'k6') == 0.4
+    d = yaml.safe_load(open(tune.path(str(sd))))
+    assert 'weights' not in d and 'ladder' not in d   # picks-gated sections stay out below MIN_PICKS
+    d['words'] = [dict(word='x', cls='qc', fail='3', takes=4, shots=2), 'junk']
+    d['reroll'] = dict(k6=7, fast=True)
+    yaml.safe_dump(d, open(tune.path(str(sd)), 'w'))
+    assert tune.lessons(str(sd)) == [] and tune.fail_rate(str(sd), 'k6') == 0.9 and tune.fail_rate(str(sd), 'fast') is None
+
+
+def test_lint_warns_with_the_evidence(tmp_path):
+    from vf import lint as L
+    sd = _spin_series(tmp_path)
+    tune.main([str(sd), '--apply'])
+    shot = dict(id='s1', dur=3.0, start=0, gen=dict(_image='/x/k.png', motion='The fan spins.'))
+    spec = dict(style=None, series={'name': 't'}, series_dir=str(sd), gen={}, shots=[shot], dialogue=[], duration=3)
+    hits = [m for lvl, w, m in L.lint(spec, ()) if w == 's1' and lvl == 'warn' and m.startswith('tuning:')]
+    assert hits == ["tuning: 'spins' -> camera_move in 4/4 earlier takes over 2 shots of this series: restage or "
+                    "reword it (vf tune learned it)"]
+    shot['gen']['motion'] = 'The fan turns.'
+    assert not [m for lvl, w, m in L.lint(spec, ()) if m.startswith('tuning:')]
+
+
+def test_lint_leaves_built_in_words_to_their_rule(tmp_path):
+    from vf import lint as L
+    sd = tmp_path / 'ser'
+    sd.mkdir()
+    yaml.safe_dump(dict(words=[dict(word='pans', cls='camera_move', fail=5, takes=5, shots=3)]),
+                   open(tune.path(str(sd)), 'w'))
+    shot = dict(id='s1', dur=3.0, start=0, gen=dict(_image='/x/k.png', motion='It pans left.'))
+    spec = dict(style=None, series={'name': 't'}, series_dir=str(sd), gen={}, shots=[shot], dialogue=[], duration=3)
+    msgs = [m for _, w, m in L.lint(spec, ()) if w == 's1']
+    assert any('camera move' in m for m in msgs) and not any(m.startswith('tuning:') for m in msgs)
+
+
+def test_archive_merges_the_take_history(tmp_path):
+    from vf.archive import _merge_history
+    src, dst = tmp_path / 'out.jsonl', tmp_path / 'arch.jsonl'
+    dst.write_text('{"a": 1}\n')
+    src.write_text('{"a": 1}\n{"b": 2}\n\n')
+    _merge_history(str(src), str(dst))
+    _merge_history(str(src), str(dst))
+    assert dst.read_text() == '{"a": 1}\n{"b": 2}\n'

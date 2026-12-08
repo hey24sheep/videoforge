@@ -373,6 +373,8 @@ def _build(path, formats, preview=False, force=False):
         os.makedirs(os.path.join(spec['root'], 'out'), exist_ok=True)
         with open(os.path.join(spec['root'], 'out', 'clip_qc.json'), 'w', encoding='utf-8') as f:
             json.dump(takes, f, indent=1, default=str)
+        from .tune import record   # out/take_history.jsonl: what vf tune learns `words:` / `reroll:` from
+        record(spec)
         # what made each shot (still, seeds, prompts, kept take): `vf archive` keeps it with the episode in git
         shots = {s['id']: {k: v for k, v in s['gen'].items() if not k.startswith('_') or k in ('_image', '_last')}
                  for s in spec['shots'] if s.get('gen')}

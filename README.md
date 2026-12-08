@@ -289,7 +289,9 @@ vf pick series/<series>/<ep> reject s03 1001 --why wobble   # never keep that ta
 vf tune series/<series>            # what your picks teach (8+ picks); --apply writes tuning.yaml, --reset deletes it
 ```
 `vf tune` moves the judge/cast ranking weights, the smart-check thresholds and the fix order by at most 25 % of each
-default and writes `series/<series>/tuning.yaml` (commit it); builds read only that file.
+default and writes `series/<series>/tuning.yaml` (commit it); builds read only that file. From the takes your builds
+made it also learns prompt words that keep failing (`vf lint` warns about them) and each engine's re-roll rate
+(`vf plan` estimates).
 
 ---
 

@@ -379,3 +379,13 @@ def test_bad_vf_tier_never_crashes_setup(monkeypatch):
     monkeypatch.setattr(hw, 'probe', lambda *a, **k: GPU8)
     with pytest.raises(ui.UsageError):
         setup.main(['--download'])
+
+
+def test_plan_uses_the_learned_fail_rate(tmp_path):
+    from vf import tune
+    sp = S.load(_episode(tmp_path, SHOTS[:1]))
+    base = plan.plan(sp, ['short'], hw.tier(p=CPU))['shots']['sea']['eta_s']
+    yaml.safe_dump(dict(reroll=dict(fastwan=0.9)), open(tune.path(sp['series_dir']), 'w'))
+    more = plan.plan(sp, ['short'], hw.tier(p=CPU))['shots']['sea']['eta_s']
+    yaml.safe_dump(dict(reroll=dict(k6=0.9)), open(tune.path(sp['series_dir']), 'w'))
+    assert more > base and plan.plan(sp, ['short'], hw.tier(p=CPU))['shots']['sea']['eta_s'] == base

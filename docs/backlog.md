@@ -9,14 +9,14 @@ Newest decisions at the top of each section. Move an item to "Done" with its com
 - **Smart harness** ([design](design/smart-harness.md)). P0-P4 and P6 done (see Done). Next: P5 expensive fixes +
   post-render loop (re-roll with fixed prompt suffixes, engine escalation opt-in per series AND asked before each
   switch, lip-sync redo, `vf check --fix`, `vf cut --heal N`, `vf build --heal MODE`), P7 GPU model checks.
-- **Caching + lessons** ([design](design/caching-lessons.md)), plan being scored: C1 `vf gc` keeps every take that
-  clip_qc.json `candidates` lists; C2 FastWan keyframe-latent cache (CPU re-rolls skip the VAE encode); L lessons
-  ledger `series/<s>/lessons.yaml` (`vf lessons`, from out/heal_history.jsonl) feeding the heal rung order per
-  class, `vf lint` warnings on prompt words that keep failing, and `vf plan` re-roll rates.
+- **Caching + lessons** ([design](design/caching-lessons.md)): C1 and L done (see Done). Next: C2 FastWan
+  keyframe-latent cache (`@memo` `fastwan_cond`; measure the saving on CPU first, ask before the long run).
 - **Review loop**: independent adversarial rescore until every area scores above 9, then fast-forward `main`.
 
 ## Done
 
+- Caching C1: carried-forward candidates record `raw` and are touched into the manifest (gc keeps them); L: `vf tune`
+  learns `words:` (vf lint WARN) and `reroll:` (vf plan ETA) from out/take_history.jsonl (tests/test_tune.py).
 - Smart harness P4 cheap fixes act (act mode only: `gen.heal.mode: act` or `VF_HEAL=act`; report stays the
   default and builds exactly as before): R0 trim, R1 `lock` (<= 5 % zoom) / `colour_hold` / `deflicker` in one
   clipqc repair plan, R2 resynth (CPU blend), R3 regrade toward the keyframe at finishing; fixed cost table, budget

@@ -79,6 +79,10 @@ inputs: after a new keyframe, motion prompt or engine the build ignores it and s
 `vf tune <series>` learns from those picks once there are 8: judge/cast ranking weights, smart-check thresholds
 (`clipqc.TH_EXTRA`) and the heal ladder order, each within 25 % of its default. It prints the proposal; `--apply`
 writes `series/<s>/tuning.yaml` (commit it; builds read nothing else), `--reset` deletes it.
+It also learns from every take the builds made, with no picks needed (each build appends its takes to
+`out/take_history.jsonl`; `vf archive` keeps a copy): `words:` are motion-prompt words whose takes kept failing (4+
+takes over 2+ shots, a fail rate of 0.6+ and twice the series' rate for that class), which `vf lint` WARNs about
+with the counts; `reroll:` is each engine's share of failed takes (5+ shots), which `vf plan` uses for its ETA.
 
 Heal (vf/heal.py, every decision in `out/heal.json` with its rung, estimated cost and reason). The default is report:
 the smart-check notes (section 6) are written and nothing else changes. A series, episode or shot that sets

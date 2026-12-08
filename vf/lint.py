@@ -166,6 +166,20 @@ def _doctor_rules(spec, s, g, kfr, mot, sheet):
     return out
 
 
+def _lesson_rules(spec, sid, mot):
+    """WARN for motion-prompt words the series' takes kept failing with (tuning.yaml `words:`, vf tune), with the
+    evidence. Words a built-in rule already names (camera, gait, hand actions) are left to that rule."""
+    from .tune import lessons, words
+    have = set(words(mot))
+    out = []
+    for e in lessons(spec.get('series_dir')):
+        w = e['word']
+        if w in have and not any(re.search(p, w) for p in (CAMERA_WORDS, GAIT, HAND_ACTIONS)):
+            out.append(('warn', sid, f"tuning: '{w}' -> {e['cls']} in {e['fail']}/{e['takes']} earlier takes over "
+                                     f"{e['shots']} shots of this series: restage or reword it (vf tune learned it)"))
+    return out
+
+
 def _voice_refs(cfg):
     """Every reference string of one `voices:` entry (ref, direct.anchor/ref, each direct take's ref/xvec_ref)."""
     if isinstance(cfg, str):
@@ -272,6 +286,7 @@ def lint(spec, formats=LAYOUT_FORMATS):
                     break
             out += _engine_rules(spec, s, g)
             out += _doctor_rules(spec, s, g, kfr, mot, sheet)
+            out += _lesson_rules(spec, sid, mot)
             need = s['dur'] * float(g.get('speed', 1.0))
             if need > 5.0 + 1e-6:
                 out.append(('warn', sid, f'needs {need:.2f}s of clip but clips are 5 s: it will be slowed to '

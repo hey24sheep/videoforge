@@ -618,6 +618,30 @@ def _clip_fp(job):
     return hashlib.blake2b(f"{img}\0{job.get('prompt')}\0{eng}".encode(), digest_size=6).hexdigest()
 
 
+def _raw_rec(path):
+    """{'raw': the take's path relative to the cache root} (vf pick / gc), or {} for a take outside it."""
+    from .fhash import CACHE_ROOT
+    try:
+        rel = os.path.relpath(os.path.abspath(path), os.path.abspath(CACHE_ROOT))
+    except (TypeError, ValueError):   # another drive (Windows) or no path
+        return {}
+    return {} if rel.startswith('..') or os.path.isabs(rel) else {'raw': rel.replace(os.sep, '/')}
+
+
+def _touch_raw(c):
+    """An earlier build's candidate take stays in this build's manifest (vf/gc.py keeps it) while it is listed.
+    Only a relative `raw` inside the cache root counts; records without one are made again if picked."""
+    from .fhash import CACHE_ROOT
+    from .memo import touch
+    r = c.get('raw')
+    if not isinstance(r, str) or not r or os.path.isabs(r) or re.match(r'^[A-Za-z]:', r):
+        return
+    root = os.path.abspath(CACHE_ROOT)
+    p = os.path.abspath(os.path.join(root, r))
+    if os.path.commonpath([p, root]) == root and os.path.isfile(p):
+        touch(p)
+
+
 def _candidates(spec, s, cands, best, notes, fp=None, prev=()):
     """clip_qc.json `candidates` of a shot: every take in the order it was made, with its smart-check classes (the
     kept take's own notes; the others are measured quietly, report only) and `kept`. Records only: the kept take,
@@ -638,6 +662,8 @@ def _candidates(spec, s, cands, best, notes, fp=None, prev=()):
     for c in prev:
         if isinstance(c, dict) and fp and c.get('fp') == fp and key(c) not in seen:
             seen.add(key(c))
+            if key(c) not in now:
+                _touch_raw(c)
             old.append(now.pop(key(c), None) or dict(c, kept=False))
     out = old + [c for c in out if key(c) in now]
     for n, c in enumerate(out):
@@ -834,7 +860,7 @@ def generate(spec, formats, log=print, retries=None):
                     n=len(cands[i]) + 1, attempt=attempt, seed=seed, engine=_take_engine(jobs[i]),
                     score=sc, qc_score=qc_score, fail=bool(rep.get('fail')),
                     judge='fail' if v['fail'] else 'unjudged' if v['unjudged'] else 'pass', cast=cmed,
-                    cast_fail=cfail, repaired=fixed, rejected=no, fp=cfp[i],
+                    cast_fail=cfail, repaired=fixed, rejected=no, fp=cfp[i], **_raw_rec(r['out']),
                     rungs=(['reroll'] if seed != base[i] else []) + (['repair'] if fixed else []))))
                 if best[i] is None or rep.get('score', 0) < best[i]['qc'].get('score', 0):
                     best[i] = take

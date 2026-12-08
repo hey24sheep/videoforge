@@ -104,6 +104,9 @@ def archive(yaml_path, out_dir=None, log=print):
                 cast=cast, shots=shot_rows, talk=talk.get('shots') if isinstance(talk, dict) else talk,
                 style=spec.get('style'), look=spec.get('look'), gen=spec.get('gen'))
     os.makedirs(dst, exist_ok=True)
+    from .tune import HISTORY   # vf tune reads archive/ + out/ take histories (out/ is not committed)
+    if os.path.exists(os.path.join(out, HISTORY)):
+        _merge_history(os.path.join(out, HISTORY), os.path.join(dst, HISTORY))
     with open(os.path.join(dst, 'lock.json'), 'w', encoding='utf-8') as f:
         json.dump(lock, f, indent=1, default=str, ensure_ascii=False)
     n_k = sum(1 for s in shot_rows if s['keyframe'])
@@ -114,6 +117,16 @@ def archive(yaml_path, out_dir=None, log=print):
     if gaps:
         log('archive: MISSING (not recorded or gone from the cache; one cached rebuild records them): ' + ', '.join(gaps))
     return dst
+
+
+def _merge_history(src, dst):
+    """archive/take_history.jsonl gets the lines of out/ it does not hold yet (an earlier archive keeps its own)."""
+    have = open(dst, encoding='utf-8').read().splitlines() if os.path.exists(dst) else []
+    seen = set(have)
+    add = [l for l in open(src, encoding='utf-8').read().splitlines() if l.strip() and l not in seen]
+    with open(dst + '.tmp', 'w', encoding='utf-8') as f:
+        f.writelines(l + '\n' for l in have + add)
+    os.replace(dst + '.tmp', dst)
 
 
 def main(argv=None):

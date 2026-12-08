@@ -1,113 +1,129 @@
-# Caching intermediate data and a lessons ledger
+# Caching intermediate data and learning from past takes
 
-Status: plan (scored before building). Goal: re-rolls and rebuilds get faster, and the harness stops repeating the
-same mistakes across episodes of a series. The builds must stay deterministic: the same files give the same output.
+Status: plan, revised after its first scoring (5/10). The learning part was folded into `vf tune`, the
+per-class rung order was dropped, C1 now uses the build manifest, and C2 now uses `memo`. Goal: re-rolls and
+rebuilds get faster, and the harness stops repeating the same mistakes across episodes of a series. Builds stay
+deterministic: the same files give the same output.
 
 ## What is already cached (no work)
 
-- Prompt encodings: K6 (`k6_batch.encode_missing`, `_emb_path`) and FastWan (`fastwan_batch.embeddings`). The text
-  encoder loads only for prompts it has not seen.
-- Per-keyframe analysis: face features (`cast.faces`, `identity`), clip QC (`clipqc` measure / repair), retime,
-  upscale, plate lock, face tone. All are memo-cached by content.
-- Takes: every take is memo-cached by seed. `out/clip_qc.json` `candidates` keeps the earlier builds' takes of a
-  shot while its keyframe, motion prompt and engine stay the same (P6).
+- **Prompt encodings.** K6 (`k6_batch.encode_missing`, `_emb_path`) and FastWan (`fastwan_batch.embeddings`).
+- **Per-keyframe analysis**, memo-cached by content: face features (`cast.faces`, `identity`), clip QC
+  (`clipqc` measure / repair), retime, upscale, plate lock and face tone.
+- **Takes.** Every take is memo-cached by seed, and `k6.clips` touches every take of the current build. gc keeps
+  every file named in a manifest written within `VF_GC_DAYS` (30) days, plus the newest final build of each episode.
 
-## C1. gc keeps every recorded candidate take (CPU, small)
+## C1. Earlier candidate takes stay protected
 
-Today `vf gc` keeps only the files the last build touched (`memo.TOUCHED`). The raw takes of earlier builds that
-`candidates` still lists can be moved to the Recycle Bin. A later `vf pick clip` of such a take then has to generate
-it again.
+**Gap.** Consider an earlier build's take that `out/clip_qc.json` `candidates` still lists. The build that made it is
+older than the grace period and is not the newest final build. gc collects that take. A later `vf pick clip` of it
+then has to generate the take again.
 
-The fix: `gc` also keeps every file that an episode's `out/clip_qc.json` candidates name, for the episodes found under
-`series/`. Each candidate records its take path (the field is added if it is missing). Grace days still apply to
-everything else.
+**Fix.** It stays inside the existing gc rules.
+- Every candidate record gains `raw`: the take's path relative to the cache root. A take outside the cache root
+  gets no `raw`.
+- When `generate` carries the earlier candidates forward (`stages._candidates`, `prev`), it calls `memo.touch` on each
+  `raw` that exists. The build's manifest then names it, so gc keeps it by the usual manifest rules.
+- Old records without `raw` stay unprotected. They are made again if picked, as today.
 
-Test: a candidate's file survives `gc`, and a file no candidate names is collected as before.
+**Tests.**
+- A carried-forward candidate's file is in this build's TOUCHED set.
+- A record whose `raw` is absolute or points outside the cache root is ignored.
+- A record without `raw` is ignored.
 
-## C2. Keyframe latent cache for FastWan (CPU path)
+## C2. FastWan keyframe latent, memo-cached (CPU path)
 
-FastWan VAE-encodes the keyframe for every job (`fastwan_batch.py`, the `vae.encode` call). A re-roll with a new
-seed encodes the same image at the same size again. On CPU with the full bf16 VAE this costs about tens of seconds
-per job. This is an estimate: it gets measured first with `VF_FASTWAN_VAE=bf16` on one 480x832 keyframe.
+**Gap.** `fastwan_batch.py` VAE-encodes the keyframe for every job, and every setting (tiny included) encodes with
+the full VAE. A re-roll encodes the same image at the same size again.
 
-The cache works like `embeddings()`:
-- The key is (keyframe content hash, w, h, VAE dtype, model id).
-- It stores the normalised `cond` tensor as `.npy` under `cache/fastwan/cond/`.
-- It is read before the VAE call and written after it.
+**Fix.** Add `fastwan_cond(image, w, h)` with `@memo('global', version=...)`, like `fastwan_prompt_emb`.
+- Memo keys the image by content and the normalised code, which covers `_load_image`: resize mode, cover-crop.
+- The version adds the snapped size, the encode dtype actually used (bf16 for tiny and bf16, fp32 for fp32), DEVICE
+  and the model repo or revision. The revision also covers latents mean and std.
+- The value is the normalised fp32 `cond`, stored as `.npy`. It round-trips exactly.
 
-The helper `cond_latent(key, encode)` is pure, so it is tested on CPU with a fake encoder: the first call encodes and
-a second call does not. The worker test runs only when the gen venv exists.
+When every job's cond is cached and the decode is tiny, the full VAE is not loaded at all. Mean and std are then read
+from its config.
 
-K6 is out of scope: its pipeline encodes inside diffusers, and changing that needs the GPU PC.
+**Expected saving.** About tens of seconds per job on CPU. This is an estimate; it is measured first on one 480x832
+keyframe with the default (tiny), and that run needs the owner's OK because CPU runs are slow.
 
-## C3. Partial regeneration prototype (GPU PC, research only)
+**Tests (CPU, no torch).**
+- A pure helper receives a fake encoder. The first call encodes; the second does not.
+- The key changes with w, h, dtype and device.
+- tiny and bf16 share one entry.
 
-Re-generate only a bad window of a take: keep the good frames, then run I2V from the last good frame for the bad
-span (Wan2.2 `last_image` pins the end). No code in vf/ until a prototype on the PC shows the seam is invisible.
-Backlog item only.
+K6 is out of scope: it encodes inside diffusers.
 
-## C4. Keep the gen worker loaded between jobs
+## L. Learning from past takes: part of `vf tune`
 
-Already in Ideas ("park the gen worker"). It needs a RAM measurement on the PC. Unchanged.
+One learning file per series: `series/<s>/tuning.yaml`, with its existing CLI, clamping loader and `--reset`. With no
+file, everything behaves exactly as today.
 
-## L. Lessons ledger: `series/<s>/lessons.yaml`
+### Input: `<ep>/out/take_history.jsonl`
 
-A plain committed file, written only by `vf lessons <series> --apply`, in the same style as `vf tune`. It needs no
-cache or machine data at read time. With no file, everything behaves exactly as today. `--reset` deletes it.
+Every build appends one line per candidate take, in every heal mode:
+- the shot, `fp`, seed and engine;
+- `smart` (the classes), `fail` and `judge`;
+- the motion prompt's words: lower-cased, with a fixed stop-word list in code.
 
-### Inputs
+The file is gitignored like the rest of `out/`. `vf archive` keeps it with the episode. A history file is needed
+because `candidates` are dropped when `fp` changes, which is exactly when a prompt gets fixed.
 
-`<ep>/out/heal_history.jsonl` is append-only. The build adds one line per heal.json entry (the decision and the
-act-rung result), plus the shot's motion prompt words and engine. Lines are deduplicated by
-`(shot, fp, seed, action, rung)`, so rebuilding the same take adds nothing. It is gitignored like the rest of `out/`.
-`vf lessons` reads it for every episode of the series.
+### Reading the history (`tune._history_rows`)
 
-### Derived content, deterministic and bounded
+1. Read the lines in file order.
+2. Keep the last line for each `(shot, fp, seed, engine)`; a later build's verdict replaces an earlier one.
+3. Sort what is kept by key and count from that.
 
-1. **Rung order per failure class.** Each act-mode rung counts its outcomes per smart-check class: `result: kept`
-   is a win, discarded is a loss. A rung's rank is its Beta mean, shrunk toward the default order with 2
-   pseudo-trials, as in `tune.ladder`. It is used only where a class has at least `MIN_N = 5` outcomes. Precedence:
-   picks.yaml `heal:` override > lessons per-class order > tune.ladder > built-in LADDER. `stop` stays last.
-   Act mode only; report mode logs what the order would be.
-2. **Prompt words that keep failing.** For each motion-prompt word (lower-cased, stop words dropped), it counts the
-   takes per failure class. A word is a lesson when:
-   - it appears in at least 4 takes over at least 2 shots, and
-   - its failure rate is at least 0.6 and at least 2x the series base rate for that class.
-   At most 20 words are kept, ranked by count. `vf lint` WARNs (never FAILs) when a shot's motion prompt uses one,
-   with the evidence, for example: "lessons: 'spins' -> camera_move 4/5 takes (2 shots)".
-3. **Re-roll rate per engine.** This is the mean attempts per shot. `vf plan` uses it for the ETA, in place of the
-   fixed 1.0, when there are at least 5 shots of that engine.
+The same file always gives the same `tuning.yaml`.
 
-### Interfaces
+### New `tuning.yaml` sections
 
-- `vf lessons <series>` prints what it would write and changes nothing.
-- `--apply` writes the file and `--reset` deletes it.
-- MCP: none for now.
+`words:` lists prompt words that keep failing. For each word and failure class (a smart class, `qc` or `judge`), a
+word counts when all of these hold:
+- it appears in at least 4 takes over at least 2 shots;
+- its failure rate is at least 0.6;
+- that rate is at least 2x the series base rate for the class.
 
-### Consumers
+At most 20 entries are kept, ranked by count, with ties broken alphabetically.
 
-- `vf lint` (the shot doctor): reads lessons.yaml from the episode's series folder.
-- `vf plan`: reads the engine re-roll rates.
-- `heal.decide_cheap`: gets the per-class order through a new `lessons.order(spec, cls)`.
-- `load()` clamps and validates the file, like `tune.load`, and ignores a malformed file with one warning.
+`vf lint` WARNs (never FAILs) when a shot's motion prompt uses such a word, with the evidence, for example:
+"tuning: 'spins' -> camera_move 4/5 takes over 2 shots". It skips the words its built-in rules already flag (camera,
+gait and hand rules), so nothing is warned about twice.
+
+`reroll:` holds the fail rate per engine: the share of takes that failed, with at least 5 shots of that engine. It
+replaces `plan.P_FAIL` (0.3) for that engine in `vf plan`'s ETA (`1 + p_fail * rr`), clamped to 0.05-0.9.
+
+Both sections come from `vf tune --apply` and need no picks, so `MIN_PICKS` does not gate them. Without `--apply`,
+`vf tune` prints them and writes nothing.
+
+### Dropped from the first plan
+
+The rung order per failure class is gone. `decide_cheap` gives each class at most one action, R0 and R3 always
+"win", and R1/R2 share one keep/revert decision. Rung order keeps coming from `tune.ladder` (your picks).
 
 ### Cache keys
 
-`lessons.order` changes which rung runs, not how a rung makes its output. The rung outputs keep their own memo keys,
-so no render or clip key changes. lessons.yaml is not part of any key.
+Nothing learned here reaches a memo-keyed function. `lint` and `plan` give advice only, and `tuning.yaml` is not
+part of any key. A build's outputs do not change; only `out/take_history.jsonl` is new.
 
-### Tests (tests/test_lessons.py)
+### Tests (tests/test_tune.py, tests/test_lint_doctor.py, tests/test_plan.py)
 
-- Deduplication: the same history twice gives the same ledger.
-- Thresholds: 3 takes give no lesson and 4 takes give one.
-- Precedence: a picks.yaml override beats lessons, which beats tune.
-- A malformed file is ignored.
-- Lint warns with evidence and the exit code stays 0.
-- The plan ETA uses the rate only at 5 or more shots.
-- With no lessons.yaml, the build output and heal.json are byte-identical to before.
+- Shuffled history lines give the same tuning, and the last line per key wins.
+- Thresholds: 3 takes give no lesson; 4 takes over 2 shots give one.
+- Report-mode builds write the history.
+- Lint warns with the evidence and exits 0; a word a built-in rule flags is not repeated.
+- The plan ETA uses the learned rate only at 5 or more shots.
+- With no `tuning.yaml`, lint and plan output are unchanged.
+
+## C3 / C4 (GPU PC, backlog only)
+
+- **Partial regeneration:** re-make only a bad window from the last good frame.
+- **Keeping the gen worker loaded:** needs a RAM measurement first.
 
 ## Order of work
 
-1. C1, then L inputs (heal_history.jsonl), then L derivation and CLI, then the consumers.
-2. C2 is independent; its measurement needs a CPU gen venv (ask before the long run).
-3. C3 and C4 stay in the backlog for the GPU PC.
+1. C1.
+2. L: the history, then tune, then lint and plan.
+3. C2 helper and tests. The measurement waits for the owner's OK.

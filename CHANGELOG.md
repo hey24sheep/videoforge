@@ -1,6 +1,11 @@
 # videoforge changelog
 
 ## Unreleased
+- `vf tune` also learns from every take the builds made (out/take_history.jsonl, no picks needed): prompt words
+  that keep failing (`words:`, `vf lint` warns with the counts) and each engine's fail rate (`reroll:`, `vf plan`
+  ETA). `vf archive` keeps the history.
+- Earlier candidate takes listed in out/clip_qc.json stay in the build manifest, so `vf gc` keeps them for a later
+  `vf pick clip` (candidates record `raw`, the take's path in the cache).
 - Heal act mode: a declared dip (`allow_dip`, `allow_black`, `flash`, `light: flicker`) is never trimmed away or
   deflickered (`allow_black` was not counted, and a frozen-run trim also pushed the window past an `allow_dip` dip).
 - `vf cut --no-check` and `--skip-build` no longer pin takes (pins come only from a checked release of its own build).
