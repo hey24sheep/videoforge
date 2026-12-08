@@ -68,3 +68,6 @@ series/**/review*/
 
 # agent worktrees (temporary checkouts)
 .claude/worktrees/
+
+# vf plan advice (machine-specific: tier, cache state)
+plan.yaml
