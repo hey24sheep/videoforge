@@ -278,9 +278,11 @@ def problem(src):
     for k, v in parse_qsl(q):
         if k in ('dur', 'seed'):
             try:
-                float(v)
+                x = float(v)
             except ValueError:
                 return f'{k}={v!r} is not a number'
+            if not math.isfinite(x) or (k == 'dur' and x <= 0) or (k == 'seed' and (x < 0 or x != int(x))):
+                return f'{k}={v!r}: ' + ('a duration in seconds above 0' if k == 'dur' else 'a whole number >= 0')
             continue
         if k not in names:
             return f"synth:{kind} has no parameter {k!r} ({', '.join(sorted(names | {'dur', 'seed'}))})"

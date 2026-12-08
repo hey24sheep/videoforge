@@ -19,6 +19,11 @@
   text-to-video shot's stand-in keyframe is the kept take's first frame. The final join writes its file list as
   UTF-8 (a non-ASCII path failed on Windows). Patterns under a folder named with `[` (`intro [v2]/frames/*.png`)
   resolve. Every render segment re-renders once (with the round 31m change).
+- Review 31o. Frame patterns under a folder named with `[` render (they loaded, then failed at render); `?`
+  patterns resolve in the series folder. `vf lint` checks talk shots' `image:` (and asks for a face), follows
+  `image_from:` chains and numeric ids as the build does, rejects `synth:` lengths of 0 / negative / nan and negative
+  seeds, and names `last_keyframe` (never supported: use `last_image`). A `synth:` music source lasts the episode
+  (it looped a 4 s clip with a dip at every seam); an audio item's `dur:` sets a synth's length.
 - Review 31l (eleventh scoring round). A text layer YAML reads as something else is fixed at load: `text: 11:45`
   stays "11:45" (YAML 1.1 read it as the number 705; episode and series files now load without base-60 numbers),
   `text: 2026-01-01` stays the date as written, and `text: NO` / `YES` / `ON` / `OFF` is an error that says to quote

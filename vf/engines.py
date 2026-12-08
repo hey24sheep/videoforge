@@ -29,7 +29,7 @@ class Engine:
     fps: int                     # native frame rate of the raw clip
     size: tuple = None           # portrait (W, H) default; None = k6.SIZE[hires]
     k6_size: bool = True         # `gen.k6_size: [W, H]` overrides the default size
-    last_image: bool = False     # the runner pins an end frame (`last_image` / `last_keyframe` / `last_image: same`)
+    last_image: bool = False     # the runner pins an end frame (`last_image: <file>` / `last_image: same`)
     t2v: bool = False            # text-to-video: a shot with no `image:` / `keyframe:` runs from its motion prompt alone
     extra: dict = field(default_factory=dict)  # fixed arguments added to every runner job (part of the job payload)
     env: tuple = ()              # ((setting, VF_ENV_NAME, default), ...) read by the runner: part of the cache key

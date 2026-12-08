@@ -332,7 +332,7 @@ def resolve(spec, p):
     """Paths in specs are relative to the episode folder, then the series folder (patterns too: `*`, `%04d`)."""
     if p is None or os.path.isabs(p):
         return p
-    pat = any(c in p for c in '*%')
+    pat = any(c in p for c in '*?%')
     for base in (spec['root'], spec['series_dir']):
         q = os.path.normpath(os.path.join(base, p))
         if os.path.exists(q) or (pat and _glob_in(base, re.sub(r'%0?\d*d', '*', p))):
@@ -342,7 +342,7 @@ def resolve(spec, p):
 
 def _glob_in(base, pat):
     """Files matching a relative pattern under base: the folder's own `[` / `*` are literal (glob.escape)."""
-    return glob.glob(os.path.normpath(os.path.join(glob.escape(base), pat)))
+    return glob.glob(os.path.normpath(os.path.join(base, pat)).replace('[', '[[]'))   # `[` is part of a name
 
 
 def _glob(spec, p):

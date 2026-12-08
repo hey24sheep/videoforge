@@ -75,7 +75,7 @@ def _frame_files(path):
             or sorted(glob.glob(os.path.join(path, '*.jpg')))
         return fs
     if any(c in path for c in '*?'):
-        return sorted(glob.glob(path))
+        return sorted(glob.glob(path.replace('[', '[[]')))   # vf patterns use * and ?: a `[` is part of a name
     return None
 
 

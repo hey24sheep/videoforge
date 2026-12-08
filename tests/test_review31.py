@@ -1190,3 +1190,36 @@ def test_t2v_keeps_the_chosen_takes_frame_dip_goes_through_graded_black_and_brac
     dst.mkdir()
     assert cut._rebase_path('frames/*.png', str(folder), str(dst)) == '../intro [v2]/frames/*.png'
     assert "encoding='utf-8'" in inspect.getsource(build.concat)
+
+
+def test_round_31o_brackets_talk_image_from_synth_values_last_keyframe(tmp_path):
+    import inspect
+    import numpy as np
+    from vf import layers, lint, spec, stages, synth, build
+    # `[` in a folder name: the layer's frame pattern finds its files at render too
+    d = tmp_path / 'show [v2]' / 'frames'
+    d.mkdir(parents=True)
+    (d / 'f000.png').write_bytes(b'x')
+    assert layers._frame_files(str(d / '*.png')) == [str(d / 'f000.png')]
+    assert spec._glob_in(str(tmp_path / 'show [v2]'), 'frames/f00?.png')
+    # synth values that crash the mix
+    for bad in ('synth:rain?dur=0', 'synth:rain?dur=-2', 'synth:rain?dur=nan', 'synth:rain?seed=-1'):
+        assert synth.problem(bad), bad
+    assert synth.problem('synth:rain?dur=3&seed=2') is None
+    # talk shots, image_from as text and chains, last_keyframe
+    shots = [dict(id='t', dur=2, gen=dict(image='portrait_typo.png', talk=dict(line='Hi'))),
+             dict(id='u', dur=2, gen=dict(talk=dict(line='Hi'))),
+             dict(id=1, dur=2, gen=dict(keyframe='harbour', motion='waves')),
+             dict(id=2, dur=2, gen=dict(image_from='1', motion='waves')),
+             dict(id='c', dur=2, gen=dict(image_from=2, keyframe='x', motion='waves')),
+             dict(id='l', dur=2, gen=dict(engine='wan22', keyframe='x', motion='w', last_keyframe='door'))]
+    sp = spec.load(_ep2(tmp_path / 'e', shots=shots, dialogue=[dict(who='n', text='Hi there', at=0)]))
+    errs = [(str(w), m) for lvl, w, m in lint.lint(sp, formats=()) if lvl == 'error']
+    by = lambda w: [m for x, m in errs if x == w]
+    assert any('missing file portrait_typo.png' in m for m in by('t')) and any('talk shot' in m for m in by('u'))
+    assert not by('2') and not by('c') and any('last_keyframe' in m for m in by('l'))
+    # stages: `id: 1` / `image_from: "1"` and a chain resolve the same way lint reads them
+    src = inspect.getsource(stages.keyframes)
+    assert "str(s['id'])" in src and 'while src is not None' in src
+    # synth music lasts the episode
+    assert "syn(a['music'], True)" in inspect.getsource(build)

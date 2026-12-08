@@ -124,19 +124,27 @@ def _gen_input_rules(spec, s, g, m):
     from .spec import resolve
     from .stages import profile_of
     out, sid = [], s['id']
-    if g.get('talk'):
-        return out
+    if 'last_keyframe' in g:   # documented once, never read: the clip silently had no end frame
+        out.append(('error', sid, '`last_keyframe` is not supported: give the end frame as `last_image: <file>`'))
     for k in ('image', 'last_image'):
         v = g.get(k)
         if isinstance(v, str) and v != 'same' and spec.get('root') and not os.path.exists(resolve(spec, v)):
             out.append(('error', sid, f'gen.{k}: missing file {v}'))
     src = g.get('image_from')
     if src is not None:
-        other = next((x for x in spec['shots'] if str(x['id']) == str(src) and x is not s), None)
-        og = (other or {}).get('gen') or {}
+        by, seen, cur = {str(x['id']): x for x in spec['shots']}, {str(sid)}, str(src)
+        og = {}
+        while cur in by and cur not in seen:   # follow a chain a -> b -> c to the shot that has a frame
+            seen.add(cur)
+            og = by[cur].get('gen') or {}
+            if og.get('image') or og.get('keyframe') or og.get('image_from') is None:
+                break
+            cur = str(og['image_from'])
         if not (og.get('image') or og.get('keyframe')):
             out.append(('error', sid, f'gen.image_from: {src!r} is not a gen shot with an `image:` or `keyframe:`'))
-    elif not (g.get('image') or g.get('keyframe')):
+    elif g.get('talk') and not (g.get('image') or g.get('keyframe')):
+        out.append(('error', sid, 'a talk shot needs `image:` or `keyframe:` (the face it animates)'))
+    elif not g.get('talk') and not (g.get('image') or g.get('keyframe')):
         try:
             t2v = profile_of(spec, m) == 'k6' and engines.get(m.get('engine')).t2v
         except ValueError:
@@ -202,7 +210,7 @@ def _doctor_rules(spec, s, g, kfr, mot, sheet):
     if clip < MIN_CLIP_S - 1e-6:
         out.append(('warn', sid, f'{clip:.2f}s of clip is under the {MIN_CLIP_S:.1f} s an AI clip needs to settle '
                                  '(its start frames are dropped): hold the shot longer, or use a still'))
-    if (g.get('last_image') or g.get('last_keyframe')) and not E.last_image:
+    if g.get('last_image') and not E.last_image:
         out.append(('warn', sid, f'`last_image` is ignored by engine {E.name!r}: only '
                                  f'{", ".join(n for n, e in engines.ENGINES.items() if e.last_image)} pin an end frame'))
     if E.name == 'fastwan':
@@ -540,8 +548,13 @@ def lint(spec, formats=LAYOUT_FORMATS):
             why = _synth_problem(p)
             if why:
                 out.append(('error', 'audio', f'{name}: {why}'))
+            elif x.get('dur') is not None and 'dur=' in str(p):
+                out.append(('warn', 'audio', f'{name}: `dur:` is ignored: the source sets its own `dur=`'))
         elif p and spec.get('root') and not os.path.exists(resolve(spec, p)):
             out.append(('error', 'audio', f'{name}: missing file {p}'))
+        elif p and x.get('dur') is not None:
+            out.append(('warn', 'audio', f'{name}: `dur:` only sets the length of a `synth:` source; a file plays '
+                                         'as long as it is'))
     for i, d in enumerate(spec.get('dialogue') or []):   # a recorded line: the mix failed with a bare ffmpeg error
         w = d.get('wav') if isinstance(d, dict) else None
         if isinstance(w, str) and spec.get('root') and not os.path.exists(resolve(spec, w)):

@@ -419,11 +419,15 @@ def _build(path, formats, preview=False, force=False):
     src = lambda p: synth.resolve(p) if str(p).startswith('synth:') else S.resolve(spec, p)
     # ambience layers, never ducked. Played once from `at`: a synth bed without `dur=` lasts the episode (it was 4 s);
     # a file bed should be as long as the episode
-    bed_src = lambda p: (p + ('&' if '?' in p else '?') + f"dur={spec['duration']:.2f}"
-                         if str(p).startswith('synth:') and 'dur=' not in str(p) else p)
-    beds = [dict(x, src=bed_src(x['src'])) for x in a.get('beds') or []]
-    music = dict(a['music'], src=src(a['music']['src'])) if a.get('music') else None
-    sfx = [(src(x['src']), float(x.get('at', 0)), float(x.get('gain_db', 0))) for x in a.get('sfx', []) + beds]
+    # music too (a 4 s synth looped with a dip at every seam); an item's own `dur:` sets a synth's length
+    def syn(x, whole):
+        p, d = str(x['src']), x.get('dur') or (spec['duration'] if whole else None)
+        return p + ('&' if '?' in p else '?') + f'dur={float(d):.2f}' if p.startswith('synth:') and d and \
+            'dur=' not in p else x['src']
+    beds = [dict(x, src=syn(x, True)) for x in a.get('beds') or []]
+    music = dict(a['music'], src=src(syn(a['music'], True))) if a.get('music') else None
+    sfx = [(src(x['src']), float(x.get('at', 0)), float(x.get('gain_db', 0)))
+           for x in [dict(x, src=syn(x, False)) for x in a.get('sfx', [])] + beds]
     dlg = []
     for d in spec['dialogue']:
         if d.get('_wav'):

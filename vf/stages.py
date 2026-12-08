@@ -7,7 +7,7 @@ shot:
     keyframe_seed: 3           # pick a different still without changing the clip seed
     keyframe_reroll: 1         # new stills, same best-of-N / cast gate (picks.yaml sets it: vf pick, GUI Re-roll)
     motion: "prompt"           # what moves (image-to-video, vf.gen.video)
-    last_image / last_keyframe # optional end frame; `last_image: same` = end on the first frame
+    last_image: end.png        # optional end frame; `last_image: same` = end on the first frame
     seconds: 5                 # clip length (<= 5 s recommended)
     seed: 1
     upscale: 2                 # Real-ESRGAN factor before compositing (0 = off)
@@ -173,13 +173,16 @@ def keyframes(spec, formats, log=print):
         castmod.lock_keyframes(spec, locked, formats, log)
         for s in locked:
             s['gen'].pop('_cast_keys', None)
-    by_id = {s['id']: s for s in shots}
-    for s in shots:  # location/look reuse
-        src = s['gen'].get('image_from')
-        if src:
-            if src not in by_id or not by_id[src]['gen'].get('_image'):
-                raise ValueError(f"shot {s['id']}: image_from {src!r} is not a gen shot with a keyframe")
-            s['gen']['_image'] = by_id[src]['gen']['_image']
+    by_id = {str(s['id']): s for s in shots}
+    for s in shots:  # location/look reuse; `id: 1` and `image_from: "1"` match, a chain a -> b -> c resolves
+        src, seen = s['gen'].get('image_from'), set()
+        while src is not None and str(src) in by_id and str(src) not in seen and not by_id[str(src)]['gen'].get('_image'):
+            seen.add(str(src))
+            src = by_id[str(src)]['gen'].get('image_from')
+        if s['gen'].get('image_from') is not None:
+            if src is None or str(src) not in by_id or not by_id[str(src)]['gen'].get('_image'):
+                raise ValueError(f"shot {s['id']}: image_from {s['gen']['image_from']!r} is not a gen shot with a keyframe")
+            s['gen']['_image'] = by_id[str(src)]['gen']['_image']
     if lock and sheet:
         try:
             castmod.report(spec, log, clips=False)
