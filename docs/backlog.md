@@ -48,6 +48,10 @@ Newest decisions at the top of each section. Move an item to "Done" with its com
     STOPPED evidence promised; the first `vf status` after a terminal build was killed misses it (the next shows
     KILLED); MCP `job_status('pid N')` misses a killed terminal build; `vf.cmd` (VF_CWD) does not rebase
     `--entry NAME=path`; a runner killed by hand is labelled a thermal stop (orphan line says THERMAL KILL).
+  - Review 31k build LOWs: `vf build` checks the safe area of its formats only after voices and clips (vf lint
+    flags it earlier); `vf.mograph` draws `watermark: "false"` as text (a fix re-renders mograph intros once); rarer
+    layer values (`glow: orange` on a gradient) crash at render and unknown `fit` / `anim` / `blend` names are
+    ignored; `vf cut` warns "fitted with bars" for a finished intro of the same aspect at another size.
   - Other modules and tools still default `VF_AI_ROOT` to `C:\videoforge-ai` when the variable is unset (vf/config.py
     now picks `~/videoforge-ai` off Windows); `vf setup` writes the variable, so only an unset root differs.
 

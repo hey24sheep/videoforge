@@ -265,20 +265,37 @@ def layout(spec, formats=LAYOUT_FORMATS):
 
 # values the renderer converts with float() / a hex parse: a word there passed lint and failed in the render,
 # after the voices and AI clips (numbers may be keyframed: [[t, v], ...])
-_LAYER_NUM = ('opacity', 'rotate', 'zoom', 'focus', 'tint_amount', 'x', 'y')
-_LAYER_HEX = ('tint', 'top', 'bottom', 'shadows', 'highlights')
+_LAYER_NUM = ('opacity', 'rotate', 'zoom', 'tint_amount', 'x', 'y')   # a number or keyframes [[t, v], ...]
+_LAYER_PT = ('focus',)                                                 # [x, y] or keyframes [[t, [x, y]], ...]
+_LAYER_HEX = ('tint', 'top', 'bottom')
 _LOOK_NUM = ('exposure', 'bloom', 'bloom_threshold', 'vignette', 'grain', 'split', 'saturation', 'knee', 'black',
-             'contrast', 'lift', 'temp')
-_CAM_NUM = ('amount', 'start', 'end', 'handheld', 'blur', 'parallax', 'focus', 'zoom', 'roll', 'shake')
+             'contrast', 'lift', 'temp')                               # plain numbers (the grade is not keyframed)
+_CAM_NUM = ('amount', 'start', 'end', 'handheld', 'blur', 'parallax')
+_CAM_KF = ('zoom', 'roll', 'shake')
 _WM_NUM = ('size', 'opacity', 'margin')
 _HEXRE = re.compile(r'#?[0-9a-fA-F]{6}')
 
 
-def _num_ok(v):
-    """A number, or a list of them (a point, or keyframes [[t, v], ...])."""
-    if isinstance(v, list):
-        return all(_num_ok(x) for x in v)
+def _isnum(v):
     return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def _pt(v):
+    return isinstance(v, list) and len(v) == 2 and all(_isnum(x) for x in v)
+
+
+def _shape_ok(v, kind):
+    """kind 'num': a plain number; 'kf': a number or [[t, number], ...]; 'pt': [x, y] or [[t, [x, y]], ...]
+    (vf/spec.py kf)."""
+    one = _isnum if kind in ('num', 'kf') else _pt
+    if one(v):
+        return True
+    return kind != 'num' and isinstance(v, list) and bool(v) and all(
+        isinstance(k, list) and len(k) == 2 and _isnum(k[0]) and one(k[1]) for k in v)
+
+
+_SHAPE = dict(num='a number', kf='a number or keyframes [[t, value], ...]',
+              pt='a point [x, y] or keyframes [[t, [x, y]], ...]')
 
 
 def _value_problems(spec):
@@ -286,10 +303,22 @@ def _value_problems(spec):
     from .spec import FORMATS, resolve
     out = []
 
-    def nums(where, d, keys):
+    def nums(where, d, keys, kind='num'):
         for k in keys:
-            if isinstance(d, dict) and d.get(k) is not None and not _num_ok(d[k]):
-                out.append((where, f'`{k}` must be a number (or keyframes [[t, value], ...]), not {d[k]!r}'))
+            if isinstance(d, dict) and k in d and not _shape_ok(d[k], kind):
+                out.append((where, f'`{k}` must be {_SHAPE[kind]}, not {d[k]!r}'))
+
+    def font(where, d):
+        f = d.get('font') if isinstance(d, dict) else None
+        if f is None:
+            return
+        name = (spec.get('fonts') or {}).get(f, f)
+        try:
+            from .layers import _font
+            _font(str(name), 20)
+        except Exception:
+            out.append((where, f'font {f!r} cannot be found (a file in fonts/ or the system fonts, or one of '
+                               f"{', '.join(sorted(spec.get('fonts') or {}))})"))
 
     def hexes(where, d, keys):
         for k in keys:
@@ -311,21 +340,29 @@ def _value_problems(spec):
     def camera(where, c):
         if isinstance(c, dict):
             nums(where + ' camera', c, _CAM_NUM)
+            nums(where + ' camera', c, _CAM_KF, 'kf')
+            nums(where + ' camera', c, ('focus',), 'pt')
 
     look('look', spec.get('look'))
     camera('episode', spec.get('camera'))
     w = spec.get('watermark')
     if isinstance(w, dict):
         nums('watermark', w, _WM_NUM)
+        font('watermark', w)
     for s in spec['shots']:
         look(f"{s['id']} look", s.get('look'))
         camera(s['id'], s.get('camera'))
         for j, L in enumerate(s.get('layers') or []):
-            if not isinstance(L, dict) or L.get('type') == 'text':   # text layers: lint.layout reads them
+            if not isinstance(L, dict):
                 continue
             where = f"{s['id']} layer {j + 1} ({L.get('type')})"
             for v in [L] + [L.get(f) for f in FORMATS if isinstance(L.get(f), dict)]:
-                nums(where, v, _LAYER_NUM)
+                if L.get('type') == 'text':   # lint.layout reads the rest of a text layer
+                    nums(where, v, ('opacity', 'rotate'), 'kf')
+                    font(where, v)
+                    continue
+                nums(where, v, _LAYER_NUM, 'kf')
+                nums(where, v, _LAYER_PT, 'pt')
                 hexes(where, v, _LAYER_HEX)
                 for f in ('mask', 'depth'):
                     p = v.get(f)

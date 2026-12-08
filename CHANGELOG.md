@@ -1,6 +1,13 @@
 # videoforge changelog
 
 ## Unreleased
+- Review 31k (tenth scoring round). `vf lint` checks the shape of layer, camera, look and watermark values, not only
+  that they are numbers: `zoom: [1.0, 1.15]` or `opacity: [0.5, 1]` (a list where a number or keyframes go),
+  `focus: 0.5` (a point goes there), keyframed `look:` values (the grade is not keyframed). A text-layer or
+  watermark font that cannot be found is a lint error (it crashed the build after voices and clips). An explicit
+  `gain_db: null` / `at: null` in audio or dialogue, `dur: 2s`, `captions: 3` are named at load; `captions: true` is
+  the default captions and an empty `layers:` is no layers. `vf cut` names a mistyped `release: {intro_after: ...}`
+  before any build. No cache is re-made.
 - Review 31j (ninth scoring round). `vf lint` (and so the build, before voices and clips) stops on layer, look,
   camera and watermark values the renderer cannot read: a missing `mask` / `depth` file, a word where a number goes
   (`focus: 0.5`, `exposure: high`, `handheld: some`, `watermark: {size: small}`), a colour that is not `#rrggbb`

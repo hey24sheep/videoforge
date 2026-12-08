@@ -53,7 +53,12 @@ def _caps(x):
         return None
     if off(x):
         return {f: 'none' for f in ('yt', 'short', 'yt4k')}
-    return {f: x for f in ('yt', 'short', 'yt4k')} if isinstance(x, str) else x
+    if x is True:   # `captions: true` = the default styles
+        return None
+    if not isinstance(x, str):
+        raise ValueError(f'episode problems:\n  captions: must be a style (subtitle, shorts, none) or '
+                         f'{{format: style}}, not {x!r}')
+    return {f: x for f in ('yt', 'short', 'yt4k')}
 
 
 def _merge(a, b):
@@ -171,7 +176,16 @@ def load(episode_path):
         s = copy.deepcopy(s)
         s.setdefault('id', f'shot{i + 1:02d}')
         s['start'] = t
-        s['dur'] = float(s.get('dur', 0))
+        if s.get('layers', []) is None:   # `layers:` left empty
+            s['layers'] = []
+        elif not isinstance(s.get('layers', []), list):
+            problems.append(f"shot {s['id']}: layers must be a list")
+            s['layers'] = []
+        try:
+            s['dur'] = float(s.get('dur', 0))
+        except (TypeError, ValueError):
+            problems.append(f"shot {s['id']}: dur must be a number of seconds, not {s.get('dur')!r}")
+            s['dur'] = 1.0
         if s['dur'] <= 0:
             problems.append(f"shot {s['id']}: dur must be > 0")
         t += s['dur']
@@ -221,15 +235,16 @@ def load(episode_path):
             problems.append(f'{name}: needs `src:`')
         for k in ('at', 'gain_db', 'fade_in', 'fade_out', 'dur', 'start', 'duck_db'):   # `at: 1.5s` failed in the mix
             v = x.get(k) if isinstance(x, dict) else None
-            if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float))):
+            given = isinstance(x, dict) and k in x and (v is not None or k != 'dur')   # `gain_db: null` crashed the mix
+            if given and (isinstance(v, bool) or not isinstance(v, (int, float))):
                 problems.append(f'{name}: `{k}` must be a number (seconds / dB), not {v!r}')
     if a.get('lufs') is not None and (isinstance(a['lufs'], bool) or not isinstance(a['lufs'], (int, float))):
         problems.append(f"audio.lufs must be a number, not {a['lufs']!r}")
     for i, d in enumerate(spec['dialogue']):
-        if isinstance(d, dict) and d.get('gain_db') is not None and not _isnum(d['gain_db']):
+        if isinstance(d, dict) and 'gain_db' in d and not _isnum(d['gain_db']):
             problems.append(f"dialogue line {i + 1}: `gain_db` must be a number, not {d['gain_db']!r}")
     for who, v in (spec['voices'] or {}).items():
-        if isinstance(v, dict) and v.get('gain_db') is not None and not _isnum(v['gain_db']):
+        if isinstance(v, dict) and 'gain_db' in v and not _isnum(v['gain_db']):
             problems.append(f"voices.{who}: `gain_db` must be a number, not {v['gain_db']!r}")
     for s in spec['shots']:   # flash: [[t, strength], ...] (one flat pair crashed the render)
         fl = s.get('flash')

@@ -936,13 +936,13 @@ def test_lint_stops_layer_look_camera_values_the_render_cannot_read(tmp_path):
     sp = spec.load(_ep2(tmp_path, look=dict(exposure='high'), camera=dict(move='drift', handheld='some'),
                         watermark=dict(size='small'),
                         shots=[dict(id='s1', dur=2, look=dict(vignette='x'), layers=[
-                            dict(type='image', src='img.png', mask='nofile.png', focus=0.5, tint='blue'),
+                            dict(type='image', src='img.png', mask='nofile.png', focus=[0.5, 0.5], tint='blue'),
                             dict(type='image', src='img.png', depth='nodepth.png', zoom=[[0, 1.0], [2, 1.1]])])]))
     errs = ' | '.join(m for lvl, _, m in lint.lint(sp, formats=()) if lvl == 'error')
     for want in ('`exposure`', '`handheld`', '`size`', '`vignette`', 'missing mask file nofile.png',
                  'missing depth file nodepth.png', '`tint`'):
         assert want in errs, (want, errs)
-    assert '`focus`' not in errs and '`zoom`' not in errs   # a number and keyframes are fine
+    assert '`focus`' not in errs and '`zoom`' not in errs   # a point and keyframes are fine
     ok = spec.load(_ep2(tmp_path / 'ok', shots=[dict(id='s1', dur=2, layers=[
         dict(type='image', src='img.png', focus=[0.5, 0.4], tint='#336699', opacity=[[0, 0], [1, 1.0]])])]))
     assert not [m for m in lint.lint(ok, formats=()) if m[0] == 'error']
@@ -1006,3 +1006,58 @@ def test_mcp_job_stop_refuses_an_option_as_the_job(monkeypatch):
     fn = getattr(mcp_server.job_stop, 'fn', mcp_server.job_stop)
     r = fn('-h')
     assert r['ok'] is False and r['exit'] == 2
+
+
+def test_lint_checks_value_shapes_not_just_numbers(tmp_path):
+    from vf import lint, spec
+    sp = spec.load(_ep2(tmp_path, look=dict(exposure=[[0, 1], [1, 1.2]]), camera=dict(amount=[0.05, 0.1]),
+                        shots=[dict(id='s1', dur=2, layers=[
+                            dict(type='image', src='img.png', zoom=[1.0, 1.15], focus=0.5),
+                            dict(type='text', text='Hi', opacity=[0.5, 1])])]))
+    errs = ' | '.join(m for lvl, _, m in lint.lint(sp, formats=()) if lvl == 'error')
+    for want in ('`exposure`', '`amount`', '`zoom`', '`focus`', '`opacity`'):
+        assert want in errs, (want, errs)
+    ok = spec.load(_ep2(tmp_path / 'ok', camera=dict(zoom=[[0, 1.0], [2, 1.1]], focus=[[0, [0.5, 0.5]], [2, [0.4, 0.5]]]),
+                        shots=[dict(id='s1', dur=2, layers=[
+                            dict(type='image', src='img.png', zoom=[[0, 1.0], [2, 1.15]], focus=[[0, [0.5, 0.5]]]),
+                            dict(type='text', text='Hi', opacity=[[0, 0], [0.5, 1]])])]))
+    assert not [m for m in lint.lint(ok, formats=()) if m[0] == 'error' and '`' in m[2]]
+
+
+def test_lint_stops_a_font_that_cannot_be_found(tmp_path):
+    from vf import lint, spec
+    sp = spec.load(_ep2(tmp_path, watermark=dict(font='nofont-xyz.ttf'), shots=[dict(id='s1', dur=2, layers=[
+        dict(type='text', text='Hi', font='Imapct-typo.ttf')])]))
+    errs = [m for lvl, _, m in lint.lint(sp, formats=()) if lvl == 'error']
+    assert any("'Imapct-typo.ttf' cannot be found" in m for m in errs), errs
+    assert any("'nofont-xyz.ttf' cannot be found" in m for m in errs), errs
+    ok = spec.load(_ep2(tmp_path / 'ok', shots=[dict(id='s1', dur=2, layers=[dict(type='text', text='Hi', font='title')])]))
+    assert not [m for m in lint.lint(ok, formats=()) if m[0] == 'error' and 'cannot be found' in m[2]]
+
+
+def test_spec_names_null_audio_values_and_bad_shapes(tmp_path):
+    import pytest
+    from vf import spec
+    for i, ep in enumerate([dict(audio=dict(sfx=[dict(src='a.wav', at=None)])),
+                            dict(dialogue=[dict(who='n', at=0, text='Hi', gain_db=None)]),
+                            dict(captions=True, shots=[dict(id='s1', dur='2s')]),
+                            dict(captions=3)]):
+        with pytest.raises(ValueError) as e:
+            spec.load(_ep2(tmp_path / str(i), **ep))
+        assert 'episode problems' in str(e.value), str(e.value)
+    sp = spec.load(_ep2(tmp_path / 'ok', captions=True, shots=[dict(id='s1', dur=2, layers=None)]))
+    assert sp['shots'][0]['layers'] == [] and sp['captions']['short'] == 'shorts'
+
+
+def test_cut_names_a_mistyped_intro_after_before_any_build(tmp_path, monkeypatch):
+    import pytest, yaml
+    from vf import cut, ui
+    s = tmp_path / 'ser'
+    (s / 'ep01').mkdir(parents=True)
+    (s / 'series.yaml').write_text('{}')
+    (s / 'ep01' / 'episode.yaml').write_text(yaml.safe_dump(dict(shots=[dict(id='open', dur=2)],
+                                                                 release=dict(intro_after='opne'))))
+    monkeypatch.setattr(cut, '_build', lambda *a, **k: pytest.fail('built before the check'))
+    with pytest.raises(ui.UsageError) as e:
+        cut.cut(str(s / 'ep01' / 'episode.yaml'), log=lambda *a: None, formats=('short',))
+    assert "'opne'" in str(e.value)

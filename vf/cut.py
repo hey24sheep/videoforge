@@ -187,6 +187,10 @@ def cut(episode_yaml, skip_build=False, no_check=False, phone_mb=28.0, log=print
                  ('outro', se.get('outro') and os.path.join(sdir, se['outro']))):
         if p and not os.path.exists(p):   # before any build: the join failed on it after every format was built
             raise UsageError(f'the {k} file does not exist: {p} (series.yaml or release: {k}:, a path from the series folder)')
+    after0 = (ep.get('release') or {}).get('intro_after')   # a typo failed only after every part was built
+    ids = [str(x.get('id', f'shot{i + 1:02d}')) for i, x in enumerate(ep.get('shots') or []) if isinstance(x, dict)]
+    if after0 is not None and ids and str(after0) not in ids:
+        raise UsageError(f"release.intro_after: no shot {after0!r} in {episode_yaml} (shots: {', '.join(ids)})")
     custom = ep.get('watermark') if isinstance(ep.get('watermark'), (str, dict)) else None   # `watermark: {text: ..}`
     if (pre_intro or pre_outro) and (custom or ep.get('watermark', se.get('watermark', True)) in (False, None)
                                      or os.environ.get('VF_WATERMARK') == '0'):
