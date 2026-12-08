@@ -48,3 +48,21 @@ def test_caption_chunks_and_cuts():
     assert parts[0][1]['out'] == 0.0 and parts[1][1]['in'] == 0.0
     parts = captions._to_shots(spec, 1.0, 2.2, dict(text='x'))   # a 0.2 s orphan tail is dropped
     assert [s for s, _ in parts] == ['a'] and parts[0][1]['out'] > 0
+
+
+def test_lint_names_match_the_reference_doc():
+    """every transition and camera move docs/reference.md lists passes lint, and a list-valued type is reported"""
+    import re
+    from vf import camera, lint
+    doc = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'docs', 'reference.md'),
+               encoding='utf-8').read()
+    listed = re.search(r'transition: \{type: fade, dur: 0\.5\}\s+# ([\w |]+)', doc).group(1).split(' | ')
+    assert set(listed) == set(lint.TRANSITIONS)
+    for t in listed:
+        assert not _has(_spec([_shot(extra=dict(transition=dict(type=t, dur=0.5)))]), 'is unknown')
+    moves = re.search(r'# moves: ([^\n]+)\n\s+#\s+([^;]+);', doc)
+    words = (moves.group(1) + ' ' + moves.group(2)).split()
+    names = {w for x in words for w in ([x] if '/' not in x else
+             [x.split('/')[0]] + [x.split('_')[0] + '_' + y for y in x.split('_', 1)[1].split('/')[1:]])}
+    assert names == set(camera.MOVES)
+    assert _has(_spec([_shot(extra=dict(layers=[dict(type=['gradient'])]))]), "layer type ['gradient']", level='error')

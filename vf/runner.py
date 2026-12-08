@@ -218,7 +218,7 @@ def doctor_rows(gpu_probe=True):
             item(need, True, f'import {mod}')
         except Exception as e:
             item(need, False, f'import {mod}', str(e)[:70],
-                 pip if mod != 'cupy' else 'pip install -e ".[gpu]" (cupy-cuda12x; without it the compositor uses NumPy: ~19x slower)')
+                 pip if mod != 'cupy' else 'pip install -e ".[gpu]" (cupy-cuda12x; without it the compositor uses NumPy: ~70x slower)')
     for exe in ('ffmpeg', 'ffprobe'):
         item('core', shutil.which(exe), exe, shutil.which(exe) or 'not on PATH', 'install ffmpeg 7+ and put it on PATH')
     free = shutil.disk_usage(ROOT).free / 2 ** 30

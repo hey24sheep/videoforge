@@ -235,7 +235,7 @@ def layout(spec, formats=LAYOUT_FORMATS):
     return out
 
 
-TRANSITIONS = ('fade', 'dip', 'dip_white', 'flash')   # vf/render.py scene(); any other type renders as a hard cut
+TRANSITIONS = ('cut', 'fade', 'dip', 'dip_white', 'flash')   # vf/render.py scene(); `cut` (or any other) cuts hard
 
 
 def _render_names(spec, s):
@@ -245,13 +245,14 @@ def _render_names(spec, s):
     out, sid = [], s['id']
     for L in s.get('layers') or []:
         t = L.get('type') if isinstance(L, dict) else None
-        if t not in layers.DRAW:
+        if not isinstance(t, str) or t not in layers.DRAW:
             out.append(('error', sid, f'layer type {t!r} is unknown; one of ' + ', '.join(sorted(layers.DRAW))))
     cam = camera.settings(spec, s) or {}
-    if (cam.get('move', 'none') or 'none') not in camera.MOVES:
+    mv = cam.get('move', 'none') or 'none'
+    if not isinstance(mv, str) or mv not in camera.MOVES:
         out.append(('error', sid, f"camera move {cam['move']!r} is unknown; one of " + ', '.join(camera.MOVES)))
     tr = s.get('transition')
-    if isinstance(tr, dict) and tr.get('type', 'fade') not in TRANSITIONS:
+    if isinstance(tr, dict) and (not isinstance(tr.get('type', 'fade'), str) or tr.get('type', 'fade') not in TRANSITIONS):
         out.append(('error', sid, f"transition type {tr['type']!r} is unknown (it would render as a hard cut); "
                                   'one of ' + ', '.join(TRANSITIONS)))
     return out

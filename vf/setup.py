@@ -269,7 +269,7 @@ def capabilities(m, doc):
         'vf doctor shows the missing part and its fix')
     gpu_c = core and ok.get('import cupy', False) and bool(nv)
     row('GPU compositing (fast renders)', 'yes' if gpu_c else 'no',
-        f'{nv[0]["name"]} + CuPy' if gpu_c else ('no NVIDIA GPU: renders run on the CPU (~19x slower)' if not nv
+        f'{nv[0]["name"]} + CuPy' if gpu_c else ('no NVIDIA GPU: renders run on the CPU (~70x slower)' if not nv
                                                  else 'CuPy is not installed'),
         'pip install -e ".[gpu]"' if nv else 'an NVIDIA card is needed for GPU compositing')
     nvenc = ok.get('NVENC encoder') or m['encoders'].get('h264_nvenc')

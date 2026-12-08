@@ -309,7 +309,7 @@ def build(path, formats, preview=False, force=False):
     formats = check_formats(formats)
     from . import gpu as _gpu
     if not _gpu.GPU:   # say it before 10+ minutes of silence (measured: demo 60 s preview = 701 s on CPU)
-        print('note: no CuPy/NVIDIA GPU, so the compositor runs on the CPU: ~12 s of work per second of video for a '
+        print('note: no CuPy/NVIDIA GPU, so the compositor runs on the CPU: ~10.5 s of work per second of video for a '
               'preview, more for a final (vf doctor shows why)', flush=True)
     from .proc import job_guard
     mine = _register_build(path, formats, preview)
