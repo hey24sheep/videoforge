@@ -31,29 +31,22 @@ then has to generate the take again.
 - A record whose `raw` is absolute or points outside the cache root is ignored.
 - A record without `raw` is ignored.
 
-## C2. FastWan keyframe latent, memo-cached (CPU path)
+## C2. FastWan keyframe latent cache: measured, not built
 
-**Gap.** `fastwan_batch.py` VAE-encodes the keyframe for every job, and every setting (tiny included) encodes with
-the full VAE. A re-roll encodes the same image at the same size again.
+Measured on 2026-12-08 on this repo's CPU benchmark machine (Xeon, 4 threads with AMX, `gencpu` venv):
 
-**Fix.** Add `fastwan_cond(image, w, h)` with `@memo('global', version=...)`, like `fastwan_prompt_emb`.
-- Memo keys the image by content and the normalised code, which covers `_load_image`: resize mode, cover-crop.
-- The version adds the snapped size, the encode dtype actually used (bf16 for tiny and bf16, fp32 for fp32), DEVICE
-  and the model repo or revision. The revision also covers latents mean and std.
-- The value is the normalised fp32 `cond`, stored as `.npy`. It round-trips exactly.
+| Step | Time |
+|---|---|
+| Encode one 480x832 keyframe, full bf16 VAE | 5.3 s, 4.9 s warm |
+| Load the full VAE | 2.3 s, 0.7 s warm |
 
-When every job's cond is cached and the decode is tiny, the full VAE is not loaded at all. Mean and std are then read
-from its config.
+A whole clip takes about 125 s (3 steps of about 40 s each, then the decode), so a cached cond would save about 5-7 s
+per re-roll: 4-5 %.
 
-**Expected saving.** About tens of seconds per job on CPU. This is an estimate; it is measured first on one 480x832
-keyframe with the default (tiny), and that run needs the owner's OK because CPU runs are slow.
-
-**Tests (CPU, no torch).**
-- A pure helper receives a fake encoder. The first call encodes; the second does not.
-- The key changes with w, h, dtype and device.
-- tiny and bf16 share one entry.
-
-K6 is out of scope: it encodes inside diffusers.
+Editing `vf/gen/fastwan_batch.py` changes the key of every fastwan clip, which is keyed by the normalised file text.
+Each cached clip would then be made once more, at about 2 min each, so a clip needs about 20 re-rolls to repay its
+own re-make. Not built. Revisit only if a change that re-keys the fastwan clips anyway is made: the cache can ride
+along then for free.
 
 ## L. Learning from past takes: part of `vf tune`
 

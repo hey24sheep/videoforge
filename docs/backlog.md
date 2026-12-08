@@ -9,8 +9,6 @@ Newest decisions at the top of each section. Move an item to "Done" with its com
 - **Smart harness** ([design](design/smart-harness.md)). P0-P4 and P6 done (see Done). Next: P5 expensive fixes +
   post-render loop (re-roll with fixed prompt suffixes, engine escalation opt-in per series AND asked before each
   switch, lip-sync redo, `vf check --fix`, `vf cut --heal N`, `vf build --heal MODE`), P7 GPU model checks.
-- **Caching + lessons** ([design](design/caching-lessons.md)): C1 and L done (see Done). Next: C2 FastWan
-  keyframe-latent cache (`@memo` `fastwan_cond`; measure the saving on CPU first, ask before the long run).
 - **Review loop**: independent adversarial rescore until every area scores above 9, then fast-forward `main`.
 
 ## Done
@@ -67,6 +65,8 @@ Newest decisions at the top of each section. Move an item to "Done" with its com
 
 ## Ideas (not scheduled)
 
+- FastWan keyframe-latent cache (caching C2): measured at 4-5 % per re-roll, not worth re-making every cached
+  fastwan clip; add it only together with another change that re-keys those clips.
 - Partial regeneration (caching C3): re-make only the bad window of a take from the last good frame (Wan2.2
   `last_image`); prototype on the GPU PC first, no vf/ code until the seam is invisible.
 - Park the gen worker between jobs instead of stopping it (saves model reloads; needs a RAM-safety measurement).
