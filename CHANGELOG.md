@@ -1,6 +1,8 @@
 # videoforge changelog
 
 ## Unreleased
+- CPU renders are bit-identical run to run: CPU (libx264) segments drop the VBV bitrate cap, which made each encode
+  of the same frames differ. vf/enc.py is part of the render key, so segments re-render once.
 - CPU AI video: `gen: {engine: fastwan}` animates a shot's still with FastWan2.2-TI2V-5B (FastVideo, Apache-2.0, 3-step
   DMD) on the CPU in bf16, no NVIDIA GPU needed: ~2 min of denoising plus ~6.5 min of VAE decode per 2 s clip at
   480x832 on 4 Xeon threads with AMX (`VF_FASTWAN_DEVICE`, `VF_FASTWAN_VAE`; both part of the clip key). Measurements

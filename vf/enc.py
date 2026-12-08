@@ -38,7 +38,10 @@ def master(W, H, fps, cq=18, preset='p4'):
     if nvenc():
         return (['-c:v', 'h264_nvenc', '-preset', preset, '-tune', 'hq', '-rc', 'vbr', '-cq', str(cq), '-b:v', '0']
                 + rate + color + vui)
-    return ['-c:v', 'libx264', '-preset', 'medium', '-crf', str(cq), '-pix_fmt', 'yuv420p'] + rate + color + vui
+    # no VBV cap on libx264: with any threading (frame or sliced) it made a different file from the same frames each
+    # run (measured 2026-12-08); plain CRF is deterministic
+    return (['-c:v', 'libx264', '-preset', 'medium', '-crf', str(cq), '-pix_fmt', 'yuv420p', '-g', str(fps * 2)]
+            + color + vui)
 
 
 def intermediate():
