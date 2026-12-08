@@ -305,8 +305,9 @@ def capabilities(m, doc):
     return rows
 
 
-DERIVED = [('VF_GEN_PYTHON', ('tools', 'envs', 'gen', 'Scripts', 'python.exe')),
-           ('VF_TTS_PYTHON', ('tools', 'envs', 'tts', 'Scripts', 'python.exe')),
+_PY = ('Scripts', 'python.exe') if os.name == 'nt' else ('bin', 'python')
+DERIVED = [('VF_GEN_PYTHON', ('tools', 'envs', 'gen') + _PY),
+           ('VF_TTS_PYTHON', ('tools', 'envs', 'tts') + _PY),
            ('VF_HF_HOME', ('models', 'hf')), ('VF_RIFE', ('tools', 'rife')), ('VF_ESRGAN', ('tools', 'esrgan'))]
 
 

@@ -19,10 +19,11 @@ Licences: InfiniteTalk + Wan2.1 Apache-2.0; Wan2GP runner = WanGP Community Lice
 """
 import hashlib, json, math, os, subprocess, time
 _AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (docs/setup.md: Configuration)
+from . import venvs as _venvs
 import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-TALK_PY = os.path.join(_AI, 'tools', 'envs', 'talk', 'Scripts', 'python.exe')
+TALK_PY = _venvs.python('talk')
 from .fhash import cache_dir as _cache_dir
 
 

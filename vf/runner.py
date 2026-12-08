@@ -223,18 +223,20 @@ def doctor_rows(gpu_probe=True):
     try:
         from .gen.bridge import GEN_PY
     except Exception:
-        GEN_PY = os.path.join(_AI, 'tools', 'envs', 'gen', 'Scripts', 'python.exe')
+        from .venvs import python as _vpy
+        GEN_PY = _vpy('gen')
     from .checks import TALK_PY
+    from .venvs import python as _venv_py
     venv = lambda k: ((f'powershell -ExecutionPolicy Bypass -File setup\\install.ps1 -AiRoot {_AI} '
                        f'(by hand: docs/setup.md step 3)') if os.name == 'nt' else
                       '')   # the OS row above already says why
     item('ai', os.name == 'nt', 'Windows 10/11', f'{sys.platform}', 'the AI venvs, NVENC paths and tools are Windows '
          'builds: on Linux/macOS vf lints, renders (CPU) and runs the GUI, but not the AI stages')
     for k, p_, opt in (('gen', GEN_PY, False),
-                       ('tts', os.environ.get('VF_TTS_PYTHON', os.path.join(_AI, 'tools', 'envs', 'tts', 'Scripts', 'python.exe')), False),
+                       ('tts', _venv_py('tts'), False),
                        ('talk', TALK_PY, False),
-                       ('music', os.path.join(_AI, 'tools', 'envs', 'music', 'Scripts', 'python.exe'), True),
-                       ('judge', os.path.join(_AI, 'tools', 'envs', 'judge', 'Scripts', 'python.exe'), True)):
+                       ('music', _venv_py('music'), True),
+                       ('judge', _venv_py('judge'), True)):
         item('ai', p_ and os.path.exists(p_), f'{k} venv', p_, venv(k), optional=opt)
     models = os.environ.get('VF_HF_HOME', os.path.join(_AI, 'models', 'hf'))
     item('ai', os.path.isdir(models), 'model folder', models,

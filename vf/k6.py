@@ -12,10 +12,11 @@ shot gen options: hires, steps, lipsync: {engine: musetalk|latentsync, mask: lip
 """
 import hashlib, json, os, shutil, subprocess, tempfile, time
 _AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (docs/setup.md: Configuration)
+from . import venvs as _venvs
 import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-GEN_PY = os.path.join(_AI, 'tools', 'envs', 'gen', 'Scripts', 'python.exe')
+GEN_PY = _venvs.python('gen')
 K6_VERSION = 'k6lite-distill|fp8|sage1|vae-tiled-cap6.5|prelift2|v3'  # full VAE decode (TAEHV gave blocky skin)
 # Precision of the DiT (part of the clip key). bf16 (default), block-offloaded, is faster than the fp8-stored resident
 # DiT (13.3 vs 16.9 s/step: layerwise fp8 casting costs more than streaming) and is the model's own precision
@@ -27,12 +28,15 @@ SIZE = {False: (384, 672), True: (480, 864)}  # portrait (W, H); landscape swaps
 # (QC, start trim, lip-sync, finishing) is shared. ~32 s/clip at 480x832, sharper faces.
 WAN_SIZE = (480, 832)
 WAN_VERSION = 'wan22-ti2v5b-fast|v1'
+# `gen: {engine: fastwan}`: FastWan2.2-TI2V-5B, 3-step DMD (vf/gen/fastwan_batch.py, gen venv): the CPU engine.
+FASTWAN_SIZE = (480, 832)
+FASTWAN_VERSION = 'fastwan22-ti2v5b-dmd3|v1'
 # `gen: {engine: ltx}`: LTX-2.5 distilled 22B int8 through WanGP (vf/gen/ltx_batch.py, talk venv) makes the raw clip.
 # Blind A/B on 5 hard shots (hands, walk, pour, grab, face), same keyframes: LTX 5.4 vs K6 3.0 mean critic
 # score, LTX won 4 of 5; ~47 s/clip vs ~78 s. Sizes are multiples of 64 (LTX snaps others down).
 LTX_SIZE = tuple(int(x) for x in os.environ.get('VF_LTX_SIZE', '384x704').split('x'))
 LTX_VERSION = 'ltx25-22b-distilled|int8|8step|v1'
-TALK_PY = os.path.join(_AI, 'tools', 'envs', 'talk', 'Scripts', 'python.exe')
+TALK_PY = _venvs.python('talk')
 # `gen: {engine: wan22}`: Wan2.2-I2V-A14B (Apache-2.0) through WanGP (vf/gen/ltx_batch.py, talk venv): int8 quanto
 # high + low experts, fused int8 kernels, SageAttention 2, profile-4 weight streaming, one model load per batch, and the
 # lightx2v Lightning Seko-V1 4-step LoRAs (high on phase 1, low on phase 2, guidance 1, shift 5, switch at 900 = the

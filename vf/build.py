@@ -85,6 +85,15 @@ def concat(parts, wav, out):
         os.unlink(lst.name)
 
 
+
+def render_jobs():
+    """Shots rendered at once: VF_RENDER_JOBS, else 1 (the GPU compositor keeps one stream busy)."""
+    try:
+        return max(1, int(os.environ.get('VF_RENDER_JOBS') or 1))
+    except ValueError:
+        return 1
+
+
 def _record_manifest(spec, results, wav, preview=False):
     """Remember every cache file the latest build of each format read or wrote (vf/gc.py keeps exactly these).
     Keyed per format AND preview/full (a preview build used to overwrite the full build's entry, so `vf clean` then
@@ -402,17 +411,34 @@ def _build(path, formats, preview=False, force=False):
         t = time.time()
         parts, fresh = [], 0
         from . import ui
+        seg = lambda i: render_segment(shot_key(spec, i, fmt), i, fmt, fps, scale, code, shot_deps(spec, i),
+                                       _spec=spec, _qc=q)
+        nj = render_jobs()
         with ui.progress(len(spec['shots']), f'render {fmt}') as step:
-            for i, shot in enumerate(spec['shots']):
+            if nj == 1:
+                for i, shot in enumerate(spec['shots']):
+                    before = memo.STATS['miss']
+                    ts = time.time()
+                    p = seg(i)
+                    if memo.STATS['miss'] > before:
+                        fresh += 1
+                        print(f'  {fmt} {shot["id"]}: rendered {shot["dur"]:.1f}s in {time.time() - ts:.1f}s')
+                    parts.append(p)
+                    step(note=shot['id'])
+            else:   # CPU compositing: shots render side by side (each segment is its own cached file)
+                from concurrent.futures import ThreadPoolExecutor
+
+                def timed(i):
+                    ts = time.time()
+                    return seg(i), time.time() - ts
                 before = memo.STATS['miss']
-                ts = time.time()
-                p = render_segment(shot_key(spec, i, fmt), i, fmt, fps, scale, code, shot_deps(spec, i),
-                                   _spec=spec, _qc=q)
-                if memo.STATS['miss'] > before:
-                    fresh += 1
-                    print(f'  {fmt} {shot["id"]}: rendered {shot["dur"]:.1f}s in {time.time() - ts:.1f}s')
-                parts.append(p)
-                step(note=shot['id'])
+                with ThreadPoolExecutor(nj) as ex:
+                    for shot, (p, dt) in zip(spec['shots'], ex.map(timed, range(len(spec['shots'])))):
+                        if dt > 0.5:   # a cache hit takes milliseconds
+                            print(f'  {fmt} {shot["id"]}: rendered {shot["dur"]:.1f}s in {dt:.1f}s')
+                        parts.append(p)
+                        step(note=shot['id'])
+                fresh = memo.STATS['miss'] - before
         items = q.report(outdir, parts)
         errs = [i for i in items if i['severity'] == 'error']
         for it in items[:12]:

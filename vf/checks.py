@@ -23,13 +23,14 @@ script-qa: Qwen3.5-9B answers a yes/no rubric about each script (vf/gen/scriptqa
 """
 import glob, json, os, subprocess, sys, tempfile
 _AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (docs/setup.md: Configuration)
+from . import venvs as _venvs
 
 import numpy as np
 import yaml
 
 GATES = dict(dip_drop=0.18, dip_frames=14, frozen_run=6, frozen_diff=0.03, sync_frames=4, sync_conf=4.0,
              script_margin=0.25, silent_mouth_ms=100)
-TALK_PY = os.path.join(_AI, 'tools', 'envs', 'talk', 'Scripts', 'python.exe')
+TALK_PY = _venvs.python('talk')
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 

@@ -26,7 +26,8 @@ _AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs,
 
 
 def _venv(name):
-    return os.path.join(_AI, 'tools', 'envs', name, 'Scripts', 'python.exe')
+    from .venvs import python
+    return python(name)
 
 
 def _run(py, args):

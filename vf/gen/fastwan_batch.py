@@ -1,0 +1,137 @@
+"""Image-to-video (or text-to-video) with FastWan2.2-TI2V-5B, a 3-step DMD distill of Wan2.2-TI2V-5B (FastVideo,
+Apache-2.0). Made for machines without an NVIDIA GPU: it runs on the CPU in bf16 (fast on CPUs with AMX / AVX-512
+bf16). Called by vf/k6.py for shots with `gen: {engine: fastwan}`; the parent holds the GPU lock, so this child must
+not take it.
+
+    <gen venv python> -m vf.gen.fastwan_batch jobs.json
+
+jobs.json: [{image, prompt, seed, frames, width, height, out}]. `image` may be empty: text-to-video. Prints one JSON
+line per clip: {"i", "ok", "out", "seconds", "frames"} or {"i", "ok": false, "error"}.
+Frames are rounded up to 4k+1; width and height are snapped down to multiples of 32.
+Settings (part of the clip key, vf/engines.py): VF_FASTWAN_DEVICE cpu (default) | cuda (needs ~12 GB VRAM: the 5B
+model is not offloaded), VF_FASTWAN_VAE bf16 (default) | fp32. VF_FASTWAN_THREADS sets the CPU threads (default all).
+The first run downloads the model (~23 GB) into VF_HF_HOME.
+Measured 2026-12-07 (Xeon, 4 threads with AMX, 15 GB RAM, no GPU): 480x832, 49 frames: 3 steps ~40 s each, VAE decode
+fp32 660 s; peak RSS ~3.6 GB (the weights are memory-mapped).
+"""
+import gc, json, math, os, subprocess, sys, time
+from pathlib import Path
+
+REPO = 'FastVideo/FastWan2.2-TI2V-5B-FullAttn-Diffusers'
+SIGMAS = (1.0, 0.757, 0.522)      # the model's DMD denoising steps (timesteps 1000, 757, 522)
+DEVICE = os.environ.get('VF_FASTWAN_DEVICE', 'cpu')
+VAE_DTYPE = os.environ.get('VF_FASTWAN_VAE', 'bf16')
+
+
+def frames_4k1(n):
+    """Wan needs 4k+1 frames: round up."""
+    n = max(1, int(n))
+    return 4 * math.ceil((n - 1) / 4) + 1
+
+
+def snap32(x):
+    return max(32, int(x) // 32 * 32)
+
+
+def _log(s):
+    print(s, file=sys.stderr, flush=True)
+
+
+def _load_image(path, w, h):
+    """The keyframe, scaled to cover w x h and centre-cropped."""
+    from PIL import Image
+    im = Image.open(path).convert('RGB')
+    s = max(w / im.width, h / im.height)
+    im = im.resize((max(w, round(im.width * s)), max(h, round(im.height * s))), Image.LANCZOS)
+    l, t = (im.width - w) // 2, (im.height - h) // 2
+    return im.crop((l, t, l + w, t + h))
+
+
+def _write_mp4(frames, out, fps=24):
+    """frames: uint8 [N, H, W, 3] -> near-lossless H.264 for the finishing chain."""
+    n, h, w, _ = frames.shape
+    p = subprocess.Popen(['ffmpeg', '-y', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{w}x{h}',
+                          '-r', str(fps), '-i', '-', '-c:v', 'libx264', '-crf', '12', '-preset', 'fast',
+                          '-pix_fmt', 'yuv420p', out], stdin=subprocess.PIPE)
+    p.stdin.write(frames.tobytes())
+    p.stdin.close()
+    if p.wait():
+        raise RuntimeError(f'ffmpeg exited {p.returncode}')
+
+
+def main():
+    jobs = json.load(open(sys.argv[1]))
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from vf import thermal
+    import numpy as np
+    import torch
+    torch.set_num_threads(int(os.environ.get('VF_FASTWAN_THREADS') or os.cpu_count() or 4))
+    from huggingface_hub import snapshot_download
+    from diffusers import AutoencoderKLWan, WanTransformer3DModel
+    from transformers import AutoTokenizer, UMT5EncoderModel
+    dev = torch.device(DEVICE)
+    vdt = torch.bfloat16 if VAE_DTYPE == 'bf16' else torch.float32
+    M = snapshot_download(REPO)
+
+    # 1. every prompt through the text encoder (~11 GB in bf16), then free it before the DiT loads
+    t = time.time()
+    tok = AutoTokenizer.from_pretrained(M, subfolder='tokenizer')
+    te = UMT5EncoderModel.from_pretrained(M, subfolder='text_encoder', torch_dtype=torch.bfloat16).to(dev)
+    embs = []
+    with torch.no_grad():
+        for j in jobs:
+            ids = tok([j['prompt']], padding='max_length', max_length=512, truncation=True, return_tensors='pt')
+            e = te(ids.input_ids.to(dev), attention_mask=ids.attention_mask.to(dev)).last_hidden_state
+            e[:, int(ids.attention_mask.sum()):] = 0
+            embs.append(e.to(torch.bfloat16))
+    del te
+    gc.collect()
+    _log(f'[fastwan] {len(jobs)} prompt(s) encoded in {time.time() - t:.0f}s on {DEVICE}')
+
+    vae = AutoencoderKLWan.from_pretrained(M, subfolder='vae', torch_dtype=vdt).to(dev)
+    mean = torch.tensor(vae.config.latents_mean).view(1, -1, 1, 1, 1).to(dev)
+    std = torch.tensor(vae.config.latents_std).view(1, -1, 1, 1, 1).to(dev)
+    tr = WanTransformer3DModel.from_pretrained(M, subfolder='transformer', torch_dtype=torch.bfloat16).to(dev)
+    zc = tr.config.in_channels
+
+    for i, j in enumerate(jobs):
+        thermal.wait_cool(log=_log, what=f'fastwan clip {i + 1}')
+        t0 = time.time()
+        try:
+            w, h, n = snap32(j['width']), snap32(j['height']), frames_4k1(j['frames'])
+            lf, lh, lw = (n - 1) // 4 + 1, h // 16, w // 16
+            g = torch.Generator().manual_seed(int(j['seed']))
+            mask = torch.ones(1, 1, lf, lh, lw, device=dev)
+            cond = None
+            if j.get('image'):
+                im = np.asarray(_load_image(j['image'], w, h))
+                x = (torch.from_numpy(im).permute(2, 0, 1)[None, :, None].float() / 127.5 - 1).to(dev, vdt)
+                with torch.no_grad():
+                    cond = (vae.encode(x).latent_dist.mode().float() - mean) / std
+                mask[:, :, 0] = 0          # frame 0 is the keyframe: kept as is, timestep 0
+            x0 = None
+            for k, s in enumerate(SIGMAS):
+                noise = torch.randn(1, zc, lf, lh, lw, generator=g).to(dev)
+                xt = noise if x0 is None else (1 - s) * x0 + s * noise
+                if cond is not None:
+                    xt = (1 - mask) * cond + mask * xt
+                ts = (mask[0, 0][:, ::2, ::2] * (s * 1000)).flatten()[None]
+                with torch.no_grad():
+                    v = tr(hidden_states=xt.to(torch.bfloat16), timestep=ts, encoder_hidden_states=embs[i],
+                           return_dict=False)[0].float()
+                x0 = xt - s * v            # flow prediction: v = noise - x0
+                if cond is not None:
+                    x0 = (1 - mask) * cond + mask * x0
+                _log(f'[fastwan] clip {i + 1} step {k + 1}/{len(SIGMAS)} {time.time() - t0:.0f}s')
+            with torch.no_grad():
+                vid = vae.decode((x0 * std + mean).to(vdt)).sample.float()
+            fr = ((vid[0].clamp(-1, 1) + 1) * 127.5).round().byte().permute(1, 2, 3, 0).cpu().numpy()
+            _write_mp4(fr, j['out'])
+            print(json.dumps(dict(i=i, ok=True, out=j['out'], seconds=round(time.time() - t0, 1), frames=n)),
+                  flush=True)
+        except Exception as e:
+            print(json.dumps(dict(i=i, ok=False, error=f'{type(e).__name__}: {e}')), flush=True)
+
+
+if __name__ == '__main__':
+    main()

@@ -14,10 +14,11 @@ instead of once per call. `persistent=False` (or VF_GEN_PERSIST=0) runs a one-sh
 """
 import json, os, socket, subprocess, sys, tempfile, time
 _AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (docs/setup.md: Configuration)
+from .. import venvs as _venvs
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-GEN_PY = os.environ.get('VF_GEN_PYTHON', os.path.join(_AI, 'tools', 'envs', 'gen', 'Scripts', 'python.exe'))
-TTS_PY = os.environ.get('VF_TTS_PYTHON', os.path.join(_AI, 'tools', 'envs', 'tts', 'Scripts', 'python.exe'))
+GEN_PY = _venvs.python('gen')
+TTS_PY = _venvs.python('tts')
 # modules that live in another venv run as one-shot children of that venv (the persistent worker is the gen venv)
 OTHER_PY = {'tts': TTS_PY, 'delivery': TTS_PY}   # delivery: speech models live in the tts venv
 HF_HOME = os.environ.get('VF_HF_HOME', os.path.join(_AI, 'models', 'hf'))

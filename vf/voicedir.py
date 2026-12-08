@@ -26,12 +26,10 @@ Cached per line in cache/voicedir/<key>.wav (+ .json with the scores of every ta
 """
 import hashlib, json, os, time
 _AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (docs/setup.md: Configuration)
+from . import venvs as _venvs
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ENVS = os.path.join(_AI, 'tools', 'envs')
-PY = {'voice': os.path.join(ENVS, 'voice', 'Scripts', 'python.exe'),
-      'tts': os.path.join(ENVS, 'tts', 'Scripts', 'python.exe'),
-      'judge': os.path.join(ENVS, 'judge', 'Scripts', 'python.exe')}
+PY = {k: _venvs.python(k) for k in ('voice', 'tts', 'judge')}
 from .fhash import cache_dir as _cache_dir
 
 

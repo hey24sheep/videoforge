@@ -5,9 +5,10 @@
 Usage: python -m vf.k6_hq plan.json   plan = [{name, src, speed?, wav?, offset?}]; writes clips_k6/<name>_hq.mp4"""
 import json, os, subprocess, sys, time
 _AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (docs/setup.md: Configuration)
+from . import venvs as _venvs
 from .interp import retime, target_fps
 
-GEN_PY = os.path.join(_AI, 'tools', 'envs', 'gen', 'Scripts', 'python.exe')
+GEN_PY = _venvs.python('gen')
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 W, H = 1536, 2688
 

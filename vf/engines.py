@@ -70,6 +70,9 @@ ENGINES = {e.name: e for e in (
     Engine('wan22', 'Wan 2.2 I2V A14B (WanGP int8)', _k6.WAN22_VERSION, 'batch', 'talk', 'vf.gen.ltx_batch', 16,
            size=_k6.WAN22_SIZE, last_image=True,
            extra=dict(model='i2v_2_2', round=4, fps=16, wgp=_k6._WAN22_WGP)),
+    # runs on the CPU by default (no NVIDIA GPU needed); sizes snap down to multiples of 32
+    Engine('fastwan', 'FastWan 2.2 TI2V 5B (3-step, CPU)', _k6.FASTWAN_VERSION, 'batch', 'gen', 'vf.gen.fastwan_batch',
+           24, size=_k6.FASTWAN_SIZE, env=(('device', 'VF_FASTWAN_DEVICE', 'cpu'), ('vae', 'VF_FASTWAN_VAE', 'bf16'))),
 )}
 
 
