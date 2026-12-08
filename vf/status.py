@@ -45,6 +45,7 @@ def _pid_alive(pid, since=None):
 def _term_name(b):
     """`<cmd>_<series>_<ep>` of a terminal process record (the same names jobs get)."""
     ep = b.get('episode')
+    ep = ep if not ep or not os.path.isdir(ep) else os.path.join(ep, 'episode.yaml')   # `vf run series/demo/ep01`
     parts = os.path.normpath(ep).split(os.sep)[-3:-1] if ep else []
     return '_'.join([b.get('cmd') or 'build'] + parts)
 
@@ -282,9 +283,14 @@ def _join_pid(argv):
 
 
 def _shell(key):
-    """A terminal build (vf status shows `pid N`) named by its pid, or None."""
+    """A running terminal build named by its pid (vf status shows `pid N`), or by its name (`build_demo_ep01`, `ep01`):
+    a live terminal build wins over an older job record of the same episode. None otherwise."""
     k = key.replace('pid', '').strip()
-    return next((b for b in _shell_builds() if k.isdigit() and str(b['pid']) == k), None)
+    builds = _shell_builds()
+    if k.isdigit():
+        return next((b for b in builds if str(b['pid']) == k), None)
+    jw = _jobwatch()
+    return next((b for b in builds if key and jw.match_id(key, _term_name(b))), None)
 
 
 def _find(jw, key, hours=48, need_alive=False, newest=False):

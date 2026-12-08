@@ -676,3 +676,27 @@ def test_lint_warns_on_a_transition_longer_than_its_shot(tmp_path):
     ep = tmp_path / 'episode.yaml'
     ep.write_text('shots:\n- {id: a, dur: 2}\n- {id: b, dur: 1, transition: {type: fade, dur: 3}}\n')
     assert any('cut off part way' in m for _, _, m in lint.lint(spec.load(str(ep))))
+
+
+def test_a_running_terminal_build_answers_to_its_episode_name(monkeypatch, tmp_path):
+    from vf import status
+    ep = tmp_path / 'series' / 'demo' / 'ep01'
+    ep.mkdir(parents=True)
+    rec = dict(id='pid 4242', pid=4242, cmd='run', episode=str(ep), since=1.0)
+    monkeypatch.setattr(status, '_shell_builds', lambda: [rec])
+    assert status._term_name(rec) == 'run_demo_ep01'
+    assert status._shell('ep01') is rec and status._shell('demo_ep01') is rec
+    assert status._shell('ep02') is None and status._shell('pid 4242') is rec
+
+
+def test_talking_shots_stop_before_keyframes_without_nvidia(monkeypatch):
+    import pytest
+    from vf import k6, stages
+    monkeypatch.setattr(k6, '_nvidia', lambda: False)
+    with pytest.raises(ValueError, match='talking shots'):
+        stages._check_lipsync_gpu({}, [dict(id='t1', gen=dict(talk=dict(line=1)))])
+
+
+def test_voice_qc_failed_take_has_the_summary_fields():
+    p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tools', 'voice_qc.py')
+    assert "t['heard'], t['wer'] = f'{type(e).__name__}: {e}', None, None, None" in open(p).read()

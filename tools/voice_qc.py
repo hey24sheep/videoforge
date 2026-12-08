@@ -90,7 +90,7 @@ def main():
                 t['anchor_sim'] = round(float(t['_e'] @ emb(t['anchor'])), 3)
         except Exception as e:
             print(f"[qc] take failed ({t['wav']}): {type(e).__name__}: {e}", file=sys.stderr, flush=True)
-            t['error'], t['_e'] = f'{type(e).__name__}: {e}', None
+            t['error'], t['_e'], t['heard'], t['wer'] = f'{type(e).__name__}: {e}', None, None, None
     for t in takes:
         if t['_e'] is None:
             continue

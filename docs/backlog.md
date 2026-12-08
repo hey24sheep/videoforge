@@ -38,6 +38,9 @@ Newest decisions at the top of each section. Move an item to "Done" with its com
   - A failed directed-voice run leaves its `cache/voicedir/work_*` folder; a shot with `keyframe_seed` and a
     `{name}` character still draws the identity anchor it never compares against.
   - `vf cut --skip-build --no-check` still takes the GPU slot (and the thermal guard) though it uses no GPU.
+  - `vf pick clip|reject <n>` reads a number that is also a recorded seed as that seed (documented order; easy trap
+    for shots with `seed: 1..3`). `vf config get` prints display placeholders for path defaults. `vf doctor --bogus`
+    hints `vf -h` instead of `vf doctor -h`.
   - `vf stop <vf run pid>` removes only the parent's terminal record; its child build is later listed as KILLED.
   - memo.py `_referenced_modules` reads the relative-import level from LOAD_CONST; on Python 3.14 it may be
     LOAD_SMALL_INT, leaving function-local `from .x import f` unkeyed. Check before allowing 3.14.

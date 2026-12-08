@@ -1,6 +1,11 @@
 # videoforge changelog
 
 ## Unreleased
+- Review 31f (sixth scoring round). `vf stop` / `vf wait` / `vf logs <episode>` act on a running terminal build of
+  that episode, not on an older job record (stop marked the old job stopped and left the build running); a
+  `vf run <folder>` terminal build is named `run_<series>_<ep>`. Talking shots (`gen.talk`) stop before the key
+  frames on a machine without an NVIDIA GPU. A failed voice-check take no longer crashes the summary, and the acting
+  judge writes its result file even when no take could be judged.
 - Review 31e (fifth scoring round). `title: 1984` and a text layer's `text: 2026` (numbers to YAML) no longer crash
   the build after rendering; lint warns about a transition longer than its shot. The talking-shot cut solver no
   longer crashes when a cut gap falls between two frames. One unreadable take no longer stops the voice checks or

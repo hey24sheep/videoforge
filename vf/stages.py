@@ -578,13 +578,17 @@ def _check_lipsync_gpu(spec, shots):
     """K6-path lip-sync (MuseTalk / LatentSync) needs an NVIDIA GPU: without one the build stops here, naming the
     shots, instead of after every clip was generated (or, for `late: true`, finishing without a mouth)."""
     from . import k6
-    need = []
+    need, talk = [], []
     for s in shots:
         g = dict(spec.get('gen') or {}, **s['gen'])   # episode/series gen defaults count (_apply_defaults runs later)
         if g.get('lipsync') and not g.get('still') and not g.get('talk') and profile_of(spec, g) == 'k6':
             need.append(s['id'])
-    if need and not k6._nvidia():
-        raise ValueError(f"shot {', '.join(need)}: {k6.LIPSYNC_NEEDS_GPU}")
+        if s['gen'].get('talk'):   # InfiniteTalk runs on CUDA only: it failed after the key frames and every stage
+            talk.append(s['id'])
+    if (need or talk) and not k6._nvidia():
+        raise ValueError(f"shot {', '.join(need)}: {k6.LIPSYNC_NEEDS_GPU}" if need else
+                         f"shot {', '.join(talk)}: talking shots (gen.talk, InfiniteTalk) need an NVIDIA GPU; "
+                         'on this machine give them a still with recorded lines, or build them where one is')
 
 
 def _judge_off():

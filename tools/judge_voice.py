@@ -229,6 +229,8 @@ def main():
     print(f'[judge] loaded in {time.time() - t0:.0f}s, vram {torch.cuda.memory_allocated() / 2**30:.2f} GiB',
           file=sys.stderr, flush=True)
     out = []
+    if a.out:   # written even when no take can be judged: the caller reads it
+        json.dump(out, open(a.out, 'w', encoding='utf-8'))
     for jb in jobs:
         try:   # one unreadable take must not end the run: it is left out (vf/voicedir.py re-acts a missing take)
             r = j.judge(jb['wav'], jb.get('text', ''), jb.get('direction', ''))

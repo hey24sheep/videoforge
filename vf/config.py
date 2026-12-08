@@ -78,7 +78,7 @@ SETTINGS = [
     ('VF_TEMP_CRIT_HOLD', '3', 'thermal', 'seconds at/above VF_TEMP_CRIT before the emergency stop'),
     ('VF_JOB_PRIORITY', 'below_normal', 'thermal', 'job process priority: below_normal, idle or normal'),
     ('VF_TEMP_POLL', '10', 'thermal', 'seconds between temperature reads while cool'),
-    ('VF_TEMP_FAST_POLL', '2', 'thermal', 'seconds between reads once warm (rise rate triggers an early pause)'),
+    ('VF_TEMP_FAST_POLL', '2', 'thermal', 'seconds between reads once a sensor is within 6 C of VF_TEMP_SOFT'),
     ('VF_TEMP_LHM', 'http://localhost:8085/data.json', 'thermal', 'LibreHardwareMonitor web server: exact CPU core + RAM temps'),
     ('VF_LOGO', 'auto', 'output', 'logo in the vf overview: auto, sixel, kitty, iterm, blocks, halfblocks (old fonts), off'),
     ('VF_ARCHIVE', '1', 'output', '0 = vf cut skips the episode archive (voices, keyframes, refs, lock.json)'),
