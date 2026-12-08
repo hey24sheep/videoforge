@@ -1,6 +1,11 @@
 # videoforge changelog
 
 ## Unreleased
+- Learning from picks: `out/clip_qc.json` lists every take of an AI shot (`candidates`: seed, engine, scores, judge
+  verdict, cast score, smart notes); `vf pick <ep> clip <shot> <seed|n>` pins a take for the build and
+  `vf pick <ep> reject <shot> <seed|n> [--why]` rejects one; new `vf tune <series> [--apply|--reset]` learns ranking
+  weights, smart-check thresholds and the heal ladder order from 8+ picks, within 25 % of each default, into a
+  committed `series/<s>/tuning.yaml`. No tuning.yaml and no picks = the same takes as before; no cache key changes.
 - MCP `release_cut` works again (its phone size reached the job runner as a number and every call failed).
 - `vf check` and `vf framecheck` check the newest render of a format: a preview built after a final is checked, not
   the older final.

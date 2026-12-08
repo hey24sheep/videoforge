@@ -33,10 +33,12 @@ GROUPS = [
          'vf keyframes series/myseries/ep02 --formats short'),
         ('plan', 'per-shot engine, size, device and ETA for this machine (writes plan.yaml; advice only)',
          'vf plan series/myseries/ep02 --formats short'),
-        ('pick', 'keep a voice take or re-roll one keyframe (the GUI buttons do the same)',
+        ('pick', 'keep a voice take, re-roll a keyframe, pin or reject a clip take (GUI: the first two)',
          'vf pick series/myseries/ep02 take 3f9c0a1b2c3d4e5f6a7b 3f9c0a1b2c3d4e5f6a7b_04.wav\n'
          'vf pick series/myseries/ep02 keyframe s03 1\n'
-         'vf pick series/myseries/ep02 keyframe s03 --clear'),
+         'vf pick series/myseries/ep02 keyframe s03 --clear\n'
+         'vf pick series/myseries/ep02 clip s03 2\n'
+         'vf pick series/myseries/ep02 reject s03 1001 --why wobble'),
         ('build', 'render an episode to one or more formats',
          'vf build series/myseries/ep02 --formats short --preview\n'
          'vf build series/myseries/ep02 --formats yt,short --detach'),
@@ -49,6 +51,8 @@ GROUPS = [
         ('check', 'gates on a render: dips, frozen frames, lip-sync, loudness', 'vf check series/myseries/ep02'),
         ('framecheck', 'learned frame checker: defect frames, shot scores, fix plan',
          'vf framecheck check series/myseries/ep02/episode.yaml'),
+        ('tune', 'learn QC thresholds and fix order from your picks (bounded, resettable)',
+         'vf tune series/myseries\nvf tune series/myseries --apply\nvf tune series/myseries --reset'),
         ('judge', 'open-model judges: script, dialogue, music, clip, image, video',
          'vf judge clip out/shot03.mp4 --q "Is there a person in frame?=no"'),
         ('script-qa', 'score script drafts with the local rubric',
@@ -84,8 +88,8 @@ OWN = {'status': ('status', 'main'), 'logs': ('status', 'logs_main'), 'wait': ('
        'stop': ('status', 'stop_main'), 'restart': ('status', 'restart_main'), 'config': ('config', 'main'),
        'thermal': ('thermal', 'main'), 'pick': ('picks', 'main'), 'setup': ('setup', 'main'),
        'archive': ('archive', 'main'), 'judge': ('judge', 'main'), 'framecheck': ('framecheck', 'main'),
-       'script-judge': ('scriptjudge', 'main'), 'gui': ('gui', 'main')}
-LIGHT = ('status', 'logs', 'wait', 'stop', 'restart', 'config', 'thermal', 'pick', 'setup')
+       'script-judge': ('scriptjudge', 'main'), 'gui': ('gui', 'main'), 'tune': ('tune', 'main')}
+LIGHT = ('status', 'logs', 'wait', 'stop', 'restart', 'config', 'thermal', 'pick', 'setup', 'tune')
 
 
 def help_argv(argv):
@@ -99,9 +103,11 @@ def help_argv(argv):
 # options (--formats short) are never paths, even when a file of that name exists.
 VALUE_OPTS = {'--formats', '--until', '--video', '--phone-mb', '--no', '--title', '--bible', '--ref', '--hours', '-n',
               '--lines', '--group', '--grace', '--port', '--q', '--target', '--avoid', '--frames', '--text',
-              '--direction', '--context', '--entry', '--out', '--premise', '--kind', '--id', '--stall-min', '--genre'}
+              '--direction', '--context', '--entry', '--out', '--premise', '--kind', '--id', '--stall-min', '--genre',
+              '--why'}
 PATH_OPTS = {'--video', '--bible', '--ref', '--context', '--out', '--premise'}
-PATH_CMDS = {'build', 'keyframes', 'voices', 'lint', 'check', 'cut', 'run', 'archive', 'script-qa', 'plan'}   # every positional
+PATH_CMDS = {'build', 'keyframes', 'voices', 'lint', 'check', 'cut', 'run', 'archive', 'script-qa', 'plan',
+             'tune'}   # every positional
 SUB_CMDS = {'judge', 'framecheck', 'script-judge'}   # positionals after the sub-command, when the file exists
 
 

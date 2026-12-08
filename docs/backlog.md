@@ -6,14 +6,18 @@ Newest decisions at the top of each section. Move an item to "Done" with its com
 
 ## Now
 
-- **Smart harness** ([design](design/smart-harness.md)). P0-P3 done (see Done). Next: P4 cheap fixes act
+- **Smart harness** ([design](design/smart-harness.md)). P0-P3 and P6 done (see Done). Next: P4 cheap fixes act
   (trim, lock-stabilise up to 5 % crop, colour restore toward the keyframe, colour hold, deflicker, resynth; budget
   900 s GPU / 600 s CPU; `vf cut` pins released takes), then P5 expensive fixes + post-render loop (engine
-  escalation opt-in per series AND asked before each switch), P6 learning from picks (`vf tune`), P7 GPU model checks.
+  escalation opt-in per series AND asked before each switch), P7 GPU model checks.
 - **Review loop**: independent adversarial rescore until every area scores above 9, then fast-forward `main`.
 
 ## Done
 
+- Smart harness P6 learning from picks: take `candidates` in out/clip_qc.json, `vf pick clip|reject` (picks.yaml
+  `clips:` / `reject:`, honoured by the build), `vf tune <series> [--apply|--reset]` -> committed
+  `series/<s>/tuning.yaml` (vf/tune.py, tests/test_tune.py). Builds use its weights and smart-check thresholds;
+  the learned `ladder` order is exposed as `tune.ladder(spec)` for heal.decide to use once P4/P5 add rungs.
 - Smart harness P0 heal skeleton: `vf/heal.py` holds the old re-roll ladder 1:1, `out/heal.json`, `VF_HEAL`
   (tests/test_heal.py). Still to confirm on the GPU PC: the demo build gives the same clip_qc.json and render hashes.
 - Smart harness P2 smart checks, report only: `clipqc.measure_extra` / `verdict_extra` (camera move, doubled move,

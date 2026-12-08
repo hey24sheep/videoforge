@@ -6,9 +6,13 @@ Stored next to episode.yaml in picks.yaml (a generated episode.yaml is rewritten
     3f9c0a...: 3f9c0a..._04.wav
   keyframes:                 # shot id -> re-roll count: new stills, same best-of-N / cast gate (gen.keyframe_reroll)
     s03: 2
+  clips:                     # shot id -> the clip take the build uses (out/clip_qc.json `candidates`); no QC re-rolls
+    s03: {seed: 2001, engine: k6, window: [4, 124]}     # engine and window are optional (window start = clip frame)
+  reject:                    # shot id -> takes you rejected: never kept while another take exists; vf tune learns
+    s03: [{seed: 1001, why: smear}]
 
 An unknown or stale pick is ignored (the line's text changed -> new key; the take list changed -> no such file).
-`vf pick` sets and clears them; the GUI uses it.
+`vf pick` sets and clears them; the GUI uses it. `vf tune <series>` learns from the clip pins and rejections.
 """
 import argparse, os
 
@@ -47,6 +51,61 @@ def apply_keyframes(spec):
     for s in spec['shots']:
         if s.get('gen') and kf.get(s['id']):
             s['gen']['keyframe_reroll'] = int(kf[s['id']])
+
+
+def clip_pins(root):
+    """{shot: dict(seed, engine, window)} from `clips:` (malformed entries are ignored)."""
+    out = {}
+    for shot, v in ((load(root).get('clips') or {}) if root else {}).items():
+        try:
+            w = v.get('window')
+            out[str(shot)] = dict(seed=int(v['seed']), engine=v.get('engine') or None,
+                                  window=[int(w[0]), int(w[1])] if w else None)
+        except (AttributeError, KeyError, TypeError, ValueError, IndexError):
+            continue
+    return out
+
+
+def rejected(root):
+    """{shot: [dict(seed, why)]} from `reject:` (malformed entries are ignored)."""
+    out = {}
+    for shot, rows in ((load(root).get('reject') or {}) if root else {}).items():
+        for r in rows if isinstance(rows, list) else []:
+            try:
+                out.setdefault(str(shot), []).append(dict(seed=int(r['seed']), why=str(r.get('why') or '')))
+            except (KeyError, TypeError, ValueError):
+                continue
+    return out
+
+
+def candidates(root, shot):
+    """The take candidates the last build recorded for a shot (out/clip_qc.json), [] when none."""
+    import json
+    try:
+        t = (json.load(open(os.path.join(root, 'out', 'clip_qc.json'), encoding='utf-8')) or {}).get(shot) or {}
+    except (OSError, ValueError, AttributeError):
+        return []
+    return list(t.get('candidates') or []) if isinstance(t, dict) else []
+
+
+def _take_of(root, shot, val):
+    """A clip/reject pick value -> the candidate: a recorded seed first, else the n-th candidate (1-based), else a bare
+    seed (no build has recorded candidates yet)."""
+    from . import ui
+    try:
+        v = int(val)
+    except (TypeError, ValueError):
+        raise ui.UsageError(f'{val!r} is not a seed or a candidate number (out/clip_qc.json `candidates`)')
+    cands = candidates(root, shot)
+    for c in cands:
+        if c.get('seed') == v:
+            return c
+    if 1 <= v <= len(cands):
+        return cands[v - 1]
+    if cands:
+        raise ui.UsageError(f'shot {shot} has no take with seed or number {v}: candidates are '
+                            + ', '.join(f"{n + 1} (seed {c.get('seed')})" for n, c in enumerate(cands)))
+    return dict(seed=v)
 
 
 def _sync_voices(root, key, pin):
@@ -88,19 +147,35 @@ def main(argv):
     ap = argparse.ArgumentParser(prog='vf pick', description=ui.COMMANDS['pick'][0], epilog=ui.examples('pick'),
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('episode', help='episode folder or episode.yaml')
-    ap.add_argument('kind', choices=['take', 'keyframe'])
-    ap.add_argument('key', help='take: the line key (out/voices.json "key"); keyframe: the shot id')
-    ap.add_argument('value', nargs='?', help='take: the take file name; keyframe: the re-roll count (1, 2, ...). '
+    ap.add_argument('kind', choices=['take', 'keyframe', 'clip', 'reject'])
+    ap.add_argument('key', help='take: the line key (out/voices.json "key"); keyframe, clip, reject: the shot id')
+    ap.add_argument('value', nargs='?', help='take: the take file name; keyframe: the re-roll count (1, 2, ...); '
+                    "clip, reject: a take's seed or its number in out/clip_qc.json `candidates` (1, 2, ...). "
                     'Leave out with --clear')
-    ap.add_argument('--clear', action='store_true', help='forget this pick (back to the automatic choice)')
+    ap.add_argument('--clear', action='store_true', help='forget this pick (back to the automatic choice; reject: '
+                    "all of the shot's rejections)")
+    ap.add_argument('--why', help='reject: what is wrong with the take (a smart-check class such as wobble or '
+                    'colour_ref teaches vf tune)')
+    ap.add_argument('--window', nargs=2, type=int, metavar=('A', 'B'),
+                    help='clip: the clip frames to use (the start counts; the end follows the shot length)')
     a = ap.parse_args(argv)
     root = a.episode if os.path.isdir(a.episode) else os.path.dirname(os.path.abspath(a.episode))
     if not os.path.isfile(os.path.join(root, 'episode.yaml')):
         raise ui.UsageError(f'no episode.yaml in {root}: give the episode folder or its episode.yaml')
     if a.clear == bool(a.value):
         raise ui.UsageError('give a value or --clear, not both or neither (vf pick -h shows the options)')
-    sect = 'takes' if a.kind == 'take' else 'keyframes'
+    if (a.why and a.kind != 'reject') or (a.window and a.kind != 'clip'):
+        raise ui.UsageError('--why goes with reject, --window with clip (vf pick -h shows the options)')
+    sect = dict(take='takes', keyframe='keyframes', clip='clips', reject='reject')[a.kind]
     val = a.value
+    if a.kind in ('clip', 'reject') and val is not None:
+        c = _take_of(root, a.key, val)
+        if a.kind == 'clip':
+            val = dict(seed=int(c['seed']), **({'engine': c['engine']} if c.get('engine') else {}),
+                       **({'window': list(a.window)} if a.window else {}))
+        else:
+            rows = [r for r in ((load(root).get('reject') or {}).get(a.key) or []) if r.get('seed') != c['seed']]
+            val = rows + [dict(seed=int(c['seed']), **({'why': a.why} if a.why else {}))]
     if a.kind == 'keyframe' and val is not None:
         try:
             val = int(val)
@@ -119,7 +194,14 @@ def main(argv):
     _save(root, d)
     if a.kind == 'take':
         _sync_voices(root, a.key, val)
-    what = 'take' if a.kind == 'take' else 'keyframe re-roll'
-    ui.ok(f'{a.key}: automatic {what}' if a.clear else f'{a.key}: {what} {val}')
-    ui.next_step(f'vf voices {a.episode}' if a.kind == 'take' else f'vf keyframes {a.episode} --formats short')
+    what = dict(take='take', keyframe='keyframe re-roll', clip='clip take', reject='rejected takes')[a.kind]
+    shown = val
+    if a.kind == 'clip' and not a.clear:
+        shown = f"seed {val['seed']}"
+    elif a.kind == 'reject' and not a.clear:
+        shown = ', '.join(f"seed {r['seed']}" for r in val)
+    ui.ok(f'{a.key}: automatic {what}' if a.clear else f'{a.key}: {what} {shown}')
+    ui.next_step(f'vf voices {a.episode}' if a.kind == 'take' else
+                 f'vf keyframes {a.episode} --formats short' if a.kind == 'keyframe' else
+                 f'vf build {a.episode} --formats short --preview')
     return 0

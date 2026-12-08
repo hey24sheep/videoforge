@@ -71,6 +71,12 @@ identity 0.60 is regenerated and flagged; profile shots are unreliable for the f
 machine's hardware tier and an ETA from the cache. Advice only; copy a suggestion into the episode to use it.
 `vf build <episode.yaml> --formats short --preview` first, then the final once the formats are chosen.
 `VF_GC=0` while iterating. Clip QC, repairs and re-rolls are automatic (`out/clip_qc.json`).
+Every take a shot made is listed there (`candidates`). Overrule QC with `vf pick <ep> clip <shot> <seed|n>` (the
+build uses that take, no re-rolls; `--window A B` sets its first clip frame) or `vf pick <ep> reject <shot> <seed|n>
+[--why text]` (never kept while another take exists; name a smart-check class such as `wobble` in `--why`).
+`vf tune <series>` learns from those picks once there are 8: judge/cast ranking weights, smart-check thresholds
+(`clipqc.TH_EXTRA`) and the heal ladder order, each within 25 % of its default. It prints the proposal; `--apply`
+writes `series/<s>/tuning.yaml` (commit it; builds read nothing else), `--reset` deletes it.
 Lip-sync: talking shots use `gen.talk` (vf/talk.py, InfiniteTalk acting + cut points from the silent-mouth analysis, see CLAUDE.md); `gen.lipsync` (LatentSync, 8 steps, guidance 1.0, ~2 min per 4 s shot, 3.8 GB) is the old paste-on path: faces that should act look pasted.
 A shot with `speed != 1` gets its voice time-compressed by the speed automatically (`rate`); before 2026-11-06 it did
 not and the mouth drifted 440 ms. Never go back to the 20-step default: it spills past 8 GB and takes hours.
