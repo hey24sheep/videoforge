@@ -125,6 +125,17 @@ def allow_encoder(name, n_prompts, park=None, what=None):
           flush=True)
 
 
+
+def require_consent(name, n_prompts, what=None):
+    """Only the --allow-encode consent of allow_encoder, for an encoder with no RAM floor (fastwan on CPU: its weights
+    are memory-mapped and it runs on a 15 GB machine with ~8 GB free). allow_encoder stays as it is: the memo keys of
+    the stages that call it include its source."""
+    if n_prompts > 0 and not allowed():
+        shown = '; '.join(p[:70] for p in (what or [])[:3])
+        raise EncodeRefused(
+            f'{name}: {n_prompts} prompt(s) have no cached embedding ({shown}). Loading the text encoder is blocked. '
+            f'If the prompt change is intended, rerun with `vf build --allow-encode` (or set VF_ALLOW_ENCODE=1).')
+
 _BASE = [1.0]  # this process's standing allocator fraction (process_cap); encode_cap restores it, never 1.0
 
 

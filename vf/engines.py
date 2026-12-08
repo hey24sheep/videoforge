@@ -25,7 +25,7 @@ class Engine:
     version: str                 # cache-key version string (vf/k6.py constant)
     runner: str                  # 'k6' = vf.gen.k6_batch (k6.clips); 'batch' = JSON-line batch runner (k6._engine_clips)
     venv: str                    # 'gen' | 'talk' (which AI venv runs the module)
-    module: str                  # python -m <module> jobs.json
+    module: str                  # python -m <module> jobs.json (may hold arguments: `vf.gen.oneshot vf.gen.video`)
     fps: int                     # native frame rate of the raw clip
     size: tuple = None           # portrait (W, H) default; None = k6.SIZE[hires]
     k6_size: bool = True         # `gen.k6_size: [W, H]` overrides the default size
@@ -63,7 +63,7 @@ class Engine:
 ENGINES = {e.name: e for e in (
     Engine('k6', 'Kandinsky 6.0 Lite distill', _k6.K6_VERSION, 'k6', 'gen', 'vf.gen.k6_batch', 24),
     # the `wan` engine always runs at its own size (k6_size is ignored, as before the registry)
-    Engine('wan', 'Wan 2.2 TI2V 5B', _k6.WAN_VERSION, 'batch', 'gen', 'vf.gen.video', 24, size=_k6.WAN_SIZE,
+    Engine('wan', 'Wan 2.2 TI2V 5B', _k6.WAN_VERSION, 'batch', 'gen', 'vf.gen.oneshot vf.gen.video', 24, size=_k6.WAN_SIZE,
            k6_size=False, extra=dict(profile='fast')),
     Engine('ltx', 'LTX-2.5 distilled', _k6.LTX_VERSION, 'batch', 'talk', 'vf.gen.ltx_batch', 24, size=_k6.LTX_SIZE,
            env=(('model', 'VF_LTX_MODEL', 'ltx2_25_22B_distilled'), ('steps', 'VF_LTX_STEPS', 8))),

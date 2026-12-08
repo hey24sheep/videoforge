@@ -38,7 +38,7 @@ def _rebase(x, src_dir, dst_dir):
     """The intro spec copied into <ep>/intro: a relative file path that exists next to the series intro (its own
     `../assets/...`) is rewritten relative to the copy; anything else (series-relative, synth:, missing) is kept."""
     if isinstance(x, dict):
-        return {k: (_rebase_path(v, src_dir, dst_dir) if k in ('src', 'mask', 'depth', 'wav') else
+        return {k: (_rebase_path(v, src_dir, dst_dir) if k in ('src', 'mask', 'depth', 'wav', 'image', 'last_image', 'ref', 'xvec_ref') else
                     _rebase(v, src_dir, dst_dir)) for k, v in x.items()}
     if isinstance(x, list):
         return [_rebase(v, src_dir, dst_dir) for v in x]
@@ -174,6 +174,10 @@ def cut(episode_yaml, skip_build=False, no_check=False, phone_mb=28.0, log=print
     pre_intro = os.path.join(sdir, se['intro']) if vid('intro') else None
     pre_outro = os.path.join(sdir, se['outro']) if vid('outro') else None
     se = dict(se, **({'intro': None} if pre_intro else {}), **({'outro': None} if pre_outro else {}))
+    for k, p in (('intro', pre_intro), ('outro', pre_outro), ('intro', se.get('intro') and os.path.join(sdir, se['intro'])),
+                 ('outro', se.get('outro') and os.path.join(sdir, se['outro']))):
+        if p and not os.path.exists(p):   # before any build: the join failed on it after every format was built
+            raise UsageError(f'the {k} file does not exist: {p} (series.yaml or release: {k}:, a path from the series folder)')
     if se.get('intro'):
         intro = yaml.safe_load(open(os.path.join(sdir, se['intro']), encoding='utf-8'))
         if not label and '{episode}' in yaml.safe_dump(intro):

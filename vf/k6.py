@@ -332,7 +332,8 @@ def _engine_clips(E, jobs, log, errors):
 
     try:
         with gpu_lock(f'vf {E.name}'):
-            rc = _run_watched([E.python, '-m', E.module, jf], E.name, log, on_line)
+            # vf.gen.video runs through oneshot: as `__main__` its memo keys missed the warm worker's embeddings and clips
+            rc = _run_watched([E.python, '-m', *E.module.split(), jf], E.name, log, on_line)
     except (OSError, TimeoutError) as e:   # the venv is missing, or the GPU lock never came free
         rc = f'did not start ({type(e).__name__}: {e})'
     finally:

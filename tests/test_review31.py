@@ -233,9 +233,9 @@ def test_fastwan_text_encoder_is_gated_before_it_loads():
     p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'vf', 'gen', 'fastwan_batch.py')
     enc = next(n for n in ast.walk(ast.parse(open(p).read())) if isinstance(n, ast.FunctionDef) and n.name == 'encode')
     calls = [ast.unparse(c.func) for c in ast.walk(enc) if isinstance(c, ast.Call)]
-    assert 'allow_encoder' in calls
+    assert 'require_consent' in calls
     src = ast.unparse(enc)
-    assert src.index('allow_encoder(') < src.index('from_pretrained')
+    assert src.index('require_consent(') < src.index('from_pretrained')
 
 
 def test_a_seed_that_cannot_help_is_not_rerolled():
@@ -296,3 +296,170 @@ def test_check_without_lipsync_takes_no_gpu_slot(monkeypatch, tmp_path):
     except (SystemExit, ui.UsageError, Exception):
         pass
     assert seen == []
+
+
+def test_fastwan_consent_has_no_ram_floor(monkeypatch):
+    """The CPU engine runs on a 15 GB machine: --allow-encode is the only gate (allow_encoder wants 20 GB free)."""
+    import pytest
+    from vf.gen import guard
+    monkeypatch.delenv('VF_ALLOW_ENCODE', raising=False)
+    with pytest.raises(guard.EncodeRefused, match='allow-encode'):
+        guard.require_consent('fastwan', 1, ['a prompt'])
+    monkeypatch.setenv('VF_ALLOW_ENCODE', '1')
+    monkeypatch.setattr(guard, 'free_ram_gb', lambda: 1.0)
+    guard.require_consent('fastwan', 1, ['a prompt'])
+    guard.require_consent('fastwan', 0)
+
+
+def test_voicedir_retries_a_short_line_once(tmp_path, monkeypatch):
+    """A line whose take keeps failing is acted again once, not on every build."""
+    import json
+    from vf import voicedir
+    monkeypatch.setattr(voicedir, '_C', lambda: str(tmp_path))
+    (tmp_path / 'k1.json').write_text(json.dumps(dict(takes=[], incomplete=2)))   # retried once already
+    (tmp_path / 'k2.json').write_text(json.dumps(dict(takes=[], incomplete=True)))   # older runs: first failure
+    seen = {}
+
+    def plan(spec, lines, resolve):
+        return [(dict(who='a'), 'k1', [], dict(text='x')), (dict(who='a'), 'k2', [], dict(text='y'))]
+    monkeypatch.setattr(voicedir, 'plan', plan)
+
+    class Stop(Exception):
+        pass
+
+    def log(s):
+        seen['log'] = s
+        raise Stop
+    try:
+        voicedir.direct(dict(root=str(tmp_path)), [], None, log=log)
+    except (Stop, Exception):
+        pass
+    assert seen.get('log', '').startswith('  voicedir: 1 line(s)')   # k2 only
+
+
+def test_act_voice_keeps_going_after_a_failed_take():
+    import ast
+    p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tools', 'act_voice.py')
+    main = next(n for n in ast.walk(ast.parse(open(p).read())) if isinstance(n, ast.FunctionDef) and n.name == 'main')
+    tries = [n for n in ast.walk(main) if isinstance(n, ast.Try)
+             and any(isinstance(c, ast.Call) and ast.unparse(c.func) == '_act' for b in n.body for c in ast.walk(b))]
+    assert tries and any(isinstance(s, ast.Continue) for h in tries[0].handlers for s in h.body)
+
+
+def test_thermal_hot_clock_counts_only_time_over_the_limit():
+    """A job paused at 82 C that cools to 75 C (above resume) is not killed for 'over 80 C' 20 min later."""
+    import inspect
+    from vf import thermal
+    src = inspect.getsource(thermal)
+    i = src.index('# 5. emergency kill')
+    assert "self.paused and hi < L['max']" in src[i - 300:i] and 'self.over_since = None' in src[i - 300:i]
+
+
+def test_a_broken_settings_file_is_not_overwritten(tmp_path, monkeypatch, capsys):
+    import pytest
+    from vf import config, ui
+    f = tmp_path / 'c.json'
+    f.write_text('{"VF_AI_ROOT": "/opt/ai",}')
+    monkeypatch.setenv('VF_CONFIG_FILE', str(f))
+    assert config.load_file() == {}
+    assert 'ignored' in capsys.readouterr().err
+    with pytest.raises(ui.UsageError):
+        config._save({'VF_GC_DAYS': '10'})
+    assert f.read_text() == '{"VF_AI_ROOT": "/opt/ai",}'
+
+
+def test_config_refuses_thermal_values_the_guard_would_ignore():
+    from vf import config
+    assert config.KINDS['VF_TEMP_MAX'][1] == 30 and config.KINDS['VF_TEMP_CPU_OFFSET'][2] == 40
+    assert config.KINDS['VF_TEMP_RECOVER'][2] == 3600
+
+
+def test_wait_on_a_killed_terminal_build_exits_1(tmp_path, monkeypatch):
+    import json
+    from vf import procid, status
+    d = tmp_path / 'builds'
+    d.mkdir()
+    monkeypatch.setattr(procid, 'builds_dir', lambda: str(d))
+    log = d / '999999.log'
+    log.write_text('step 1\n')
+    (d / '999999.json').write_text(json.dumps(dict(pid=999999, since=1.0)))   # left behind: it never cleaned up
+    monkeypatch.setattr(status, '_pid_alive', lambda *a: False)
+    b = dict(id='pid 999999', name='build', pid=999999, since=1.0, log=str(log))
+    assert status._shell_log(b, follow=True, quiet=True) == 1
+    (d / '999999.json').unlink()
+    assert status._shell_log(b, follow=True, quiet=True) == 0
+
+
+def test_pid_ids_can_be_pasted_unquoted():
+    from vf import status
+    assert status._join_pid(['pid', '19360', '-f']) == ['pid 19360', '-f']
+    assert status._join_pid(['ep02']) == ['ep02']
+
+
+def test_a_newer_run_supersedes_a_killed_job():
+    import importlib.util
+    p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tools', 'jobwatch.py')
+    spec = importlib.util.spec_from_file_location('jw_t', p)
+    jw = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(jw)
+    old = dict(id='a', name='build_demo_ep05', started=1.0)
+    new = dict(id='b', name='build_demo_ep05', started=2.0)
+    assert 'newer run' in jw._no_restart(old, dict(cause=None), [old, new])
+    assert jw._no_restart(new, dict(cause=None), [old, new]) is None
+
+
+def test_spec_catches_music_string_and_duplicate_ids(tmp_path):
+    import pytest
+    from vf import spec
+    (tmp_path / 'm.wav').write_bytes(b'')
+    ep = tmp_path / 'episode.yaml'
+    ep.write_text('audio: {music: m.wav}\nshots:\n- {id: a, dur: 1}\n- {id: b, dur: 1}\n')
+    assert spec.load(str(ep))['audio']['music'] == {'src': 'm.wav'}
+    ep.write_text('shots:\n- {id: a, dur: 1}\n- {id: a, dur: 1}\n')
+    with pytest.raises(ValueError, match='used twice'):
+        spec.load(str(ep))
+
+
+def test_lint_names_a_missing_dialogue_wav(tmp_path):
+    from vf import lint, spec
+    ep = tmp_path / 'episode.yaml'
+    ep.write_text('shots:\n- {id: a, dur: 2}\ndialogue:\n- {who: a, at: 0.2, text: hi, wav: gone.wav}\n')
+    msgs = [m for lvl, w, m in lint.lint(spec.load(str(ep)))]
+    assert any('missing wav gone.wav' in m for m in msgs)
+
+
+def test_mograph_watermark_forms():
+    import inspect
+    from vf import mograph
+    src = inspect.getsource(mograph)
+    assert "dict(dflt, **m) if isinstance(m, dict)" in src and "m is True" in src
+
+
+def test_cut_names_a_missing_intro_video(tmp_path):
+    import pytest
+    from vf import cut, ui
+    s = tmp_path / 'series' / 'x'
+    (s / 'ep01').mkdir(parents=True)
+    (s / 'series.yaml').write_text('intro: titles/intro.mp4\n')
+    (s / 'ep01' / 'episode.yaml').write_text('shots:\n- {id: a, dur: 1}\n')
+    with pytest.raises(ui.UsageError, match='intro file does not exist'):
+        cut.cut(str(s / 'ep01' / 'episode.yaml'), formats=('short',), log=lambda *a: None)
+
+
+def test_wan_engine_runs_under_its_real_module_name():
+    from vf import engines
+    e = engines.get('wan')
+    assert e.module.split() == ['vf.gen.oneshot', 'vf.gen.video']
+
+
+def test_gc_owns_the_measure_cache():
+    from vf import gc
+    assert '_measure_extra' in gc.GC_DIRS
+
+
+def test_check_frozen_gate_skips_stills(tmp_path):
+    from vf import checks
+    ep = tmp_path / 'episode.yaml'
+    ep.write_text('shots:\n- {id: a, dur: 2, gen: {still: true, prompt: x}}\n- {id: b, dur: 2, gen: {prompt: y}}\n')
+    s = checks.shots_of(str(ep))
+    assert [x['clip'] for x in s] == [False, True]

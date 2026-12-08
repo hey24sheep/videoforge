@@ -55,7 +55,7 @@ def shots_of(yaml_path):
         tr = s.get('transition')
         out.append(dict(id=str(s.get('id', f'shot{i + 1:02d}')), start=t, end=t + d, allow_black=bool(s.get('allow_black')),
                         allow_dip=bool(s.get('allow_dip')), lipsync=bool(g.get('lipsync') or g.get('talk')),
-                        talk=bool(g.get('talk')), gen=bool(g), scene=s.get('scene') or g.get('scene'),
+                        talk=bool(g.get('talk')), gen=bool(g), clip=bool(g) and not g.get('still'), scene=s.get('scene') or g.get('scene'),
                         image_from=g.get('image_from'), image=g.get('image'),
                         trans=float(tr.get('dur', 0) or 0) if isinstance(tr, dict) else 0.0))
         t += d
@@ -224,7 +224,7 @@ def playback(video, shots):
                         i += GATES['dip_frames']
                         continue
                 i += 1
-        if s['gen'] and not s['allow_black']:   # a still or card shot holds its picture on purpose: only AI clips freeze
+        if s.get('clip', s['gen']) and not s['allow_black']:   # a still or card shot holds its picture on purpose: only AI clips freeze
             run = 0
             for i in range(a, min(b, len(d))):
                 run = run + 1 if d[i] < GATES['frozen_diff'] else 0

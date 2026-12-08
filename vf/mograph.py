@@ -211,10 +211,11 @@ def render(spec_path):
     yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
     vig = 1 - float(S.get('vignette', 0.55)) * np.clip(((xx / W - 0.5) ** 2 + (yy / H - 0.5) ** 2 * 0.6) * 2.2, 0, 1)
     wm = None
-    m = S.get('watermark', {'text': 'hey24sheep.com/videoforge', 'size': 0.017 * min(W, H) / H, 'opacity': 0.6,
-                            'margin': 0.02 * min(W, H) / W})   # same pixel size as the vf build mark
-    if isinstance(m, str):
-        m = {'text': m}
+    dflt = {'text': 'hey24sheep.com/videoforge', 'size': 0.017 * min(W, H) / H, 'opacity': 0.6,
+            'margin': 0.02 * min(W, H) / W}   # same pixel size as the vf build mark
+    m = S.get('watermark', True)   # true / missing = the default mark; text or a partial mapping fills in the rest
+    m = dflt if m is True else dict(dflt, text=m) if isinstance(m, str) else dict(dflt, **m) if isinstance(m, dict) \
+        else None if not m else dflt
     if m and os.environ.get('VF_WATERMARK', '1') != '0':   # default corner mark; `watermark: false` or VF_WATERMARK=0 = off
         img = Image.new('RGBA', (W, H), (0, 0, 0, 0))
         f = _font(H * float(m.get('size', 0.022)), 'SemiBold')

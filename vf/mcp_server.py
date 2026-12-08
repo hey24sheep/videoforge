@@ -126,7 +126,8 @@ def _job(name, argv, env=None, gpu=True):
     if not m:
         return dict(ok=False, error='the job did not start', output=out.strip()[-2000:],
                     hint='run doctor(); the output above says what jobwatch refused')
-    return dict(ok=True, job=m.group(1), log=f'jobs/{m.group(1)}.log',
+    from .status import _jobwatch
+    return dict(ok=True, job=m.group(1), log=os.path.join(_jobwatch().JOBS, m.group(1) + '.log'),
                 next='poll job_status(job) until it is ok / FAILED; job_log(job) shows the tail')
 
 
@@ -322,7 +323,8 @@ def job_status(job: str = '') -> dict:
     from .status import collect
     d = collect(48, show_all=True)
     if job:
-        d['jobs'] = [r for r in d['jobs'] if job in r['id']]
+        from .status import _jobwatch
+        d['jobs'] = [r for r in d['jobs'] if _jobwatch().match_id(job, r['id'])]   # as the CLI: no bare substring
         if not d['jobs']:
             return dict(ok=False, error=f'no job matching {job!r} in the last 48 h', hint='job_status() lists them')
     return dict(ok=True, **d)

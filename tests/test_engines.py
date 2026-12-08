@@ -27,7 +27,7 @@ WGP = {'activated_loras': ['wan22_i2v_lightning_seko_v1_high.safetensors',
        'num_inference_steps': 4, 'sample_solver': 'euler', 'switch_threshold': 900}
 _P = dict(image='/x/kf1.png', prompt='rain on glass, steady camera', seed=3)
 PAYLOADS = [
-    ('vf.gen.video', [dict(_P, frames=121, height=832, width=480, profile='fast')]),
+    ('vf.gen.oneshot vf.gen.video', [dict(_P, frames=121, height=832, width=480, profile='fast')]),
     ('vf.gen.ltx_batch', [dict(_P, frames=97, height=704, width=384)]),
     ('vf.gen.ltx_batch', [dict(_P, fps=16, frames=54, height=832, width=480, model='i2v_2_2', round=4, wgp=WGP),
                           dict(_P, fps=16, frames=54, height=832, width=480, model='i2v_2_2', round=4, wgp=WGP,
@@ -73,7 +73,7 @@ def test_runner_payloads_unchanged(eng_fakes, monkeypatch):
 
     class FakePopen:
         def __init__(self, args, **kw):
-            cap.append((args[2], json.load(open(args[3]))))
+            cap.append((' '.join(args[2:-1]), json.load(open(args[-1]))))   # module (+ its argument), jobs
             self.stdout = iter([])
             self.stderr = iter([])
             self.returncode = 0

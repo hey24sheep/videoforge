@@ -15,7 +15,7 @@ failure.
 | NVIDIA GPU, 8 GB+ VRAM, driver 570 or newer | AI generation, CUDA compositing, NVENC encoding |
 | 32 GB RAM | the AI stages (loading a text encoder needs ~20 GB free) |
 | Python 3.12 | the render environment and the AI environments (4, plus the optional `judge`) |
-| ffmpeg 6.1+ on the PATH (or `VF_FFMPEG`) | encoding, muxing, loudness |
+| ffmpeg 6.1+ on the PATH | encoding, muxing, loudness (`VF_FFMPEG` only points the clip generators elsewhere) |
 | ~150 GB free disk | model weights and the clip cache |
 | git | cloning this repo and the model tool repos |
 
@@ -48,7 +48,11 @@ build, in the terminal or with `--detach`, stops at once with a `FAIL` naming `V
 sensor stops reading pauses until it reads again. Turn the guard off for that machine with `vf config set VF_THERMAL 0 --force` (or
 for one run: `VF_THERMAL=0 vf build ...`) and keep an eye on the temperatures yourself.
 
-**Voices on the CPU:** create the `tts` venv as in [3. Create the AI environments](#3-create-the-ai-environments);
+**Voices on the CPU:** a `tts` venv (the pinned CUDA torch wheels also run on the CPU on Linux):
+```bash
+python3.12 -m venv <AI_ROOT>/tools/envs/tts
+<AI_ROOT>/tools/envs/tts/bin/pip install -r setup/requirements-tts.txt --extra-index-url https://download.pytorch.org/whl/cu124
+```
 vf finds `<AI_ROOT>/tools/envs/<name>/bin/python` on Linux and macOS (`VF_TTS_PYTHON` and `VF_GEN_PYTHON` override
 it).
 
@@ -156,7 +160,7 @@ relative to the repo folder, never the folder a command runs from.
 | `VF_FFMPEG` | a local ffmpeg build | ffmpeg used by the clip generator |
 | `VF_RIFE`, `VF_ESRGAN` | `<AI_ROOT>/tools/...` | interpolation and upscaler binaries |
 | `VF_GLOBAL_CACHE` | `./cache` | shared cache of AI clips, voices, stills |
-| `VF_ALLOW_ENCODE` | off | allow loading text encoders for new prompts (needs ~20 GB free RAM) |
+| `VF_ALLOW_ENCODE` | off | allow loading text encoders for new prompts (needs ~20 GB free RAM; `fastwan` needs no RAM floor). The WanGP engines (`ltx`, `wan22`, talking shots) encode inside WanGP on every run and are not gated |
 | `VF_GC` | `1` | `0` = skip the cache clean-up after a build |
 | `VF_GC_DAYS` | `30` | the clean-up keeps every cache file used or written in this many days |
 | `VF_NO_CACHE` | off | `1` = ignore the disk caches |

@@ -33,7 +33,9 @@ def _venv(name):
 def _run(py, args):
     if not os.path.exists(py):
         raise SystemExit(f'missing venv python: {py} (run setup\\install.ps1; docs/setup.md step 3)')
-    r = subprocess.run([py] + args, cwd=ROOT)
+    from .gpulock import gpu_lock
+    with gpu_lock('vf judge ' + os.path.basename(args[0])):   # Step-Audio, ACE-Step, ...: one heavy model at a time
+        r = subprocess.run([py] + args, cwd=ROOT)
     if r.returncode:
         raise SystemExit(r.returncode)
 

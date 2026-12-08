@@ -24,7 +24,7 @@ Models: Qwen3-TTS 1.7B (Apache-2.0, voice venv), Chatterbox (MIT, tts venv via t
 (MIT) + SpeechBrain ECAPA (Apache-2.0) in tools/voice_qc.py, Step-Audio-2-mini (Apache-2.0, 4-bit) in tools/judge_voice.py.
 Cached per line in cache/voicedir/<key>.wav (+ .json with the scores of every take).
 """
-import hashlib, json, os, time
+import hashlib, json, os, shutil, time
 _AI = os.environ.get('VF_AI_ROOT', r'C:\videoforge-ai')  # root of the AI venvs, tools and models (docs/setup.md: Configuration)
 from . import venvs as _venvs
 
@@ -225,11 +225,15 @@ def direct(spec, lines, resolve, log=print):
     from .fhash import atomic_copy, atomic_write_json
     os.makedirs(os.path.join(_C(), 'takes'), exist_ok=True)
     P = plan(spec, lines, resolve)
-    def _done(k):   # a line is done once every take was made and judged (`incomplete`: a take failed last time)
+    def _tries(k):   # runs that left the line short of takes (`incomplete`; True from older runs = 1)
         try:
-            return not json.load(open(os.path.join(_C(), k + '.json'))).get('incomplete')
-        except (OSError, ValueError, AttributeError):
-            return False
+            return int(json.load(open(os.path.join(_C(), k + '.json'))).get('incomplete') or 0)
+        except (OSError, ValueError, TypeError, AttributeError):
+            return None
+
+    def _done(k):   # every take made and judged, or a failing take already retried once: not acted again every build
+        n = _tries(k)
+        return n is not None and (n == 0 or n >= 2)
     todo = [(d, k, takes, meta) for d, k, takes, meta in P if not _done(k)]
     rows = []
     if todo:
@@ -294,9 +298,11 @@ def direct(spec, lines, resolve, log=print):
                                    anchor=q.get('anchor_sim'), heard=q.get('heard')))
             if not scored:
                 raise RuntimeError(f"voicedir: no take was made for line '{meta['text']}'")
+            short = len(scored) < len(takes)
             atomic_write_json(os.path.join(_C(), k + '.json'),
                               dict(text=meta['text'], who=d.get('who'), direction=meta['direction'], takes=scored,
-                                   **({'incomplete': True} if len(scored) < len(takes) else {})))
+                                   **({'incomplete': (_tries(k) or 0) + 1} if short else {})))
+        shutil.rmtree(work, ignore_errors=True)   # the run's job lists; every result is in the line JSONs
     from .picks import load as _load_picks
     pins = _load_picks(spec['root']).get('takes') or {}   # picks.yaml: a take kept by hand ("Use this take")
     for d, k, takes, meta in P:

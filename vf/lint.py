@@ -377,6 +377,10 @@ def lint(spec, formats=LAYOUT_FORMATS):
         p = x.get('src') if isinstance(x, dict) else None
         if p and not str(p).startswith('synth:') and spec.get('root') and not os.path.exists(resolve(spec, p)):
             out.append(('error', 'audio', f'{name}: missing file {p}'))
+    for i, d in enumerate(spec.get('dialogue') or []):   # a recorded line: the mix failed with a bare ffmpeg error
+        w = d.get('wav') if isinstance(d, dict) else None
+        if isinstance(w, str) and spec.get('root') and not os.path.exists(resolve(spec, w)):
+            out.append(('error', 'dialogue', f"dialogue line {i + 1} ({str(d.get('text'))[:30]!r}): missing wav {w}"))
     gr = spec.get('grade')
     if gr and gr.get('ref') and spec.get('root') and not os.path.exists(resolve(spec, gr['ref'])):
         out.append(('error', 'grade', f"grade.ref: missing file {gr['ref']}"))

@@ -1,6 +1,22 @@
 # videoforge changelog
 
 ## Unreleased
+- Review 31c (third scoring round). AI: `fastwan` needs only `--allow-encode` to encode a new prompt (the 20 GB free
+  RAM floor refused every prompt on a 15 GB CPU machine); one failed Qwen voice take no longer stops the voice stage,
+  and a line whose take keeps failing is retried once, not on every build; `vf judge dialogue` / `music` take the
+  GPU lock; a one-shot gen child that hangs after its last result is killed at once; the `wan` engine runs
+  `vf.gen.video` under its real name, so it reuses the warm worker's prompt embeddings and clips.
+- Build: `audio: {music: file.wav}` works (it crashed the mix); a shot id used twice is an error; lint names a missing
+  dialogue `wav:`; `vf cut` names a missing intro/outro before building and rebases the intro's key frames and refs;
+  `vf.mograph` takes `watermark: true` and partial mappings; the frozen gate skips `still:` shots.
+- Jobs and CLI: the thermal guard no longer kills a paused job that is below VF_TEMP_MAX ("over 80 C for 20 min");
+  a settings file that is not valid JSON is reported and never overwritten by `vf config set`; `vf config` refuses
+  thermal values the guard would ignore; `vf wait pid N` exits 1 for a killed terminal build; `vf logs pid N` works
+  unquoted; a KILLED job with a newer run is not restarted; `vf restart` exits 2 while the GPU is busy; KILLED jobs
+  show their real run time; MCP `job_status` matches ids like the CLI and `log` is the real path. `vf doctor` /
+  `vf setup` say builds run when the guard is off. `vf gc` collects `_measure_extra`.
+- Docs: the cast-lock threshold (0.40), the script timing rule, what `VF_FFMPEG` covers, Linux `tts` venv commands,
+  what `vf archive` keeps for plain TTS lines.
 - Review 31b (second scoring round). AI stages: the fastwan text encoder asks before it loads (`--allow-encode`,
   like every other engine); fastwan / ltx use `VF_FFMPEG`; a released take pinned on one shot's seed no longer
   matches a different shot with the same job; a directed-voice line whose takes were not all scored is acted again

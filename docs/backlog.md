@@ -28,6 +28,9 @@ Newest decisions at the top of each section. Move an item to "Done" with its com
   - Captions: on a line change the old and new subtitle overlap for a few frames. Fix in captions.py = every
     segment re-renders once.
   - `vf.mograph` timing in the docs (~4 min per 12 s) was measured once; re-measure on the reference machine.
+  - `vf stop <vf run pid>` removes only the parent's terminal record; its child build is later listed as KILLED.
+  - memo.py `_referenced_modules` reads the relative-import level from LOAD_CONST; on Python 3.14 it may be
+    LOAD_SMALL_INT, leaving function-local `from .x import f` unkeyed. Check before allowing 3.14.
   - Other modules and tools still default `VF_AI_ROOT` to `C:\videoforge-ai` when the variable is unset (vf/config.py
     now picks `~/videoforge-ai` off Windows); `vf setup` writes the variable, so only an unset root differs.
 

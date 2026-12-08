@@ -597,7 +597,7 @@ def cmd_check(a):
             for ln in c['last']:
                 print('   | ' + ln[:200])
             if j.get('resumable') and tag != 'STALLED':
-                why = _no_restart(j, c)
+                why = _no_restart(j, c, jobs)
                 print('   ' + (f'NO AUTO RESTART: {why}; read the log, fix the cause, then restart it by hand with --force'
                                if why else 'RESTART NEEDED: python tools/jobwatch.py restart --id ' + j['id']))
     others = _orphan_builds()
@@ -627,8 +627,11 @@ def _due(j, c):
                                                                 and c['cause']['transient']))
 
 
-def _no_restart(j, c):
-    """Why an automatic restart must not happen (endless restart loops), or None."""
+def _no_restart(j, c, jobs=()):
+    """Why an automatic restart must not happen (endless restart loops, a newer run of the same job), or None."""
+    newer = [o['id'] for o in jobs if o.get('name') == j.get('name') and o.get('started', 0) > j.get('started', 0)]
+    if newer:
+        return f'a newer run of it exists ({newer[-1]})'
     if j.get('restarts', 0) >= MAX_RESTARTS:
         return f"restarted {j['restarts']} times already"
     label = c['cause']['label'] if c['cause'] else None
@@ -647,7 +650,7 @@ def cmd_restart(a):
         c = classify(j, 10 ** 9)
         if not _due(j, c):
             continue
-        why = None if a.force else _no_restart(j, c)
+        why = None if a.force else _no_restart(j, c, jobs)
         if why:
             print(f"not restarting {j['id']}: {why} (read the log; vf restart <job> --force restarts it anyway)")
             refused = True
@@ -662,7 +665,7 @@ def cmd_restart(a):
     if gpu is None:
         print('note: no nvidia-smi here, so the GPU memory cannot be checked; the job slot decides')
     elif gpu > 600:
-        _die(f'GPU not clear ({gpu} MiB used): not restarting', 1)
+        _die(f'GPU not clear ({gpu} MiB used): not restarting', 2)   # busy, like every other refusal
     j, c = due[0]
     if c['cause'] and 'gen worker' in c['cause']['hint']:
         subprocess.run([sys.executable, '-c', 'from vf.gen.bridge import stop_gen; stop_gen()'], cwd=ROOT)

@@ -150,6 +150,8 @@ def collect(hours=48, show_all=False):
         sp = [m for m in STEP.finditer(tail) if m.start() > last_run]
         step = dict(i=int(sp[-1][1]), n=int(sp[-1][2]), name=sp[-1][3].strip()) if sp else None
         end = j.get('ended') or time.time()
+        if not j.get('ended') and c['status'] not in ('running', 'STALLED') and j.get('log') and os.path.isfile(j['log']):
+            end = os.path.getmtime(j['log'])   # a KILLED job records no end: its last log line is when it stopped
         from .progress import parse as _pp
         prog = _pp(tail[(max(last_run, sp[-1].start()) if sp else last_run) + 1:]) if c['status'] in ('running', 'STALLED') else None
         rows.append(dict(id=j['id'], name=j.get('name', ''), status=c['status'], stage=stage, step=step, progress=prog,
@@ -239,7 +241,7 @@ def main(argv):
     ap.add_argument('--watch', nargs='?', type=_seconds, const=5, default=None, metavar='SECONDS',
                     help='refresh until Ctrl+C (default every 5 s)')
     ap.add_argument('--json', action='store_true', help='machine-readable output')
-    a = ap.parse_args(argv)
+    a = ap.parse_args(_join_pid(argv))
     if a.json:
         print(json.dumps(collect(a.hours, a.all), indent=1, default=str))
         return 0
@@ -268,6 +270,15 @@ def main(argv):
             return 0
     render(collect(a.hours, a.all))
     return 0
+
+
+def _join_pid(argv):
+    """`vf logs pid 19360` as vf status prints the id: one argument, as if it were quoted."""
+    argv = list(argv if argv is not None else sys.argv[1:])
+    for i in range(len(argv) - 1):
+        if argv[i] == 'pid' and argv[i + 1].isdigit():
+            return argv[:i] + ['pid ' + argv[i + 1]] + argv[i + 2:]
+    return argv
 
 
 def _shell(key):
@@ -310,7 +321,7 @@ def logs_main(argv):
     ap.add_argument('job', nargs='?', default='', help='job id or a unique part of it (default: newest job)')
     ap.add_argument('-f', '--follow', action='store_true', help='keep printing new lines until Ctrl+C')
     ap.add_argument('-n', '--lines', type=int, default=40, help='lines from the end (default 40, at least 1)')
-    a = ap.parse_args(argv)
+    a = ap.parse_args(_join_pid(argv))
     if a.lines < 1:
         from .ui import UsageError
         raise UsageError(f'-n {a.lines}: give the number of lines from the end, 1 or more')
@@ -371,16 +382,23 @@ def _shell_log(b, n=40, follow=False, quiet=False):
                 time.sleep(1)
         except KeyboardInterrupt:
             return 130
-    ui.info(f"{b['id']} ended (a terminal build: its own terminal shows how)")
+    import glob
+    from .procid import builds_dir
+    d = builds_dir()   # its record is left behind, or vf status already moved it to a KILLED job
+    if glob.glob(os.path.join(d, f"{b['pid']}.json*")) + glob.glob(os.path.join(d, f"{b['pid']}.term*")) + \
+            glob.glob(os.path.join(_jobwatch().JOBS, f"*_pid{b['pid']}.json")):
+        ui.info(f"{b['id']} was killed (it ended without cleaning up; vf status lists it as KILLED)")
+        return 1
+    ui.info(f"{b['id']} ended (a terminal build: its own terminal shows whether it passed)")
     return 0
 
 
 def wait_main(argv):
     import argparse
     ap = argparse.ArgumentParser(prog='vf wait', description='wait until a job ends, showing its progress; the exit code '
-                                 'is the job\'s (0 ok, 1 failed or stopped)')
+                                 'is the job\'s (0 ok, 1 failed or stopped; a terminal build: 1 when it was killed)')
     ap.add_argument('job', nargs='?', default='', help='job id or a unique part of it (default: newest job)')
-    a = ap.parse_args(argv)
+    a = ap.parse_args(_join_pid(argv))
     sh = _shell(a.job) if a.job else None
     if sh:
         from . import ui
@@ -422,7 +440,7 @@ def stop_main(argv):
     ap.add_argument('job', help='job id or a unique part of it (vf status lists them)')
     ap.add_argument('--grace', type=float, default=10.0, metavar='SECONDS',
                     help='time for a clean stop (like Ctrl+C) before the whole process tree is killed (default 10)')
-    a = ap.parse_args(argv)
+    a = ap.parse_args(_join_pid(argv))
     sh = _shell(a.job)
     from . import ui
     if sh:   # a command started in a terminal: Ctrl+C first, then its whole tree by force
@@ -455,7 +473,7 @@ def restart_main(argv):
                                  'failed on a transient cause; only when nothing else runs and the GPU is clear')
     ap.add_argument('job', nargs='?', default='', help='job id or a unique part of it (default: any that needs it)')
     ap.add_argument('--force', action='store_true', help='restart past the restart cap or a repeated failure cause')
-    a = ap.parse_args(argv)
+    a = ap.parse_args(_join_pid(argv))
     args = (['--id', _find(_jobwatch(), a.job, newest=True)['id']] if a.job else []) + (['--force'] if a.force else [])
     return subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'jobwatch.py'), 'restart'] + args).returncode
 

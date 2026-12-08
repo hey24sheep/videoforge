@@ -792,6 +792,8 @@ class Guard:
         crit_held = held(L['crit'], L['crit_hold'], hi, now)
         max_held = held(L['max'], L['hold'], hi, now)
         soft_held = held(L['soft'], L['hold'], hi, now)
+        if self.paused and hi < L['max']:
+            self.over_since = None   # the VF_TEMP_HOT_MIN clock counts time over the limit, not time paused
         # 5. emergency kill (crit for VF_TEMP_CRIT_HOLD s, or over the limit for VF_TEMP_HOT_MIN while paused)
         if crit_held or (self.over_since and now - self.over_since > L['hot_min'] * 60):
             why = (f"{describe(t)} >= {L['crit']:.0f} C" if hi >= L['crit'] else

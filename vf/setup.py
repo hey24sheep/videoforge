@@ -305,8 +305,10 @@ def capabilities(m, doc):
         else:
             row(feature, 'yes', uses)
     t = m['sensors']
-    row('Background jobs (thermal guard)', 'yes' if t else 'partial',
+    off = os.environ.get('VF_THERMAL', '1') == '0'   # vf config set VF_THERMAL 0 --force
+    row('Background jobs (thermal guard)', 'yes' if t or off else 'partial',
         ('reads ' + ', '.join(f'{k} {v} C' for k, v in t.items())) if t else
+        'no temperature sensor readable; the guard is off (VF_THERMAL=0), builds run' if off else
         'no temperature sensor readable: builds and --detach jobs are refused (fail closed)',
         ('the AMD/NVIDIA drivers, or LibreHardwareMonitor with its web server (port 8085)' if win else
          ('psutil and /sys/class/thermal read nothing here (many VMs expose none)' if sys.platform.startswith('linux')

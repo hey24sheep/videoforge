@@ -128,10 +128,13 @@ KINDS['VF_GEN_PORT'] = ('int', 1024, 65535)
 KINDS['VF_TEMP_FAST_POLL'] = ('num', 0.5, None)   # faster than 0.5 s only burns CPU on nvidia-smi / powershell
 KINDS['VF_TEMP_BLIND'] = ('int', 1, None)
 KINDS['VF_TEMP_FORCE'] = ('choice',) + _FLAGS
-for _n in ('VF_TEMP_MAX', 'VF_TEMP_RESUME', 'VF_TEMP_SOFT', 'VF_TEMP_CRIT'):
-    KINDS[_n] = ('num', 20, 110)
+# the ranges vf/thermal.py limits() accepts: a value outside them falls back to the default there, so refuse it here
+KINDS.update({'VF_TEMP_MAX': ('num', 30, 110), 'VF_TEMP_SOFT': ('num', 25, 110), 'VF_TEMP_RESUME': ('num', 20, 110),
+              'VF_TEMP_CRIT': ('num', 30, 120), 'VF_TEMP_CPU_OFFSET': ('num', 0, 40), 'VF_TEMP_RECOVER': ('num', 0, 3600),
+              'VF_TEMP_HOLD': ('num', 0, 600), 'VF_TEMP_CRIT_HOLD': ('num', 0, 600),
+              'VF_TEMP_FAST_POLL': ('num', 0.5, 600), 'VF_TEMP_BLIND': ('int', 1, 1000)})
 KINDS['VF_TEMP_HOT_MIN'] = ('num', 0.5, 240)   # minutes (vf/thermal.py limits), not degrees
-KINDS['VF_TEMP_POLL'] = ('num', 2, None)       # vf/thermal.py reads at most every 2 s
+KINDS['VF_TEMP_POLL'] = ('num', 2, 600)        # vf/thermal.py reads at most every 2 s
 # Safety rule: CPU, GPU and RAM never pass 80 C. Raising a thermal limit above its default, or turning the
 # guard off, needs --force.
 SAFETY = {'VF_TEMP_MAX', 'VF_TEMP_RESUME', 'VF_TEMP_SOFT', 'VF_TEMP_CRIT', 'VF_TEMP_HOT_MIN',
@@ -250,17 +253,44 @@ def validate(name, value, force=False):
     return None
 
 
+_WARNED = set()
+
+
+def _broken():
+    """Why the settings file cannot be read as settings (None when it is fine or missing)."""
+    try:
+        with open(path(), encoding='utf-8') as f:
+            d = json.load(f)
+    except OSError:
+        return None
+    except ValueError as e:
+        return f'not valid JSON ({e})'
+    return None if isinstance(d, dict) else 'not a JSON object of VF_* names to values'
+
+
 def load_file():
     try:
         with open(path(), encoding='utf-8') as f:
             d = json.load(f)
-        return {str(k): str(v) for k, v in d.items()} if isinstance(d, dict) else {}
-    except (OSError, ValueError):
+        if isinstance(d, dict):
+            return {str(k): str(v) for k, v in d.items()}
+    except OSError:
         return {}
+    except ValueError:
+        pass
+    if path() not in _WARNED:   # once per process: every setting in it is ignored, so say so
+        _WARNED.add(path())
+        import sys
+        print(f'WARN {path()}: {_broken()}; its settings are ignored until it is fixed', file=sys.stderr)
+    return {}
 
 
 def _save(d):
     dst = path()
+    why = _broken()
+    if why:   # writing now would drop every setting the broken file holds
+        from . import ui
+        raise ui.UsageError(f'{dst} is {why}: fix or remove it first (nothing was written)')
     tmp = dst + '.tmp'
     with open(tmp, 'w', encoding='utf-8') as f:
         json.dump(dict(sorted(d.items())), f, indent=1)

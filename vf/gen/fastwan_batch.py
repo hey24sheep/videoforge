@@ -147,10 +147,9 @@ def main():
     t = time.time()
 
     def encode(prompts):
-        # the same gate as every other text encoder: only with --allow-encode (VF_ALLOW_ENCODE=1) and enough free RAM
-        # (VF_ENCODE_MIN_RAM), checked before the 11 GB of weights load
-        from vf.gen.guard import allow_encoder
-        allow_encoder('fastwan text encoder (UMT5-XXL, 11 GB)', len(prompts), park=False, what=prompts)
+        # the same consent as every other text encoder: only with --allow-encode (VF_ALLOW_ENCODE=1); no RAM floor
+        from vf.gen.guard import require_consent
+        require_consent('fastwan text encoder (UMT5-XXL, 11 GB)', len(prompts), what=prompts)
         tok = AutoTokenizer.from_pretrained(M, subfolder='tokenizer')
         te = UMT5EncoderModel.from_pretrained(M, subfolder='text_encoder', torch_dtype=torch.bfloat16).to(dev)
         out = []

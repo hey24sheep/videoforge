@@ -23,7 +23,8 @@ terminal (`vf ...`), from the GUI (`vf gui`: each step is a checkpoint with its 
 2. `vf script-qa series/<s>/<ep>/script_options/*.md --bible series/<s>/bible.md --ref <REF.md> --json out.json`
    Qwen3.5-9B answers 12 yes/no questions per script (hook, stakes, reveal, rising tension, dialogue, standalone, cliffhanger,
    no gore, shown not told, freshness, bible fit, surprise) from the Yes/No logits, plus editor notes. A draft must reach the
-   reference mean minus 0.25 or it BLOCKs. Spoken seconds are measured (2.6 words/s) and must fit 57 s.
+   reference mean minus 0.25 or it BLOCKs. Spoken seconds are measured (2.6 words/s) and reported; the shots must add up
+   to 54-120 s with the last line inside.
    The rubric and the persona judges name the series' genre: `genre:` in the episode, else the series, else the style
    profile, else "drama"; `--genre` overrides it for one run (`vf script-qa`, `vf judge script`, `vf script-judge prompts`).
 3. Blind critics (optional, needs an agent session): Opus and Sonnet as fresh agents with `prompts/script_critic.md` (scripts relabelled, different order per
@@ -63,8 +64,8 @@ re-run the generator so the timings follow the real takes. A line that
 scores low in the delivery check (vf/gen/delivery.py: MOS + same-voice) can be re-taken, but short lines score low by nature.
 
 ## 4. Keyframes and cast
-`vf keyframes <episode.yaml> --formats short` and review `out/keyframes_sheet.jpg`. Cast lock is on: a shot below
-identity 0.60 is regenerated and flagged; profile shots are unreliable for the face model, check by eye.
+`vf keyframes <episode.yaml> --formats short` and review `out/keyframes_sheet.jpg`. Cast lock is on: a keyframe below
+identity 0.40 (`cast_threshold`) is re-rolled and flagged; profile shots are unreliable for the face model, check by eye.
 
 ## 5. Clips and build
 `vf plan <episode.yaml> --formats short` (optional) writes `plan.yaml`: per-shot engine, hires and device for this
@@ -156,7 +157,7 @@ not and the mouth drifted 440 ms. Never go back to the 20-step default: it spill
   4. Before rebuilding: `vf framecheck fixes record <episode> <shot> <action,...> --labels <this labels.json>` per
      fixed shot; after the next review: `vf framecheck fixes resolve <next labels.json>`; `vf framecheck fixes table`.
   It is a first pass: critics still read every frame before anything is handed over.
-- Identity < 0.60 on a shot: regenerate (new seeds), keep the best, flag it. Do not hide it.
+- Review identity (median) < 0.60 on a shot: regenerate (new seeds), keep the best, flag it. Do not hide it.
 - A person watching it is the final gate. Weight story clarity and visible artifacts above polish.
 
 ## 7. Deliver
@@ -167,7 +168,7 @@ renders. A music-only part (intro) sets `audio: {lufs: -18}`: at the dialogue ta
 Say what changed, what was not verified and what is still flawed when you hand it over.
 
 ## 8. Close out
-`vf archive <episode.yaml>`: voice takes, voice refs, keyframes, cast refs and settings go to `<episode>/archive/`, so a
+`vf archive <episode.yaml>`: voice takes (directed lines; plain TTS lines keep their settings), voice refs, keyframes, cast refs and settings go to `<episode>/archive/`, so a
 lost render can be made again; commit that folder with the episode.
 
 ## Known limits (not bugs in the finishing chain)

@@ -104,37 +104,12 @@ def main():
         model = models[mode]
         seed_all(int(jb.get('seed', 0)))
         t0 = time.time()
-        if mode in ('design', 'design_xvec'):
-            instruct = (jb['character_voice'].strip() + ' ' + jb['direction'].strip()).strip()
-            orig = model.model.generate
-            if mode == 'design_xvec':
-                vcp = dict(ref_code=[None], ref_spk_embedding=[xemb[jb['ref_wav']]], x_vector_only_mode=[True],
-                           icl_mode=[False])
-                model.model.generate = lambda **kw: orig(voice_clone_prompt=vcp, **kw)
-            try:
-                wavs, sr = model.generate_voice_design(text=jb['text'], language='English', instruct=instruct,
-                                                       **gen_kw)
-            finally:
-                model.model.generate = orig
-        else:
-            xvec = mode == 'clone_instruct'
-            key = (jb['ref_wav'], jb.get('ref_text', ''), xvec)
-            if key not in prompts:
-                prompts[key] = model.create_voice_clone_prompt(ref_audio=jb['ref_wav'], ref_text=jb.get('ref_text'),
-                                                               x_vector_only_mode=xvec)
-            instruct = None
-            orig = model.model.generate
-            if xvec:
-                # EXPERIMENT: speaker embedding of the synthetic ref (timbre lock) + the acting instruction. The core
-                # generate() accepts both; the Base checkpoint was not documented as instruction-trained.
-                instruct = jb['direction'].strip()
-                ids = model._tokenize_texts([model._build_instruct_text(instruct)])[0]
-                model.model.generate = lambda **kw: orig(instruct_ids=[ids], **kw)
-            try:
-                wavs, sr = model.generate_voice_clone(text=jb['text'], language='English',
-                                                      voice_clone_prompt=prompts[key], **gen_kw)
-            finally:
-                model.model.generate = orig
+        try:   # one failed take must not drop the others: vf/voicedir.py re-acts a missing take once
+            wavs, sr, instruct = _act(model, mode, jb, xemb, prompts, gen_kw)
+        except Exception as e:
+            print(f'[act] take failed ({out}): {type(e).__name__}: {e}', file=sys.stderr, flush=True)
+            torch.cuda.empty_cache()
+            continue
         torch.cuda.synchronize()
         dt = time.time() - t0
         os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
@@ -147,6 +122,42 @@ def main():
     json.dump(log, open(meta, 'w', encoding='utf-8'), indent=1, ensure_ascii=False)
     print(f'[act] {len(log)} takes in {time.time() - t_all:.0f}s, peak reserved '
           f'{torch.cuda.max_memory_reserved() / 2**30:.2f} GiB, peak RAM {peak_rss_gib()} GiB', file=sys.stderr, flush=True)
+
+
+def _act(model, mode, jb, xemb, prompts, gen_kw):
+    """One take -> (wavs, sample rate, instruct)."""
+    if mode in ('design', 'design_xvec'):
+        instruct = (jb['character_voice'].strip() + ' ' + jb['direction'].strip()).strip()
+        orig = model.model.generate
+        if mode == 'design_xvec':
+            vcp = dict(ref_code=[None], ref_spk_embedding=[xemb[jb['ref_wav']]], x_vector_only_mode=[True],
+                       icl_mode=[False])
+            model.model.generate = lambda **kw: orig(voice_clone_prompt=vcp, **kw)
+        try:
+            wavs, sr = model.generate_voice_design(text=jb['text'], language='English', instruct=instruct,
+                                                   **gen_kw)
+        finally:
+            model.model.generate = orig
+    else:
+        xvec = mode == 'clone_instruct'
+        key = (jb['ref_wav'], jb.get('ref_text', ''), xvec)
+        if key not in prompts:
+            prompts[key] = model.create_voice_clone_prompt(ref_audio=jb['ref_wav'], ref_text=jb.get('ref_text'),
+                                                           x_vector_only_mode=xvec)
+        instruct = None
+        orig = model.model.generate
+        if xvec:
+            # EXPERIMENT: speaker embedding of the synthetic ref (timbre lock) + the acting instruction. The core
+            # generate() accepts both; the Base checkpoint was not documented as instruction-trained.
+            instruct = jb['direction'].strip()
+            ids = model._tokenize_texts([model._build_instruct_text(instruct)])[0]
+            model.model.generate = lambda **kw: orig(instruct_ids=[ids], **kw)
+        try:
+            wavs, sr = model.generate_voice_clone(text=jb['text'], language='English',
+                                                  voice_clone_prompt=prompts[key], **gen_kw)
+        finally:
+            model.model.generate = orig
+    return wavs, sr, instruct
 
 
 if __name__ == '__main__':

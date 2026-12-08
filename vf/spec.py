@@ -149,6 +149,11 @@ def load(episode_path):
         t += s['dur']
         spec['shots'].append(s)
     spec['duration'] = t
+    seen = set()   # captions, picks, vf check and the cut's cold open are all keyed by shot id
+    for s in spec['shots']:
+        if s['id'] in seen:
+            problems.append(f"shot id {s['id']!r} is used twice (each shot needs its own id)")
+        seen.add(s['id'])
     # fail early with the shot/layer named, instead of a decoder error in the middle of an encode
     for s in spec['shots']:
         for j, L in enumerate(s.get('layers', [])):
@@ -167,6 +172,11 @@ def load(episode_path):
         elif k in a and not isinstance(a[k], list):
             problems.append(f'audio.{k}: must be a list of {{src, at, gain_db}}')
             a[k] = []
+    if isinstance(a.get('music'), str):   # `music: path.wav` = `music: {src: path.wav}`
+        a['music'] = {'src': a['music']}
+    elif a.get('music') is not None and not isinstance(a.get('music'), dict):
+        problems.append('audio.music: must be a file or {src, gain_db}')
+        a['music'] = None
     srcs = ([('audio.music', a['music'])] if isinstance(a.get('music'), dict) else []) + \
            [(f'audio.{k}[{i}]', x) for k in ('sfx', 'beds') for i, x in enumerate(a.get(k) or [])]
     for name, x in srcs:   # missing files: vf lint (an error before every build; vf check still loads)

@@ -3,7 +3,8 @@
     vf archive <episode.yaml> [--out DIR]     (default DIR: <episode folder>/archive)
 
 Writes DIR/lock.json and copies next to it:
-  voices/   the kept take of every dialogue line (the exact audio in the episode) + each speaker's reference voice
+  voices/   the kept take of every directed line (voices.<who>.direct: the exact audio in the episode) + each
+            speaker's reference voice; plain TTS lines keep their voice settings in lock.json, not their audio
   keyframes/ the first frame of every AI shot (the exact faces and sets the clips were animated from)
   refs/     the cast reference faces
 lock.json lists, per line and per shot, the files above plus everything that picked them: voice settings, seeds,

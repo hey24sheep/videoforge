@@ -268,7 +268,11 @@ def _run_child(module, jobs, timeout, check, py=None):
                 except ValueError:
                     pass
             sys.stderr.write(line)
-        rc = p.wait(timeout=60)
+        try:
+            rc = p.wait(timeout=60)
+        except subprocess.TimeoutExpired:   # stdout closed but the child hangs on teardown: free its VRAM now
+            _kill_tree(p)
+            rc = p.wait()
         dog.cancel()
     finally:
         try:
