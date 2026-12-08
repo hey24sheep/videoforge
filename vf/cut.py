@@ -23,7 +23,7 @@ short keeps the old name <...>_FULL.mp4, the others add _<fmt>. A finished intro
 with bars (and the log says so). Text encoders load only with --allow-encode.
 Run it detached: python tools/jobwatch.py run --name <x> --env VF_GC=0 -- python -m vf cut <episode.yaml> --formats short
 """
-import os, re, subprocess, sys
+import os, re, subprocess, sys, time
 
 import yaml
 
@@ -64,10 +64,15 @@ def _newest(d, fmt):
 def _build(yaml_path, formats, log):
     """Build every format in one run; {fmt: newest render}. Text encoders follow the caller's VF_ALLOW_ENCODE."""
     log(f'=== build {yaml_path} ({",".join(formats)})')
+    t0 = time.time()
     r = subprocess.run([PY, '-m', 'vf', 'build', yaml_path, '--formats', ','.join(formats)])
     if r.returncode:
         raise SystemExit(f'build failed: {yaml_path}')
-    return {f: _newest(os.path.dirname(yaml_path), f) for f in formats}
+    out = {f: _newest(os.path.dirname(yaml_path), f) for f in formats}
+    for f, p in out.items():   # every build rewrites its file: an older one is a previous render, not this edit
+        if os.path.getmtime(p) < t0 - 2:
+            raise SystemExit(f'build wrote no new {f} render ({os.path.basename(p)} is older): {yaml_path}')
+    return out
 
 
 def _size(p):

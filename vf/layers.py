@@ -1,7 +1,7 @@
 """Layer types. Each draw_* takes (canvas, layer settings for this format, shot-local time u, frame ctx)
 and returns a NEW canvas (device float32 RGB). Scene layers work in linear light; text overlays are drawn on the
 graded display-encoded frame (ctx['space'] == 'display'). All RGBA on the device is premultiplied."""
-import glob, math, os
+import glob, math, os, threading
 from collections import OrderedDict
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
@@ -20,25 +20,33 @@ def _nbytes(v):
 
 
 class _LRU:
-    """Bounded by entry count and (optionally) by bytes: interpolated 60 fps clips are ~0.5 GB each in RAM."""
+    """Bounded by entry count and (optionally) by bytes: interpolated 60 fps clips are ~0.5 GB each in RAM.
+    Thread-safe (VF_RENDER_JOBS shots share it); make() runs outside the lock."""
     def __init__(self, n, max_bytes=None):
         self.d, self.n, self.max_bytes, self.bytes = OrderedDict(), n, max_bytes, 0
+        self.lock = threading.Lock()
 
     def get(self, key, make):
-        if key in self.d:
-            self.d.move_to_end(key)
-            return self.d[key]
+        with self.lock:
+            if key in self.d:
+                self.d.move_to_end(key)
+                return self.d[key]
         v = make()
-        self.d[key] = v
-        self.bytes += _nbytes(v)
-        while len(self.d) > 1 and (len(self.d) > self.n or (self.max_bytes and self.bytes > self.max_bytes)):
-            _, old = self.d.popitem(last=False)
-            self.bytes -= _nbytes(old)
+        with self.lock:
+            if key in self.d:   # another thread made it meanwhile: keep one copy
+                self.d.move_to_end(key)
+                return self.d[key]
+            self.d[key] = v
+            self.bytes += _nbytes(v)
+            while len(self.d) > 1 and (len(self.d) > self.n or (self.max_bytes and self.bytes > self.max_bytes)):
+                _, old = self.d.popitem(last=False)
+                self.bytes -= _nbytes(old)
         return v
 
     def clear(self):
-        self.d.clear()
-        self.bytes = 0
+        with self.lock:
+            self.d.clear()
+            self.bytes = 0
 
 
 # decoded clips / images in RAM, bounded by count and bytes (long episodes must not grow without limit)
