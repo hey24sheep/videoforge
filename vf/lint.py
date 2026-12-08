@@ -28,7 +28,7 @@ Shot doctor (docs/design/smart-harness.md section 6; level 'info' = a cost or qu
   face close-up (info)    a face close-up at the default K6 size: `hires: true` keeps the eyes and lips sharp
 `vf lint --rewrite` writes out/lint_rewrites.yaml: prompt rewrites from the fixed table REWRITES (never the episode).
 """
-import re
+import os, re
 
 GAIT = r"\b(walk(s|ing)?|strid(e|es|ing)|run(s|ning)?|jog(s|ging)?|step(s|ping)? (forward|toward|out|into)|march(es|ing)?)\b"
 NOT_GAIT_SUBJECTS = {'rain', 'water', 'drop', 'droplet', 'drops', 'condensation', 'tear', 'tears', 'it', 'cord', 'light',
@@ -369,6 +369,17 @@ def lint(spec, formats=LAYOUT_FORMATS):
                 if L.get('type') == 'text' and isinstance(x, (int, float)) and abs(float(x) - 0.5) > 1e-3 \
                         and not L.get('anchor_left'):
                     out.append(('warn', sid, f'title text "{L.get("text")}" at x={L.get("x")} is off-centre (use 0.5)'))
+    # audio files and the grade reference: a typo failed only at the mix / finishing, after the GPU stages
+    from .spec import resolve
+    a = spec.get('audio') or {}
+    for name, x in ([('audio.music', a['music'])] if isinstance(a.get('music'), dict) else []) + \
+            [(f'audio.{k}[{i}]', x) for k in ('sfx', 'beds') for i, x in enumerate(a.get(k) or [])]:
+        p = x.get('src') if isinstance(x, dict) else None
+        if p and not str(p).startswith('synth:') and spec.get('root') and not os.path.exists(resolve(spec, p)):
+            out.append(('error', 'audio', f'{name}: missing file {p}'))
+    gr = spec.get('grade')
+    if gr and gr.get('ref') and spec.get('root') and not os.path.exists(resolve(spec, gr['ref'])):
+        out.append(('error', 'grade', f"grade.ref: missing file {gr['ref']}"))
     # the `vf new` template's placeholder text still in a shot: it would spend GPU time on "..."
     for s in spec['shots']:
         g = s.get('gen') or {}

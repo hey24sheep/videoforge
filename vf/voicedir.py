@@ -225,7 +225,12 @@ def direct(spec, lines, resolve, log=print):
     from .fhash import atomic_copy, atomic_write_json
     os.makedirs(os.path.join(_C(), 'takes'), exist_ok=True)
     P = plan(spec, lines, resolve)
-    todo = [(d, k, takes, meta) for d, k, takes, meta in P if not os.path.exists(os.path.join(_C(), k + '.json'))]
+    def _done(k):   # a line is done once every take was made and judged (`incomplete`: a take failed last time)
+        try:
+            return not json.load(open(os.path.join(_C(), k + '.json'))).get('incomplete')
+        except (OSError, ValueError, AttributeError):
+            return False
+    todo = [(d, k, takes, meta) for d, k, takes, meta in P if not _done(k)]
     rows = []
     if todo:
         log(f'  voicedir: {len(todo)} line(s), {sum(len(t) for _, _, t, _ in todo)} take(s) to act and judge')
@@ -290,7 +295,8 @@ def direct(spec, lines, resolve, log=print):
             if not scored:
                 raise RuntimeError(f"voicedir: no take was made for line '{meta['text']}'")
             atomic_write_json(os.path.join(_C(), k + '.json'),
-                              dict(text=meta['text'], who=d.get('who'), direction=meta['direction'], takes=scored))
+                              dict(text=meta['text'], who=d.get('who'), direction=meta['direction'], takes=scored,
+                                   **({'incomplete': True} if len(scored) < len(takes) else {})))
     from .picks import load as _load_picks
     pins = _load_picks(spec['root']).get('takes') or {}   # picks.yaml: a take kept by hand ("Use this take")
     for d, k, takes, meta in P:

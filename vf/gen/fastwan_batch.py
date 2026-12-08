@@ -121,7 +121,7 @@ def match_first(frames, n_est=4):
 def _write_mp4(frames, out, fps=24):
     """frames: uint8 [N, H, W, 3] -> near-lossless H.264 for the finishing chain."""
     n, h, w, _ = frames.shape
-    p = subprocess.Popen(['ffmpeg', '-y', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{w}x{h}',
+    p = subprocess.Popen([os.environ.get('VF_FFMPEG') or 'ffmpeg', '-y', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{w}x{h}',
                           '-r', str(fps), '-i', '-', '-c:v', 'libx264', '-crf', '12', '-preset', 'fast',
                           '-pix_fmt', 'yuv420p', out], stdin=subprocess.PIPE)
     p.stdin.write(frames.tobytes())
@@ -147,6 +147,10 @@ def main():
     t = time.time()
 
     def encode(prompts):
+        # the same gate as every other text encoder: only with --allow-encode (VF_ALLOW_ENCODE=1) and enough free RAM
+        # (VF_ENCODE_MIN_RAM), checked before the 11 GB of weights load
+        from vf.gen.guard import allow_encoder
+        allow_encoder('fastwan text encoder (UMT5-XXL, 11 GB)', len(prompts), park=False, what=prompts)
         tok = AutoTokenizer.from_pretrained(M, subfolder='tokenizer')
         te = UMT5EncoderModel.from_pretrained(M, subfolder='text_encoder', torch_dtype=torch.bfloat16).to(dev)
         out = []

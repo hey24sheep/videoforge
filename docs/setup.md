@@ -202,7 +202,8 @@ guard over its child processes, where the heavy work runs; at the kill limit it 
    when the process guarding it is gone. `vf status` shows such a job as KILLED, never running.
 
 The guard runs on Windows and on Linux/macOS (SIGSTOP / SIGCONT, nice, CPU affinity on Linux). Off Windows it reads
-only nvidia-smi (GPU) and LibreHardwareMonitor; with no readable sensor a job starts only with `VF_THERMAL=0`.
+nvidia-smi (GPU) and the CPU from psutil, else `/sys/class/thermal`; with no readable sensor a job starts only with
+`VF_THERMAL=0`.
 
 Every limit acts only after the reading stays there for `VF_TEMP_HOLD` seconds (10; emergency stop 3), so a 1-2 s sensor
 spike does not stop a build.

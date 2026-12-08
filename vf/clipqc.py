@@ -457,8 +457,9 @@ def heal_repair(clip_path, report, actions, k0=0, cap=0.05):
     acts = {a['action'] for a in actions}
     j = report.get('jitter') or {}
     plan = dict(smears=[], stab=False, path=None, scale=j.get('scale', 1.0), work=j.get('work_size'))
-    if 'resynth' in acts:
-        plan['resynth'] = heal_smears(report)
+    spans = heal_smears(report) if 'resynth' in acts else []
+    if spans:   # no smear span: nothing to resynthesise (an empty key made a lossy copy that changed nothing)
+        plan['resynth'] = spans
     if 'deflicker' in acts:
         plan['deflicker'] = dict(win=15)
     if 'colour_hold' in acts:

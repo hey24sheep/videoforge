@@ -112,3 +112,7 @@ class gpu_lock:
                             pass
         finally:
             _tlock.release()
+
+
+if __name__ == '__main__':   # python -m vf.gpulock status: who holds the GPU lock, if anyone
+    print(json.dumps(owner()) if owner() else 'GPU lock: free')

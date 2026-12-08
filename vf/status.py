@@ -454,8 +454,9 @@ def restart_main(argv):
     ap = argparse.ArgumentParser(prog='vf restart', description='rerun a job that was killed (session end, reboot) or '
                                  'failed on a transient cause; only when nothing else runs and the GPU is clear')
     ap.add_argument('job', nargs='?', default='', help='job id or a unique part of it (default: any that needs it)')
+    ap.add_argument('--force', action='store_true', help='restart past the restart cap or a repeated failure cause')
     a = ap.parse_args(argv)
-    args = ['--id', _find(_jobwatch(), a.job, newest=True)['id']] if a.job else []
+    args = (['--id', _find(_jobwatch(), a.job, newest=True)['id']] if a.job else []) + (['--force'] if a.force else [])
     return subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'jobwatch.py'), 'restart'] + args).returncode
 
 

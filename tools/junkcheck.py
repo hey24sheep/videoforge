@@ -23,7 +23,8 @@ JUNK = [   # (regex on the repo-relative path, why)
     (r'_build\d+\.py$|_build\d+_[a-z0-9]+\.py$|_kf\d+\.py$', 'build snapshot of a generator'),
     (r'(^|/)[^/]*(_test|test_)[^/]*\.(yaml|mp4|png|jpg|wav)$', 'test file'),
     (r'(^|/)(Thumbs\.db|\.DS_Store|desktop\.ini)$', 'OS file'),
-    (r'(^|/)vf\.config\.json$|(^|/)\.env$', 'local settings / secrets'),
+    (r'(^|/)vf\.config\.json(\.bak)?$|(^|/)\.env$', 'local settings / secrets'),
+    (r'(^|/)\.?venv/', 'virtual environment'),
 ]
 
 

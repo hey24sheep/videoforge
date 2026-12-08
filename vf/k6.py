@@ -405,7 +405,9 @@ def _free_worker(log):
     worker reloads its models in ~6 s."""
     try:
         from .gen import bridge as _br
-        _br.stop_gen()
+        from .gpulock import gpu_lock
+        with gpu_lock('vf clips: stop the gen worker'):   # never while another process uses the worker for a job
+            _br.stop_gen()
     except Exception as e:
         log(f'  clips: could not stop the gen worker ({type(e).__name__}: {e})')
 

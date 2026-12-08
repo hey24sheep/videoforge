@@ -129,8 +129,16 @@ def load(episode_path):
         # the small corner mark on every render (vf/render.py watermark; README: Watermark). Episode beats series.
         watermark=ep.get('watermark', se.get('watermark', True)),
     )
-    t = 0.0
     problems = []
+    # episode/series `grade: {ref: image, strength}`: K6 finishing matches every shot to one palette
+    # (stages._k6_finish_opts); set only when given, so an episode without one keeps its keys
+    gr = _merge(se.get('grade') if isinstance(se.get('grade'), dict) else None,
+                ep.get('grade') if isinstance(ep.get('grade'), dict) else None)
+    if gr:
+        if not gr.get('ref'):
+            problems.append('grade: needs `ref:` (the image whose palette every shot is matched to)')
+        spec['grade'] = gr
+    t = 0.0
     for i, s in enumerate(ep.get('shots', [])):
         s = copy.deepcopy(s)
         s.setdefault('id', f'shot{i + 1:02d}')
@@ -148,6 +156,22 @@ def load(episode_path):
                 p = v.get('src')
                 if p and not any(c in p for c in '*?') and not os.path.exists(resolve(spec, p)):
                     problems.append(f"shot {s['id']} layer {j + 1} ({L.get('type')}): missing file {p}")
+    # audio: a bad shape failed only at the audio mix, after the voices and AI clips
+    a = spec['audio']
+    if not isinstance(a, dict):
+        problems.append('audio: must be a mapping (music, sfx, beds, lufs)')
+        a = spec['audio'] = {}
+    for k in ('sfx', 'beds'):
+        if a.get(k) is None and k in a:
+            a[k] = []
+        elif k in a and not isinstance(a[k], list):
+            problems.append(f'audio.{k}: must be a list of {{src, at, gain_db}}')
+            a[k] = []
+    srcs = ([('audio.music', a['music'])] if isinstance(a.get('music'), dict) else []) + \
+           [(f'audio.{k}[{i}]', x) for k in ('sfx', 'beds') for i, x in enumerate(a.get(k) or [])]
+    for name, x in srcs:   # missing files: vf lint (an error before every build; vf check still loads)
+        if not (x.get('src') if isinstance(x, dict) else None):
+            problems.append(f'{name}: needs `src:`')
     # dialogue: a bad `at`, `text` or `fx` would only fail in the audio mix, after the voices and AI clips (GPU time)
     for i, d in enumerate(spec['dialogue']):
         name = f"dialogue line {i + 1}" + (f" ({str(d.get('text'))[:30]!r})" if isinstance(d, dict) else '')

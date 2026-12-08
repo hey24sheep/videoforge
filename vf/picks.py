@@ -87,8 +87,12 @@ def apply_keyframes(spec):
     """Re-roll counts onto the shots' gen (spec.load calls this; no picks file = nothing changes)."""
     kf = section(spec['root'], 'keyframes')
     for s in spec['shots']:
-        if s.get('gen') and kf.get(str(s['id'])):   # picks.yaml keys are strings; a yaml `id: 3` is an int
-            s['gen']['keyframe_reroll'] = int(kf[str(s['id'])])
+        v = kf.get(str(s['id']))
+        if s.get('gen') and v:   # picks.yaml keys are strings; a yaml `id: 3` is an int
+            try:
+                s['gen']['keyframe_reroll'] = int(v)
+            except (TypeError, ValueError):
+                _dropped('keyframes', s['id'], v)
 
 
 def clip_pins(root):
@@ -145,7 +149,7 @@ def pin_takes(root, log=print):
         from .stages import _raw_rec   # the exact clip released (QC repair + heal): a later QC change cannot alter it
         src = _raw_rec(t['clip']).get('raw') if isinstance(t.get('clip'), str) else None
         raw = _raw_rec(t['raw']).get('raw') if isinstance(t.get('raw'), str) else None   # the job it came from
-        pin = dict({k: t[k] for k in ('seed', 'engine', 'window', 'fp', 'job') if t.get(k) is not None}, auto=True,
+        pin = dict({k: t[k] for k in ('seed', 'base', 'engine', 'window', 'fp', 'job') if t.get(k) is not None}, auto=True,
                    **({'heal': t['heal_applied']} if isinstance(t.get('heal_applied'), dict) else {}),
                    **({'src': src, 'raw': raw} if src and raw else {}))
         if pin.get('job'):   # `released:` one pin per released clip job: each format keeps its own, edits match none
@@ -204,6 +208,7 @@ def released(root):
                 out.setdefault(str(shot), []).append(dict(
                     seed=int(v['seed']), job=str(v['job']), engine=v.get('engine') or None,
                     window=[int(w[0]), int(w[1])] if w else None, fp=str(v['fp']) if v.get('fp') else None, auto=True,
+                    **({'base': int(v['base'])} if isinstance(v.get('base'), int) else {}),
                     **({'heal': v['heal']} if isinstance(v.get('heal'), dict) else {}),
                     **({'src': v['src'], 'raw': v['raw']} if isinstance(v.get('src'), str) and
                        isinstance(v.get('raw'), str) else {})))

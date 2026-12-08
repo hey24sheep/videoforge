@@ -187,10 +187,17 @@ def _snapshot(extra):
     """The launch environment kept in the job record: every VF_* (a restart keeps --no-watermark, --allow-encode ...)
     except the thermal group (safety limits are read fresh), then the --env values."""
     try:
-        thermal = {n for n, d, g, h in _vf_module('config').SETTINGS if g == 'thermal'}
+        cfg = _vf_module('config')
+        thermal = {n for n, d, g, h in cfg.SETTINGS if g == 'thermal'}
+        # values vf.config.json (or the AI-root default) put in the environment are not frozen: a restart reads
+        # the current settings, so a `vf config set` between a KILLED job and `vf restart` takes effect
+        from_file = dict(cfg.load_file())
+        if os.environ.get('VF_AI_ROOT') == cfg.DEFAULT_AI_ROOT:
+            from_file.setdefault('VF_AI_ROOT', cfg.DEFAULT_AI_ROOT)
     except Exception:
-        thermal = set()
-    env = {k: v for k, v in os.environ.items() if k.startswith('VF_') and k not in _NO_SNAPSHOT | thermal}
+        thermal, from_file = set(), {}
+    env = {k: v for k, v in os.environ.items() if k.startswith('VF_') and k not in _NO_SNAPSHOT | thermal
+           and not (k in from_file and from_file[k] == v)}
     env.update(extra)
     return env
 
@@ -493,7 +500,7 @@ def classify(job, stall_min):
     if job.get('rc') not in (None, 0) or (not alive and job.get('rc') is None):
         cause = _cause(tail)
     if alive:
-        st = 'STALLED' if age is not None and age > stall_min else 'running'
+        st = 'STALLED' if age is not None and age > stall_min and not _working(job) else 'running'
     elif job.get('status') == 'stopped':
         st = 'STOPPED'   # `vf stop` / `jobwatch stop`: on purpose, never restarted
     elif job.get('rc') == 0:
@@ -633,7 +640,7 @@ def _no_restart(j, c):
 def cmd_restart(a):
     # an explicit id is looked up in all of jobs/ (vf restart <id> finds older jobs too); the newest-due scan keeps the window
     jobs = _recent(a.hours if not a.id else 24 * 365 * 10)
-    due = []
+    due, refused = [], False
     for j in reversed(jobs):   # newest first: a restart without an id takes the most recent job that needs it
         if a.id and not match_id(a.id, j['id']):
             continue
@@ -642,11 +649,14 @@ def cmd_restart(a):
             continue
         why = None if a.force else _no_restart(j, c)
         if why:
-            print(f"not restarting {j['id']}: {why} (read the log; --force restarts it anyway)")
+            print(f"not restarting {j['id']}: {why} (read the log; vf restart <job> --force restarts it anyway)")
+            refused = True
             continue
         due.append((j, c))
     if not due:
         print('nothing to restart: no killed or transient-failed resumable job' + (f' {a.id}' if a.id else ''))
+        if a.id and refused:
+            sys.exit(1)   # the job you named needs a restart but was refused (the line above says why)
         return   # a no-op, not a failure (exit 0)
     gpu = _gpu_used_mib()
     if gpu is None:
@@ -736,6 +746,24 @@ def _gpu_util():
         return None
 
 
+def _working(job):
+    """Is a quiet job still working? The GPU busy (>= 10 %), or its process tree using the CPU (>= 20 % of a core
+    over 1 s): a CPU render prints nothing for many minutes, and with no nvidia-smi the GPU reads as unknown, not idle."""
+    g = _gpu_util()
+    if g is not None and g >= 10:
+        return True
+    try:
+        import psutil
+        root = psutil.Process(int(job.get('pid')))
+        procs = [root] + root.children(recursive=True)
+        for q in procs:
+            q.cpu_percent(None)
+        time.sleep(1.0)
+        return sum(q.cpu_percent(None) for q in procs if q.is_running()) >= 20
+    except Exception:
+        return False
+
+
 def _parents(pid):
     """pid and its ancestors (Windows), to spot a child waiting on a lock its own parent holds."""
     out = set()
@@ -777,7 +805,8 @@ def cmd_watch(a):
         if os.path.exists(log):
             with open(log, 'rb') as f:
                 f.seek(off)
-                new = f.read().decode('utf-8', 'replace')
+                got = f.read()   # offsets count the bytes read: re-encoding invalid UTF-8 grew them and skipped lines
+            new = got.decode('utf-8', 'replace')
             hits = []
             for raw in new.replace('\r', '\n').splitlines():
                 for rx, kind in EVENTS:
@@ -789,7 +818,7 @@ def cmd_watch(a):
             hits = [(k, l) for k, l in hits if k != 'FLAG' or re.sub(r'\s+', ' ', l) not in seen_flags]
             j['seen_flags'] = sorted(seen_flags | {re.sub(r'\s+', ' ', l) for k, l in hits if k == 'FLAG'})[-500:]
             if hits:   # report EVERY event in the new output (the first version reported one and skipped the rest)
-                j['watch_offset'] = off + len(new.encode('utf-8', 'replace'))
+                j['watch_offset'] = off + len(got)
                 _save(j)
                 order = [k for _, k in EVENTS]
                 kinds = sorted({k for k, _ in hits}, key=order.index)
@@ -800,7 +829,7 @@ def cmd_watch(a):
                         seen.add(l)
                         print(f'   {k:9s} {l[:300]}')
                 sys.exit(0)
-            off += len(new.encode('utf-8', 'replace'))
+            off += len(got)
             age = (time.time() - os.path.getmtime(log)) / 60
             last = [l for l in _tail(log, 4000).replace('\r', '\n').splitlines() if l.strip()][-1:] or ['']
             m = re.search(r'\[gpu-lock\] waiting for pid (\d+)', last[0])
@@ -809,8 +838,8 @@ def cmd_watch(a):
                     lock_seen = _parents(j.get('pid'))
                 if int(m.group(1)) in lock_seen:
                     out('DEADLOCK', f'waits for GPU lock held by its own parent pid {m.group(1)}: {last[0][:200]}')
-            if age > a.stall_min and (_gpu_util() or 0) < 10:
-                out('STALL', f'no log output for {age:.0f} min and GPU idle: {last[0][:200]}')
+            if age > a.stall_min and not _working(j):
+                out('STALL', f'no log output for {age:.0f} min, GPU and CPU idle: {last[0][:200]}')
         c = classify(j, 10 ** 9)
         if not c['alive']:
             out('DONE', f"{c['status']} rc={j.get('rc')}" + (f" cause: {c['cause']['label']}" if c['cause'] else ''))

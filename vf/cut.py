@@ -34,12 +34,34 @@ from .ui import UsageError
 PY = sys.executable
 
 
+def _rebase(x, src_dir, dst_dir):
+    """The intro spec copied into <ep>/intro: a relative file path that exists next to the series intro (its own
+    `../assets/...`) is rewritten relative to the copy; anything else (series-relative, synth:, missing) is kept."""
+    if isinstance(x, dict):
+        return {k: (_rebase_path(v, src_dir, dst_dir) if k in ('src', 'mask', 'depth', 'wav') else
+                    _rebase(v, src_dir, dst_dir)) for k, v in x.items()}
+    if isinstance(x, list):
+        return [_rebase(v, src_dir, dst_dir) for v in x]
+    return x
+
+
+def _rebase_path(p, src_dir, dst_dir):
+    if not isinstance(p, str) or os.path.isabs(p) or ':' in p or not os.path.exists(os.path.join(src_dir, p)):
+        return p
+    return os.path.relpath(os.path.join(src_dir, p), dst_dir).replace(os.sep, '/')
+
+
+def _ep_no(e):
+    """`episode: {no: 2}`: YAML 1.1 reads an unquoted `no` key as False (the docs' own example)."""
+    return e.get('no', e.get(False)) if isinstance(e, dict) else None
+
+
 def _label(ep):
     e = ep.get('episode') or {}
     if e.get('label'):
         return str(e['label'])
-    if e.get('no') and e.get('title'):
-        return f"EPISODE {e['no']}: {str(e['title']).upper()}"
+    if _ep_no(e) and e.get('title'):
+        return f"EPISODE {_ep_no(e)}: {str(e['title']).upper()}"
     return ''
 
 
@@ -157,9 +179,10 @@ def cut(episode_yaml, skip_build=False, no_check=False, phone_mb=28.0, log=print
         if not label and '{episode}' in yaml.safe_dump(intro):
             raise UsageError('the series intro shows {episode}: set episode: {no, title} in ' + episode_yaml)
         intro = _fill(intro, label)
+        idir = os.path.join(root, 'intro')
+        intro = _rebase(intro, os.path.dirname(os.path.join(sdir, se['intro'])), idir)
         intro['series'] = '../../series.yaml'
         intro['title'] = (intro.get('title') or 'intro') + (f' ({label})' if label else '')
-        idir = os.path.join(root, 'intro')
         os.makedirs(idir, exist_ok=True)
         ipath = os.path.join(idir, 'episode.yaml')
         with open(ipath, 'w', encoding='utf-8') as f:
@@ -178,7 +201,7 @@ def cut(episode_yaml, skip_build=False, no_check=False, phone_mb=28.0, log=print
         b_outro = _build(opath, formats, log, mark) if opath else None
     name = (se.get('release') or {}).get('name') or os.path.basename(sdir).title().replace('_', '')
     e = ep.get('episode') or {}
-    tag = f"ep{int(e['no']):02d}_" if e.get('no') else ''
+    tag = f"ep{int(_ep_no(e)):02d}_" if _ep_no(e) else ''
     title = re.sub(r'[^A-Za-z0-9]+', '', str(e.get('title', '')).title()) or os.path.basename(root)
     after = (ep.get('release') or {}).get('intro_after')
     res = {}

@@ -226,7 +226,7 @@ def test_check_and_judge_take_the_slot(iso, monkeypatch, tmp_path):
     from vf import build, judge
     ep = tmp_path / 'series' / 'demo' / 'ep01'
     ep.mkdir(parents=True)
-    (ep / 'episode.yaml').write_text('shots: []\n')
+    (ep / 'episode.yaml').write_text('shots:\n- {id: a, dur: 2, gen: {prompt: x, lipsync: true}}\n')   # SyncNet: GPU
 
     class Took(Exception):
         pass

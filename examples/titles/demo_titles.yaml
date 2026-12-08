@@ -23,5 +23,5 @@ titles:                     # small white line over a big accent line
 - {small: A NEW SERIES, big: COMING SOON, at: 3.9, until: 6.0, y: 0.40}
 house:                      # production-house card
 - {top: A, name: STUDIO, sub: PRODUCTIONS SERIES, at: 6.0, until: 8.0, y: 0.47, size: 0.08}
-watermark: {text: Your Studio, size: 0.02, opacity: 0.55, margin: 0.035}
+# watermark: {text: Your Studio, size: 0.02, opacity: 0.55, margin: 0.035}   # your own mark in place of the default
 music: {src: ../../series/demo/assets/pad.wav, gain_db: 0}

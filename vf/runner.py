@@ -334,7 +334,7 @@ BEATS = [
 
 def build(durs, preview):
     shots, dialogue, total, starts = layout(BEATS, durs, preview=preview)
-    ep = dict(title="{title}", episode=dict(no={no}, title="{title}"), gen=dict(profile='k6', retries=1),
+    ep = dict(title={title_py}, episode=dict(no={no}, title={title_py}), gen=dict(profile='k6', retries=1),
               audio=dict(), voices={{}}, dialogue=dialogue, shots=shots)
     return ep, total
 
@@ -383,7 +383,8 @@ def new(series, ep, no, title, log=print, force=False):
     if not os.path.exists(sy):
         open(sy, 'w', encoding='utf-8').write(SERIES_TEMPLATE.format(name=series.replace('_', ' ').replace('-', ' ').title()))
         log(f'wrote {sy} (series-wide style, captions, voices)')
-    open(p, 'w', encoding='utf-8').write(TEMPLATE.format(series=series, ep=ep, title=title, no=no))
+    open(p, 'w', encoding='utf-8').write(TEMPLATE.format(series=series, ep=ep, no=no, title_py=repr(title),
+                                                         title=title.replace('\\', '/').replace('"', "'")))
     log(f'wrote {p}\nnext: write the beats, then  vf run {os.path.relpath(p, ROOT)} --formats <formats> --allow-encode  (yt, short or yt,short; '
         '--allow-encode loads the text encoders for new prompts, ~20 GB free RAM)')
     return 0

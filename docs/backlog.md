@@ -25,6 +25,11 @@ Newest decisions at the top of each section. Move an item to "Done" with its com
   - `.part.mp4` names collide if two builds pass the 4 h key-lock wait; `vf plan` ignores pinned / re-rolled seeds
     when it reports "clip cached"; `vf.mograph` leaves its intermediate `_video.mp4`; `.mcp.json` runs `python`;
     `vf new` on a CPU-only machine scaffolds a GPU (k6) episode.
+  - Captions: on a line change the old and new subtitle overlap for a few frames. Fix in captions.py = every
+    segment re-renders once.
+  - `vf.mograph` timing in the docs (~4 min per 12 s) was measured once; re-measure on the reference machine.
+  - Other modules and tools still default `VF_AI_ROOT` to `C:\videoforge-ai` when the variable is unset (vf/config.py
+    now picks `~/videoforge-ai` off Windows); `vf setup` writes the variable, so only an unset root differs.
 
 ## Done
 

@@ -32,8 +32,8 @@ from . import fhash, manifests
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CACHE = fhash.CACHE_ROOT
 # build-process writers only (memo qualname folders + vf/k6.py's own). _resmoke: removed tool, no producer left.
-GC_DIRS = ('k6', 'k6fin', '_stamp', '_lock', '_swing', '_erase', '_retex', '_repair', '_analyze', 'retime',
-           '_resmoke', '_face_tone')
+GC_DIRS = ('k6', 'k6fin', '_stamp', '_lock', '_swing', '_erase', '_erase_plate', '_retex', '_repair', '_analyze',
+           'retime', 'upscale_clip', '_resmoke', '_face_tone')
 STRAY = re.compile(r'(\.[\w-]+\.tmp(\.\w+)?|\.part\.mp4)$')  # crashed-run leftovers anywhere in GC_DIRS
 
 

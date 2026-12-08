@@ -251,6 +251,11 @@ GPU_CMDS = ('build', 'keyframes', 'voices', 'cut', 'run', 'check')   # check: Sy
 _GUARD = {}
 
 
+def _check_needs_gpu(episode):
+    from .checks import needs_gpu
+    return needs_gpu(episode)
+
+
 def gpu_slot(cmd, episode=None, formats=None, preview=False):
     """One GPU job at a time, terminal commands included: hold the GPU job slot (vf/procid.py) for this process's life,
     or refuse (exit 2) naming the job that has it. A job's own vf commands and vf run's stages run inside their
@@ -637,7 +642,7 @@ def main(argv=None):
     if a.cmd == 'run' and not os.path.exists(a.target):   # before the GPU slot and the thermal guard
         ru.error(f'no such file or folder: {a.target!r} (an episode folder, episode.yaml or <ep>_gen.py)')
     if a.cmd in GPU_CMDS and not (a.cmd == 'run' and (a.detach or a.until in ('gen', 'lint'))) and \
-            not (a.cmd == 'check' and a.no_sync):
+            not (a.cmd == 'check' and (a.no_sync or not _check_needs_gpu(a.episode))):
         gpu_slot(a.cmd, getattr(a, 'episode', None) or getattr(a, 'target', None), getattr(a, 'formats', None),
                  getattr(a, 'preview', False))
     if getattr(a, 'allow_encode', False):

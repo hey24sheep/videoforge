@@ -60,8 +60,13 @@ STATE.md
 CLAUDE.local.md
 styles/local/
 
-# local settings (vf config set)
+# local settings (vf config set; vf setup --apply keeps the previous file as .bak)
 vf.config.json
+vf.config.json.bak
+
+# a virtual environment made inside the repo (README Linux quickstart)
+.venv/
+venv/
 
 # review sheets and critic working files: never pushed (owner 2026-11-14)
 series/**/review*/

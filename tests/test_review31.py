@@ -221,3 +221,78 @@ def test_cut_keeps_the_episodes_watermark_choice_on_intro_and_outro(tmp_path, mo
     C._build('x/episode.yaml', ['yt'], lambda *a: None, mark=False)
     C._build('x/episode.yaml', ['yt'], lambda *a: None)
     assert '--no-watermark' in seen[0] and '--no-watermark' not in seen[1]
+
+
+def test_heal_repair_without_smears_keeps_the_clip():
+    from vf import clipqc
+    assert clipqc.heal_repair('clip.mp4', dict(frames=50), [dict(action='resynth')]) == 'clip.mp4'
+
+
+def test_fastwan_text_encoder_is_gated_before_it_loads():
+    import ast
+    p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'vf', 'gen', 'fastwan_batch.py')
+    enc = next(n for n in ast.walk(ast.parse(open(p).read())) if isinstance(n, ast.FunctionDef) and n.name == 'encode')
+    calls = [ast.unparse(c.func) for c in ast.walk(enc) if isinstance(c, ast.Call)]
+    assert 'allow_encoder' in calls
+    src = ast.unparse(enc)
+    assert src.index('allow_encoder(') < src.index('from_pretrained')
+
+
+def test_a_seed_that_cannot_help_is_not_rerolled():
+    from vf import stages
+    assert not stages._seed_fixable('EncodeRefused: fastwan text encoder ... blocked')
+    assert not stages._seed_fixable("FileNotFoundError: [Errno 2] No such file or directory: 'ffmpeg'")
+    assert stages._seed_fixable('judge: smear in frames 3-5')
+
+
+def test_voicedir_redoes_a_line_whose_take_failed(tmp_path, monkeypatch):
+    import json
+    from vf import voicedir
+    monkeypatch.setattr(voicedir, '_C', lambda: str(tmp_path))
+    (tmp_path / 'k1.json').write_text(json.dumps(dict(takes=[], incomplete=True)))
+    (tmp_path / 'k2.json').write_text(json.dumps(dict(takes=[])))
+    seen = {}
+
+    def plan(spec, lines, resolve):
+        return [(dict(who='a'), 'k1', [], dict(text='x')), (dict(who='a'), 'k2', [], dict(text='y'))]
+    monkeypatch.setattr(voicedir, 'plan', plan)
+
+    class Stop(Exception):
+        pass
+
+    def log(s):
+        seen['log'] = s
+        raise Stop
+    try:
+        voicedir.direct(dict(root=str(tmp_path)), [], None, log=log)
+    except Stop:
+        pass
+    assert seen['log'].startswith('  voicedir: 1 line(s)')   # k1 again, k2 done
+
+
+def test_check_skips_a_shots_own_dip_transition(monkeypatch):
+    import numpy as np
+    from vf import checks
+    L = np.full(180, 70.0, np.float32)   # 3 s at 60 fps; the shot opens with a 0.6 s dip (out, black, in)
+    L[14:22] = 11.0
+    G = np.random.default_rng(0).random((180, 4, 4)).astype(np.float32) * 50   # never frozen
+    monkeypatch.setattr(checks, '_series', lambda v: (60.0, L, G))
+    shot = lambda tr: dict(id='b', start=0.0, end=3.0, allow_black=False, allow_dip=False, gen=False, trans=tr)
+    assert [f['gate'] for f in checks.playback('x.mp4', [shot(0.6)])] == []
+    L2 = L.copy()
+    L2[90:100] = 11.0   # a dip in the middle of the shot is still caught
+    monkeypatch.setattr(checks, '_series', lambda v: (60.0, L2, G))
+    assert [f['gate'] for f in checks.playback('x.mp4', [shot(0.6)])] == ['luma_dip']
+
+
+def test_check_without_lipsync_takes_no_gpu_slot(monkeypatch, tmp_path):
+    """vf check on an episode with no lip-synced or talking shot runs no GPU model, so it takes no GPU slot (and no
+    thermal guard, which fails closed on a machine without a sensor)."""
+    from vf import build, ui
+    seen = []
+    monkeypatch.setattr(build, 'gpu_slot', lambda *a, **k: seen.append(a))
+    try:
+        build.main(['check', 'series/demo/ep01/episode.yaml', '--video', str(tmp_path / 'none.mp4')])
+    except (SystemExit, ui.UsageError, Exception):
+        pass
+    assert seen == []

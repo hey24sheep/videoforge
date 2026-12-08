@@ -210,7 +210,8 @@ def playback(video, shots):
         if b - a < 30:
             continue
         if not (s['allow_black'] or s['allow_dip']):
-            i = a + 6
+            # the shot's own transition in (a requested dip / fade) is not a defect: scan after it
+            i = max(a, int(round((s['start'] + s.get('trans', 0) + 0.1) * fps))) + 6
             while i < b - GATES['dip_frames'] - 1:
                 base = float(np.median(L[i - 6:i]))
                 if base > 3:
@@ -474,6 +475,16 @@ def keyframe_outliers(shots, root, images=None):
                                 '' if ok else f" (> {GATES['keyframe_outlier_de']:g}): re-roll it with "
                                 f"`vf pick {root} keyframe {s['id']} {_next_reroll(root, s['id'])}` or restage")))
     return out
+
+
+def needs_gpu(yaml_path):
+    """True when vf check runs a GPU model: a lip-synced or talking shot (SyncNet, silent mouths) or series
+    check_props. An episode that does not load counts as True, so check itself reports the problem."""
+    try:
+        return any(s['lipsync'] for s in shots_of(yaml_path)) or \
+            bool(_series_yaml(os.path.dirname(os.path.abspath(yaml_path))).get('check_props'))
+    except Exception:
+        return True
 
 
 def check(yaml_path, video=None, do_sync=True, log=print):

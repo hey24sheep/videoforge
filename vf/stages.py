@@ -632,7 +632,8 @@ def _run_judge(bridge, spec, shots_clips, log, off=None):
 # errors a new seed cannot fix (memory, a runner or worker that died): re-rolling them only repeats the model load
 # and the failure. The shot keeps its best earlier take, or the build stops naming it.
 _NO_REROLL = ('out of memory', 'outofmemory', 'does not fit in the', 'did not start', 'runner exited',
-              'gen worker failed', 'silent for', 'hung after', 'batch failed')
+              'gen worker failed', 'silent for', 'hung after', 'batch failed',
+              'encoderefused', "no such file or directory: 'ffmpeg'")   # the same on every seed
 
 
 def _seed_fixable(err):
@@ -726,8 +727,9 @@ def _worker_version():
 def _released(lst, job):
     """The vf cut pin (picks.yaml `released:`) whose clip job is the one this shot makes with its seed, or None: an
     edited shot (length, speed, steps, size, keyframe, prompt, engine) or another format matches none."""
-    for p in lst or []:
-        if p.get('job') and _job_key(dict(job, seed=p['seed'])) == p['job']:
+    for p in lst or []:   # `base`: the shot's own seed when released; an edited `seed:` asks for a new take
+        if p.get('job') and p.get('base') in (None, job.get('seed')) and \
+                _job_key(dict(job, seed=p['seed'])) == p['job']:
             return p
     return None
 
@@ -1060,7 +1062,7 @@ def generate(spec, formats, log=print, retries=None):
     for i, s in enumerate(shots):
         g, b = s['gen'], best[i]
         clip, fps = b['out'], b['fps']
-        g['_take'] = dict(seed=b['seed'], clip=clip, raw=b['raw'], score=b['qc'].get('score'),
+        g['_take'] = dict(seed=b['seed'], base=base[i], clip=clip, raw=b['raw'], score=b['qc'].get('score'),
                           fail=b['qc'].get('fail'), reasons=b['qc'].get('reasons'), notes=b['qc'].get('notes'),
                           **({'unjudged': True} if b['qc'].get('unjudged') else {}),
                           **({'flags': flags[i]} if flags[i] else {}))

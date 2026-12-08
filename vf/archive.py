@@ -56,7 +56,8 @@ def archive(yaml_path, out_dir=None, log=print):
                for sid, r in ((cq.get('shots') or {}).items() if isinstance(cq.get('shots'), dict) else [])}
         shots = dict(takes=takes, shots={s['id']: dict(s['gen'], _image=kfs.get(s['id']))
                                          for s in spec['shots'] if s.get('gen')})
-        log('archive: no out/shots.json (built before 2026-11-14): keyframes only for cast shots; rebuild once for all')
+        if shots['shots']:   # an episode without gen shots has no keyframes to miss
+            log('archive: no out/shots.json (built before 2026-11-14): keyframes only for cast shots; rebuild once for all')
     talk = json.load(open(os.path.join(out, 'talk.json'), encoding='utf-8')) if os.path.exists(
         os.path.join(out, 'talk.json')) else {}
 

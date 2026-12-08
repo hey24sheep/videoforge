@@ -113,7 +113,7 @@ def main():
             if not vids:
                 raise RuntimeError('; '.join(str(getattr(e, 'message', e)) for e in r.errors) or 'no video')
             # video only (LTX also makes a soundtrack), 24 fps, lossless-ish for the finishing chain
-            subprocess.run(['ffmpeg', '-y', '-v', 'error', '-i', str(vids[-1]), '-an', '-r', str(j.get('fps', 24)),
+            subprocess.run([os.environ.get('VF_FFMPEG') or 'ffmpeg', '-y', '-v', 'error', '-i', str(vids[-1]), '-an', '-r', str(j.get('fps', 24)),
                             '-c:v', 'libx264',
                             '-crf', '12', '-preset', 'fast', '-pix_fmt', 'yuv420p', j['out']], check=True)
             print(json.dumps(dict(i=i, ok=True, out=j['out'], seconds=round(time.time() - t0, 1), frames=n,

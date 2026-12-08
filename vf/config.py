@@ -24,11 +24,11 @@ def path():
     v = os.environ.get('VF_CONFIG_FILE')
     return os.path.normpath(os.path.join(ROOT, os.path.expanduser(v))) if v else FILE
 _AI = '<AI_ROOT>'
-DEFAULT_AI_ROOT = r'C:\videoforge-ai'          # setup/install.ps1 default
+DEFAULT_AI_ROOT = r'C:\videoforge-ai' if os.name == 'nt' else os.path.expanduser('~/videoforge-ai')   # install.ps1
 
 # (name, default as shown, group, what it sets). Defaults mirror the code; the code stays the source of truth.
 SETTINGS = [
-    ('VF_AI_ROOT', r'C:\videoforge-ai', 'paths', 'root of the AI venvs (tools/envs/), tools and models'),
+    ('VF_AI_ROOT', DEFAULT_AI_ROOT, 'paths', 'root of the AI venvs (tools/envs/), tools and models'),
     ('VF_GEN_PYTHON', _AI + r'\tools\envs\gen\Scripts\python.exe', 'paths', 'interpreter of the gen venv'),
     ('VF_TTS_PYTHON', _AI + r'\tools\envs\tts\Scripts\python.exe', 'paths', 'interpreter of the tts venv'),
     ('VF_HF_HOME', _AI + r'\models\hf', 'paths', 'Hugging Face model cache'),
@@ -128,8 +128,10 @@ KINDS['VF_GEN_PORT'] = ('int', 1024, 65535)
 KINDS['VF_TEMP_FAST_POLL'] = ('num', 0.5, None)   # faster than 0.5 s only burns CPU on nvidia-smi / powershell
 KINDS['VF_TEMP_BLIND'] = ('int', 1, None)
 KINDS['VF_TEMP_FORCE'] = ('choice',) + _FLAGS
-for _n in ('VF_TEMP_MAX', 'VF_TEMP_RESUME', 'VF_TEMP_SOFT', 'VF_TEMP_CRIT', 'VF_TEMP_HOT_MIN'):
+for _n in ('VF_TEMP_MAX', 'VF_TEMP_RESUME', 'VF_TEMP_SOFT', 'VF_TEMP_CRIT'):
     KINDS[_n] = ('num', 20, 110)
+KINDS['VF_TEMP_HOT_MIN'] = ('num', 0.5, 240)   # minutes (vf/thermal.py limits), not degrees
+KINDS['VF_TEMP_POLL'] = ('num', 2, None)       # vf/thermal.py reads at most every 2 s
 # Safety rule: CPU, GPU and RAM never pass 80 C. Raising a thermal limit above its default, or turning the
 # guard off, needs --force.
 SAFETY = {'VF_TEMP_MAX', 'VF_TEMP_RESUME', 'VF_TEMP_SOFT', 'VF_TEMP_CRIT', 'VF_TEMP_HOT_MIN',

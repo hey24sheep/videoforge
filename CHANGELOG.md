@@ -1,6 +1,22 @@
 # videoforge changelog
 
 ## Unreleased
+- Review 31b (second scoring round). AI stages: the fastwan text encoder asks before it loads (`--allow-encode`,
+  like every other engine); fastwan / ltx use `VF_FFMPEG`; a released take pinned on one shot's seed no longer
+  matches a different shot with the same job; a directed-voice line whose takes were not all scored is acted again
+  on the next run; the gen worker is stopped under the GPU lock; heal no longer plans a resynth with no smears.
+  Spec / lint: `grade:` merges from series and episode and needs `ref`; `sfx:` / `beds:` must be lists of sources
+  with `src`; lint names a missing audio file or grade ref (`vf check` and the GUI still load the episode).
+  `vf check` no longer flags a shot's own dip transition, and takes no GPU slot (or thermal guard) when no shot is
+  lip-synced or talking. `vf cut`: an intro copied next to the episode keeps its own files; episode numbers are
+  read when YAML parsed `no:` as `false`. `vf gc` collects every memo folder it owns.
+- Jobs: a job using the GPU or CPU is not reported STALLED for a quiet log; `vf restart` exits 1 when it refuses
+  and names `--force`; job snapshots leave out values that match the settings file; `vf config` checks
+  `VF_TEMP_HOT_MIN` / `VF_TEMP_POLL`; `python -m vf.gpulock` shows the lock owner; `python vf/thermal.py` runs
+  again; `vf new` writes a title with quotes as valid Python.
+- Setup: on Linux / macOS the default AI root is `~/videoforge-ai`; psutil is a core dependency (Linux sensors, job
+  trees); `.venv/`, `venv/` and `vf.config.json.bak` are ignored and junkcheck refuses them; docs/setup.md names the
+  Linux sensors the guard reads; the title example no longer replaces the default watermark.
 - Review 31 fixes. `gen: {engine: wan}` makes clips again (its runner was given `out=` twice and failed every
   clip). `vf check` no longer BLOCKs a still or title card as "frozen" (the gate covers AI shots). `vf lint` / the
   spec catch, before any GPU time: a dialogue line without a numeric `at`, without `text`, or with an unknown `fx`;

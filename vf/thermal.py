@@ -928,10 +928,6 @@ def main(argv=None):
         print()
 
 
-if __name__ == '__main__':
-    sys.exit(main())
-
-
 def _seconds(v):
     """--watch SECONDS: a refresh interval above 0 (0 spun a tight sensor loop, -1 crashed in sleep)."""
     import argparse
@@ -942,3 +938,7 @@ def _seconds(v):
     if not s > 0:
         raise argparse.ArgumentTypeError(f'--watch needs seconds above 0, not {v!r}')
     return s
+
+
+if __name__ == '__main__':
+    sys.exit(main())
