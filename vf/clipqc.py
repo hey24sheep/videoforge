@@ -453,6 +453,215 @@ def _repair(clip_path, plan, out=None):
     _write([np.clip(f, 0, 255).astype(np.uint8) for f in F], fps, out)
 
 
+# ------------------------------------------------------------------ smart checks (report only)
+# docs/design/smart-harness.md P2: measurements in their own memo (the _analyze keys stay as they are) and thresholds
+# only in verdict_extra, so tuning never re-measures a clip. Every threshold is an estimate (est) until it is
+# calibrated on the GPU PC's labelled clips; nothing re-rolls, repairs or fails a build on these notes yet.
+TH_EXTRA = dict(
+    move_pct=2.5, move_log_s=0.03, move_rot_deg=0.8,   # low-frequency AI camera path: net translation (% of the short
+    move_mono=0.7, people_k=1.5,                       # side), |log scale|, roll; steady = end > 0.7 x max; x1.5 people
+    colour_ref_de=6.0,                                 # dE_ab, middle third of the clip vs the keyframe (JND ~2.3)
+    colour_drift_de=4.0, colour_ratio=1.15,            # end vs first frames: dE_ab; contrast / chroma ratio
+    dip_drop=0.18, dip_frames=14,                      # checks.GATES, applied to the clip
+    pump_pct=3.0,                                      # detrended luma amplitude, % of the mean
+    still_pct=0.5,                                     # % of the frame that moves (> 4 grey levels) per frame pair
+    frozen_diff=0.01, frozen_run=6,                    # identical: mean |grey diff| per pair (0-255, work res)
+    wobble_px=1.0,                                     # p95 background flow residual vs the global similarity (work px)
+    identity_drop=0.08,                                # SFace score, first -> last sampled frames (cast-locked shots)
+)
+# `gen: {qc: {<key>: false}}` turns a group of notes off for one shot
+EXTRA_OPTOUT = dict(camera_move=('camera_move', 'doubled_move'), colour=('colour_ref', 'colour_drift'),
+                    pump=('luma_dip', 'luma_pump'), motion=('no_motion', 'frozen'), wobble=('wobble',),
+                    identity_curve=('identity_drift',))
+
+
+def measure_extra(clip_path, ref_image=None):
+    """Smart-check measurements of one clip (dict, JSON-serialisable; cached in the global tier, keyed on the clip's
+    and the reference image's content). ref_image: the shot's approved keyframe (the colour reference)."""
+    return dict(_measure_extra(os.path.abspath(clip_path), os.path.abspath(ref_image) if ref_image else None))
+
+
+def _lab(img):
+    """CIE Lab (L 0-100) of a BGR uint8 image."""
+    return cv2.cvtColor(img.astype(np.float32) / 255.0, cv2.COLOR_BGR2LAB)
+
+
+@memo('global')
+def _measure_extra(clip_path, ref_path=None):
+    t0 = time.time()
+    small, _, fps = _read(clip_path)
+    n = len(small)
+    if n < 5:
+        return dict(frames=n, fps=fps, ok=False)
+    h, w = small[0].shape[:2]
+    G = [cv2.cvtColor(f, cv2.COLOR_BGR2GRAY) for f in small]
+    # 1) low-frequency camera path (the jitter check's tracks, smoothed): AI pans, zooms and rolls. Each frame's grey
+    # is matched to frame 0's mean/std first: a luma dip or pump otherwise breaks the trackers into a fake move
+    m0, s0 = float(G[0].mean()), float(G[0].std()) + 1e-3
+    Ms = _camera([cv2.convertScaleAbs(g, alpha=s0 / (float(g.std()) + 1e-3),
+                                      beta=m0 - float(g.mean()) * s0 / (float(g.std()) + 1e-3)) for g in G])
+    lf = _smooth(_path(Ms, np.float64([w / 2, h / 2])), 15)
+    tr = np.hypot(lf[:, 0], lf[:, 1]) / min(w, h) * 100
+    steady = lambda v: round(float(abs(v[-1]) / max(np.abs(v).max(), 1e-9)), 3)
+    cam = dict(move_pct=round(float(tr.max()), 3), end_pct=round(float(tr[-1]), 3), mono_move=steady(tr),
+               log_s=round(float(np.abs(lf[:, 2]).max()), 4), mono_scale=steady(lf[:, 2]),
+               rot_deg=round(float(np.degrees(np.abs(lf[:, 3]).max())), 3), mono_rot=steady(lf[:, 3]))
+    # 2) colour: per-frame Lab mean, contrast (L std) and mean chroma
+    lab, con, chroma = [], [], []
+    for f in small:
+        x = _lab(f)
+        lab.append(x.reshape(-1, 3).mean(0))
+        con.append(float(x[..., 0].std()))
+        chroma.append(float(np.hypot(x[..., 1], x[..., 2]).mean()))
+    lab = np.array(lab)
+    ref = None
+    if ref_path:
+        im = cv2.imread(ref_path)
+        if im is not None:
+            ref = _lab(cv2.resize(im, (w, h), interpolation=cv2.INTER_AREA)).reshape(-1, 3).mean(0)
+    # 3) luma series and its detrended high-frequency part (pumping)
+    L = lab[:, 0]
+    hf = L - _smooth(L, max(5, int(round(fps / 2)) | 1))
+    # 4) motion per frame pair (lightly blurred grey, so encoder noise does not count): mean |diff| and moving area
+    B = [cv2.GaussianBlur(g, (0, 0), 1.0).astype(np.float32) for g in G]
+    D = [np.abs(B[i] - B[i - 1]) for i in range(1, n)]
+    energy = [0.0] + [float(d.mean()) for d in D]
+    moving = [0.0] + [float((d > 4).mean() * 100) for d in D]
+    # 5) structure wobble: dense flow minus the pair's global similarity, textured pixels away from the border
+    dis = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_FAST)
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    m = max(4, int(0.08 * min(w, h)))
+    wob = [0.0] * n
+    for i in range(1, n, max(1, (n - 1) // 20)):
+        a, M = G[i - 1], Ms[i - 1]
+        fl = dis.calc(a, G[i], None)
+        r = np.hypot(fl[..., 0] - (M[0, 0] * xx + M[0, 1] * yy + M[0, 2] - xx),
+                     fl[..., 1] - (M[1, 0] * xx + M[1, 1] * yy + M[1, 2] - yy))[m:-m, m:-m]
+        gm = cv2.magnitude(cv2.Sobel(a, cv2.CV_32F, 1, 0), cv2.Sobel(a, cv2.CV_32F, 0, 1))[m:-m, m:-m]
+        tex = gm > max(20.0, float(np.percentile(gm, 50)))
+        if tex.sum() > 200:
+            wob[i] = float(np.percentile(r[tex], 95))
+    return dict(frames=n, fps=fps, ok=True, work_size=[w, h], camera=cam,
+                lab=lab.round(2).tolist(), contrast=np.round(con, 2).tolist(), chroma=np.round(chroma, 2).tolist(),
+                ref_lab=None if ref is None else ref.round(2).tolist(), luma=L.round(2).tolist(),
+                luma_hf=hf.round(3).tolist(), energy=np.round(energy, 3).tolist(),
+                moving=np.round(moving, 3).tolist(), wobble=np.round(wob, 3).tolist(),
+                secs=round(time.time() - t0, 2))
+
+
+def _de(a, b):
+    return float(np.linalg.norm(np.asarray(a, float) - np.asarray(b, float)))
+
+
+def verdict_extra(extra, hints=None, th=None):
+    """Report items from measure_extra (+ optional extra['identity']: SFace scores of sampled frames, in order):
+    [dict(cls, severity 'info'|'warn', evidence)]. Pure; thresholds are an argument (defaults TH_EXTRA).
+    hints: skip_start, people, cam_move (the compositor moves this shot), motion (the motion prompt asks for motion),
+    allow_dip, and EXTRA_OPTOUT keys set to False."""
+    th = dict(TH_EXTRA, **(th or {}))
+    hints = dict(hints or {})
+    if not extra or not extra.get('ok'):
+        return []
+    off = {c for key, cls in EXTRA_OPTOUT.items() if hints.get(key) is False for c in cls}
+    n = int(extra['frames'])
+    k0 = min(int(hints.get('skip_start') or 0), max(0, n - 8))   # frames the edit drops anyway
+    out = []
+
+    def add(cls, sev, why, **ev):
+        if cls not in off:
+            out.append(dict(cls=cls, severity=sev, evidence=dict(why=why, **ev)))
+
+    # camera: an AI move nobody asked for (the compositor makes every camera move)
+    c = extra['camera']
+    k = th['people_k'] if hints.get('people') else 1.0
+    moved = []
+    if c['move_pct'] > th['move_pct'] * k:
+        moved.append((f"moves {c['move_pct']:.1f} % of the short side", c['mono_move']))
+    if c['log_s'] > th['move_log_s'] * k:
+        moved.append((f"zooms (|log scale| {c['log_s']:.3f})", c['mono_scale']))
+    if c['rot_deg'] > th['move_rot_deg'] * k:
+        moved.append((f"rolls {c['rot_deg']:.2f} deg", c['mono_rot']))
+    if moved:
+        steady = max(v for _, v in moved) > th['move_mono']
+        why = 'AI camera ' + ', '.join(t for t, _ in moved) + (' (steady drift)' if steady else ' (wanders)')
+        if hints.get('cam_move'):
+            add('doubled_move', 'warn', why + ' while `camera:` also moves the shot', **c)
+        else:
+            add('camera_move', 'warn' if steady else 'info', why, **c)
+
+    # colour: against the keyframe, and drift inside the clip
+    lab = np.asarray(extra['lab'], float)
+    first = np.median(lab[k0:k0 + 3], 0)
+    if extra.get('ref_lab') is not None:
+        mid = np.median(lab[max(k0, n // 3):max(k0, n // 3) + max(1, n // 3)], 0)
+        d = _de(mid, extra['ref_lab'])
+        if d > th['colour_ref_de']:
+            add('colour_ref', 'warn', f"dE {d:.1f} off the keyframe colour (> {th['colour_ref_de']:g})",
+                de=round(d, 2), clip_lab=mid.round(1).tolist(), ref_lab=extra['ref_lab'])
+    late = slice(max(k0 + 3, n - max(3, n // 3)), n)
+    d_end = _de(np.median(lab[late], 0), first)
+    ratio = lambda v: float(np.median(np.asarray(v, float)[late]) / max(np.median(np.asarray(v, float)[k0:k0 + 3]),
+                                                                         1e-6))
+    rc, rs = ratio(extra['contrast']), ratio(extra['chroma'])
+    bad = [f'dE {d_end:.1f} from the first frames'] if d_end > th['colour_drift_de'] else []
+    bad += [f'contrast x{rc:.2f}'] if max(rc, 1 / max(rc, 1e-6)) > th['colour_ratio'] else []
+    bad += [f'chroma x{rs:.2f}'] if max(rs, 1 / max(rs, 1e-6)) > th['colour_ratio'] else []
+    if bad:
+        add('colour_drift', 'warn', 'colour drifts within the clip: ' + ', '.join(bad),
+            de_end=round(d_end, 2), contrast_ratio=round(rc, 3), chroma_ratio=round(rs, 3))
+
+    # luma: a dip that comes back (the checks.playback rule, on the clip) and pumping
+    L = np.asarray(extra['luma'], float)
+    if not hints.get('allow_dip'):
+        dw = int(th['dip_frames'])
+        for i in range(k0 + 3, n - 2):
+            base = float(np.median(L[max(k0, i - 6):i]))
+            win = L[i:i + dw]
+            j = int(np.argmin(win))
+            after = L[min(i + dw, n - 1)]
+            if base > 3 and win[j] < (1 - th['dip_drop']) * base and abs(after - base) < 0.12 * base:
+                add('luma_dip', 'warn', f'brightness {base:.0f} -> {win[j]:.0f} ({(1 - win[j] / base) * 100:.0f} % '
+                    f'dip) at frame {i + j} and back', frame=i + j, drop_pct=round((1 - win[j] / base) * 100, 1))
+                break
+        hf = np.asarray(extra['luma_hf'], float)[k0:]
+        amp = float(np.sqrt(2) * hf.std() / max(L[k0:].mean(), 1e-6) * 100) if len(hf) > 4 else 0.0
+        if amp > th['pump_pct']:
+            add('luma_pump', 'warn', f"brightness pumps {amp:.1f} % (detrended, > {th['pump_pct']:g} %)",
+                amp_pct=round(amp, 2))
+
+    # motion: the prompt asks for motion but the clip barely moves; a frozen run inside a moving clip
+    e = np.asarray(extra['energy'], float)[k0 + 1:]
+    if len(e):
+        med = float(np.median(np.asarray(extra['moving'], float)[k0 + 1:]))
+        if hints.get('motion') and med < th['still_pct']:
+            add('no_motion', 'warn', f"the clip barely moves ({med:.2f} % of the frame < {th['still_pct']:g} %) "
+                'although the motion prompt asks for motion', moving_pct=round(med, 3))
+        run = best = 0
+        for v in e:
+            run = run + 1 if v < th['frozen_diff'] else 0
+            best = max(best, run)
+        if best + 1 >= th['frozen_run'] and med >= th['still_pct']:
+            add('frozen', 'info', f'{best + 1} identical frames in a row', frames=best + 1)
+
+    # structure wobble: the background bends in a way the camera does not explain
+    wv = [v for v in extra['wobble'][k0 + 1:] if v > 0]
+    if wv:
+        p = float(np.median(wv))
+        if p > th['wobble_px'] * k:
+            add('wobble', 'warn', f"background flow residual p95 {p:.2f} px (> {th['wobble_px'] * k:g}): "
+                'structures wobble', px=round(p, 3))
+
+    # identity over time (cast-locked shots: the scores the cast gate already measured)
+    ids = [v for v in (extra.get('identity') or []) if v is not None]
+    if len(ids) >= 2:
+        q = max(1, len(ids) // 3)
+        drop = float(np.mean(ids[:q]) - np.mean(ids[-q:]))
+        if drop > th['identity_drop']:
+            add('identity_drift', 'warn', f'identity falls {drop:.3f} from the first to the last sampled frames',
+                drop=round(drop, 3), scores=ids)
+    return out
+
+
 if __name__ == '__main__':  # python -m vf.clipqc clip.mp4 [locked,people,smoke,water,faces_speaking]
     import sys
     hs = {k: True for k in (sys.argv[2].split(',') if len(sys.argv) > 2 else [])}

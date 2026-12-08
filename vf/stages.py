@@ -309,6 +309,36 @@ def _qc_clip(path, hints):
     return path, rep
 
 
+def _smart_notes(spec, s, take, log):
+    """Smart checks of the kept take (docs/design/smart-harness.md P2), REPORT ONLY: they never re-roll, repair or
+    fail a shot. -> [dict(cls, severity, evidence)] for out/clip_qc.json, or None when `gen: {qc: {smart: false}}`.
+    One class group off: `qc: {camera_move|colour|pump|motion|wobble|identity_curve: false}`."""
+    g = s['gen']
+    if (g.get('qc') or {}).get('smart') is False:
+        return None
+    try:
+        from . import clipqc
+        from .camera import settings
+        cam = settings(spec, s) or {}
+        h = dict(qc_hints(spec, s), cam_move=(cam.get('move') or 'none') != 'none' or 'zoom' in cam,
+                 motion=bool(str(g.get('motion') or '').strip()),
+                 allow_dip=bool(s.get('allow_dip') or s.get('flash') or g.get('light') == 'flicker'))
+        ex = clipqc.measure_extra(take['out'], g.get('_image'))
+        if take['qc'].get('cast') is not None:   # the cast gate's own sampled scores (memoised): an identity curve
+            from . import cast as castmod
+            sheet = castmod.sheet(spec)
+            fr = castmod.clip_scores(os.path.abspath(take['out']),
+                                     {k: sheet[k]['refs'] for k in castmod.shot_cast(spec, s, sheet)})
+            ex['identity'] = [min(v.values()) if v and all(x is not None for x in v.values()) else None for _, v in fr]
+        notes = clipqc.verdict_extra(ex, h)
+    except Exception as e:   # a report must never stop the build
+        log(f"    {s['id']}: smart checks skipped ({type(e).__name__}: {e})")
+        return None
+    for n in notes:
+        log(f"    {s['id']}: note ({n['severity']}, report only) {n['cls']}: {n['evidence']['why']}")
+    return notes
+
+
 def _judge_jobs(spec, shots_clips):
     """Vision-judge jobs (vf/gen/judge.py, Qwen3-VL-4B): the generic 'appear' check (things popping in/out: hands,
     people, props) + 'text' (no AI lettering), plus the shot's own `gen: {judge: [{q, expect}]}` questions written
@@ -616,6 +646,9 @@ def generate(spec, formats, log=print, retries=None):
                           fail=b['qc'].get('fail'), reasons=b['qc'].get('reasons'), notes=b['qc'].get('notes'),
                           **({'unjudged': True} if b['qc'].get('unjudged') else {}),
                           **({'flags': flags[i]} if flags[i] else {}))
+        notes = _smart_notes(spec, s, b, log)
+        if notes is not None:
+            g['_take']['smart'] = notes
         from . import clipqc
         need = int(math.ceil(s['dur'] * float(g.get('speed', 1.0)) * fps)) + 1
         a = clipqc.best_window(b['qc'], need)[0] if b['qc'].get('frames', 0) > need else 0

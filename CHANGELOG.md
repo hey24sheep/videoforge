@@ -22,6 +22,10 @@
   `vf plan <episode> --formats ...` writes `plan.yaml` (engine, hires, still, seconds, device per shot) and prints an
   ETA from the cache; advice only, builds do not read it. `VF_TIER` or a series/episode `tier:` lowers the tier. No
   cache key changes; an 8 GB card and a CPU machine behave as before.
+- Smart checks, report only: every kept AI clip gets notes in out/clip_qc.json and the build log (AI camera move,
+  colour against the keyframe and drift, luma dips and pumping, no motion, structure wobble, identity curve), and
+  `vf check` warns on colour jumps inside a scene and keyframe colour outliers. Nothing re-rolls or fails on them;
+  thresholds are estimates until calibrated. Existing clip QC keys are unchanged.
 - `vf cut` joins a part with no audio track (a title or episode with no voice, music or sound) with silence; before,
   ffmpeg failed after every build had run.
 - A K6 shot with `gen: {lipsync: true}` is no longer re-rolled for moving its mouth (only `lip_sync:` was read).
