@@ -288,6 +288,8 @@ def check(episode: str, video: str = '', formats: str = '', lipsync: bool = True
     if not video and not glob.glob(os.path.join(ROOT, os.path.dirname(ep), 'out', '*.mp4')):
         return dict(ok=False, error=f'no render of {ep} yet: nothing to check',
                     hint='build(episode, formats, preview=True) first, then check')
+    if video and not os.path.isfile(os.path.join(ROOT, _path(video))):
+        return dict(ok=False, error=f'no such video: {video}', hint='a path inside the repo, e.g. the episode out/ file')
     argv = [PY, '-m', 'vf', 'check', ep] + (['--video', _path(video)] if video else []) + \
            (['--formats', _fmts(formats)] if formats else []) + ([] if lipsync else ['--no-sync'])
     return _job(_name('check', ep), argv, gpu=lipsync)   # without SyncNet the gates are CPU-only
@@ -342,6 +344,8 @@ def job_log(job: str, lines: int = 60) -> str:
     if not j.get('log') or not os.path.isfile(j['log']):
         raise ValueError(f"{j['id']} keeps no log (started by an older vf)")
     txt = open(j['log'], encoding='utf-8', errors='replace').read().replace('\r', '\n').splitlines()
+    if lines < 1:
+        raise ValueError(f'lines must be 1 or more, not {lines}')
     return '\n'.join([l for l in txt if not _noise(l)][-lines:])
 
 

@@ -1,6 +1,12 @@
 # videoforge changelog
 
 ## Unreleased
+- Review 31h (seventh scoring round). Spec: `music.start` / `duck_db`, dialogue and voice `gain_db` must be numbers;
+  an image / video / sprite layer without `src` and a text layer without `text` are errors; an unknown format under
+  `captions:` is an error; `transition: {dur: null}` is a hard cut (it crashed the render). CLI: `vf wait` / `vf logs`
+  with no job take the running job, else the last one started (a restarted job kept its older id); `vf check --video`
+  names a missing or empty file (exit 2), as MCP `check(video=...)` does; `vf config import` exits 2 when it refused a
+  value; `VF_TALK_CORES` / `VF_LTX_CORES` above the default need `--force`; MCP `job_log` refuses `lines < 1`.
 - Review 31g. `vf cut` rebases an intro's `music: {src: ...}` (the earlier shorthand fix had skipped the mapping
   form); every part of a release is joined as 48 kHz stereo (a mono or 96 kHz `vf.mograph` intro set the whole
   release's audio); a non-numeric `episode.no` is refused before the builds. `vf check` without `--formats` skips

@@ -311,7 +311,11 @@ def _find(jw, key, hours=48, need_alive=False, newest=False):
         jobs, hours = list(reversed(jw._recent(24 * 365 * 10))), 24 * 365 * 10
     if need_alive:
         jobs = [j for j in jobs if jw.classify(j, 10 ** 9)['alive']]
-    hit = [j for j in jobs if jw.match_id(key, j['id'])] if key else jobs[:1]
+    if key:
+        hit = [j for j in jobs if jw.match_id(key, j['id'])]
+    else:   # the running job first, else the last one started: a restarted job keeps its old (older) id
+        alive = [j for j in jobs if jw.classify(j, 10 ** 9)['alive']]
+        hit = alive[:1] or sorted(jobs, key=lambda j: j.get('started') or 0, reverse=True)[:1]
     if len(hit) > 1 and newest:
         alive = [j for j in hit if jw.classify(j, 10 ** 9)['alive']]
         hit = (alive or hit)[:1]

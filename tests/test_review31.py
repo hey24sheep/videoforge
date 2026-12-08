@@ -770,3 +770,53 @@ def test_audio_numbers_and_synth_kinds_are_checked(tmp_path):
         spec.load(str(ep))
     ep.write_text("audio: {sfx: [{src: 'synth:nosuch', at: 0}]}\nshots:\n- {id: a, dur: 1}\n")
     assert any('unknown synth kind' in m for _, _, m in lint.lint(spec.load(str(ep))))
+
+
+def test_no_key_picks_the_running_job_then_the_last_started(monkeypatch):
+    from types import SimpleNamespace
+    from vf import status
+    a = dict(id='20261208_170000_build_s_epA_aaaa', started=300.0)   # restarted: old id, newest start
+    b = dict(id='20261208_171000_build_s_epB_bbbb', started=200.0)
+    jw = SimpleNamespace(_recent=lambda h: [a, b], match_id=lambda k, i: k in i,
+                         classify=lambda j, n: dict(alive=False))
+    assert status._find(jw, '') is a
+    jw.classify = lambda j, n: dict(alive=j is b)
+    assert status._find(jw, '') is b
+
+
+def test_check_video_must_exist(tmp_path):
+    import pytest
+    from vf import build, ui
+    with pytest.raises(ui.UsageError, match='no such video'):
+        build.main(['check', 'series/demo/ep01/episode.yaml', '--video', str(tmp_path / 'nosuch.mp4'), '--no-sync'])
+
+
+def test_config_import_exits_2_when_it_refuses_a_value(tmp_path, monkeypatch):
+    import json
+    from vf import config
+    monkeypatch.setenv('VF_CONFIG_FILE', str(tmp_path / 'c.json'))
+    src = tmp_path / 's.json'
+    src.write_text(json.dumps({'VF_ENCODER': 'bogus'}))
+    assert config.main(['import', str(src)]) == 2
+
+
+def test_talk_and_ltx_cores_need_force():
+    from vf import config
+    assert config._looser('VF_TALK_CORES', '512') and config._looser('VF_LTX_CORES', '512')
+
+
+def test_spec_catches_more_late_crashes(tmp_path):
+    import pytest
+    from vf import spec
+    ep = tmp_path / 'episode.yaml'
+    bad = ["audio: {music: {src: 'synth:drone', start: 1s}}\nshots:\n- {id: a, dur: 1}\n",
+           "shots:\n- {id: a, dur: 1}\ndialogue:\n- {who: a, at: 0.1, text: hi, gain_db: 3dB}\n",
+           "shots:\n- {id: a, dur: 1, layers: [{type: image}]}\n",
+           "shots:\n- {id: a, dur: 1, layers: [{type: text}]}\n",
+           "captions: {youtube: none}\nshots:\n- {id: a, dur: 1}\n"]
+    for y in bad:
+        ep.write_text(y)
+        with pytest.raises(ValueError):
+            spec.load(str(ep))
+    ep.write_text('shots:\n- {id: a, dur: 1}\n- {id: b, dur: 1, transition: {type: fade, dur: null}}\n')
+    assert 'dur' not in spec.load(str(ep))['shots'][1]['transition']

@@ -164,7 +164,7 @@ def _looser(name, value):
             return float(value) < 8
         if name == 'VF_TEMP_RECOVER':      # a shorter half-speed spell after a pause: back to full heat sooner
             return float(value) < 60
-        if name == 'VF_CPU_CORES':         # more cores than the default quarter (at least 2): more heat
+        if name in ('VF_CPU_CORES', 'VF_TALK_CORES', 'VF_LTX_CORES'):   # more cores than the default quarter: more heat
             return int(float(value)) > max(2, (os.cpu_count() or 4) // 4)
     except ValueError:
         return False
@@ -379,12 +379,13 @@ def main(argv):
             raise ui.UsageError(f'{a.name} is not a settings file (a JSON object of VF_* names to values)')
         defaults = {s[0]: s[1] for s in SETTINGS}
         d = load_file()
-        n = 0
+        n = skipped = 0
         for k, v in src.items():
             if str(v) != str(defaults.get(k)):
                 why = validate(k, str(v), a.force, pending=src)
                 if why:
                     ui.warn(f'skipped: {why}')
+                    skipped += 1
                     continue
                 d[k] = str(v)
                 n += 1
@@ -395,7 +396,7 @@ def main(argv):
             _drop_stale_force(d)   # as set / unset: no flag left behind once nothing in the file loosens the guard
         _save(d)
         ui.ok(f'{n} setting(s) imported into {os.path.basename(path())} (the rest match the defaults)')
-        return 0
+        return 2 if skipped else 0   # as vf config set: a refused value is a usage problem (the lines above say why)
     if a.action in ('get', 'set', 'unset'):
         if not a.name:
             ap.error(f'{a.action} needs a setting name, e.g. VF_ENCODER')

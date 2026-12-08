@@ -36,6 +36,10 @@ def _camera(*levels):
 _CAPTION_STYLES = ('subtitle', 'shorts', 'none')
 
 
+def _isnum(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
 def _caps(x):
     """`captions:` as written -> {fmt: style}. false / off / none (all formats or one) = no captions."""
     off = lambda v: v is False or v is None or (isinstance(v, str) and v.lower() in ('off', 'none', 'false'))
@@ -206,14 +210,34 @@ def load(episode_path):
     for name, x in srcs:   # missing files: vf lint (an error before every build; vf check still loads)
         if not (x.get('src') if isinstance(x, dict) else None):
             problems.append(f'{name}: needs `src:`')
-        for k in ('at', 'gain_db', 'fade_in', 'fade_out', 'dur'):   # `at: 1.5s` failed in the mix, after the GPU stages
+        for k in ('at', 'gain_db', 'fade_in', 'fade_out', 'dur', 'start', 'duck_db'):   # `at: 1.5s` failed in the mix
             v = x.get(k) if isinstance(x, dict) else None
             if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float))):
                 problems.append(f'{name}: `{k}` must be a number (seconds / dB), not {v!r}')
     if a.get('lufs') is not None and (isinstance(a['lufs'], bool) or not isinstance(a['lufs'], (int, float))):
         problems.append(f"audio.lufs must be a number, not {a['lufs']!r}")
+    for i, d in enumerate(spec['dialogue']):
+        if isinstance(d, dict) and d.get('gain_db') is not None and not _isnum(d['gain_db']):
+            problems.append(f"dialogue line {i + 1}: `gain_db` must be a number, not {d['gain_db']!r}")
+    for who, v in (spec['voices'] or {}).items():
+        if isinstance(v, dict) and v.get('gain_db') is not None and not _isnum(v['gain_db']):
+            problems.append(f"voices.{who}: `gain_db` must be a number, not {v['gain_db']!r}")
+    for fmt in spec['captions']:
+        if fmt not in FORMATS:   # `captions: {youtube: none}` was accepted and did nothing
+            problems.append(f"captions.{fmt}: unknown format (one of {', '.join(FORMATS)})")
+    for s in spec['shots']:   # a layer without the field it draws failed with a bare KeyError in the render
+        for j, L in enumerate(s.get('layers', [])):
+            if not isinstance(L, dict):
+                continue
+            if L.get('type') in ('image', 'video', 'sprite') and not L.get('src') and \
+                    not all(isinstance(L.get(f), dict) and L[f].get('src') for f in FORMATS):
+                problems.append(f"shot {s['id']} layer {j + 1} ({L['type']}): needs `src:`")
+            if L.get('type') == 'text' and L.get('text') is None:
+                problems.append(f"shot {s['id']} layer {j + 1} (text): needs `text:`")
     for s in spec['shots']:   # transition: {dur: '0.3s'} failed in the middle of rendering
         tr = s.get('transition')
+        if isinstance(tr, dict) and 'dur' in tr and tr['dur'] is None:
+            del tr['dur']   # `dur: null` = no dur: a hard cut, as lint says (the render failed on None)
         if isinstance(tr, dict) and tr.get('dur') is not None and (isinstance(tr['dur'], bool)
                                                                   or not isinstance(tr['dur'], (int, float))):
             problems.append(f"shot {s['id']}: transition dur must be a number of seconds, not {tr['dur']!r}")

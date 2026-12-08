@@ -41,6 +41,10 @@ Newest decisions at the top of each section. Move an item to "Done" with its com
   - `vf pick clip|reject <n>` reads a number that is also a recorded seed as that seed (documented order; easy trap
     for shots with `seed: 1..3`). `vf config get` prints display placeholders for path defaults. `vf doctor --bogus`
     hints `vf -h` instead of `vf doctor -h`.
+  - A series-relative layer pattern (`src: assets/seq/*.png` found only next to series.yaml) is resolved against the
+    episode folder and reported as matching no file: spec.resolve is reached by render_segment, so the fix re-renders
+    every segment once. An episode's custom `watermark:` text is not passed to the intro/outro `vf cut` builds (they
+    get the default mark); a finished intro video keeps its baked-in mark under `--no-watermark`.
   - `vf stop <vf run pid>` removes only the parent's terminal record; its child build is later listed as KILLED.
   - memo.py `_referenced_modules` reads the relative-import level from LOAD_CONST; on Python 3.14 it may be
     LOAD_SMALL_INT, leaving function-local `from .x import f` unkeyed. Check before allowing 3.14.

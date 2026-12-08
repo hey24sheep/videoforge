@@ -655,6 +655,8 @@ def main(argv=None):
         from .checks import check
         import shutil
         if a.video:
+            if not os.path.isfile(a.video) or os.path.getsize(a.video) == 0:
+                raise ui.UsageError(f'no such video (or an empty file): {a.video}')
             vids = [(None, a.video)]
         else:
             o = os.path.join(os.path.dirname(os.path.abspath(a.episode)), 'out')
