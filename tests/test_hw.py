@@ -314,6 +314,33 @@ def test_plan_finish_probe_uses_the_take_fps_and_speed(tmp_path):
     assert sea['cached'] == dict(clip=True, finish=True) and sea['eta_s'] == 0
 
 
+def test_plan_finish_probe_uses_the_heal_grade(tmp_path):
+    """an act-mode regraded take (clip_qc.json `heal_applied.grade`) is finished with the keyframe grade: probed so"""
+    from vf import heal, stages
+    from vf.fhash import cache_dir
+    ep = _episode(tmp_path, [dict(id='sea', dur=2.0, gen=dict(image='sea.png', motion='Waves roll in. No people.'))],
+                  gen=dict(profile='k6'))
+    sp = S.load(ep)
+    s = sp['shots'][0]
+    g = S._merge(sp['gen'], s['gen'])
+    img = S.resolve(sp, g['image'])
+    job = stages._video_jobs(sp, [dict(s, gen=dict(g, _image=img))], ['short'])[0]
+    out = k6._clip_out(job, cache_dir('k6'))
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    open(out, 'wb').close()
+    take = str(tmp_path / 'take_rg.mp4')
+    open(take, 'wb').close()
+    os.makedirs(os.path.join(sp['root'], 'out'))
+    json.dump({'sea': {'clip': take, 'heal_applied': {'grade': {'ref': 'keyframe', 'strength': heal.STRENGTH}}}},
+              open(os.path.join(sp['root'], 'out', 'clip_qc.json'), 'w'))
+    o = stages._k6_finish_opts(sp, s, ['short'])
+    fk = k6._fin_key(take, 24, 60.0, o['portrait'], None, o['expo'], dict(ref=img, strength=heal.STRENGTH))
+    os.makedirs(cache_dir('k6fin'), exist_ok=True)
+    open(os.path.join(cache_dir('k6fin'), fk + '.mp4'), 'wb').close()
+    sea = plan.plan(S.load(ep), ['short'], hw.tier(p=GPU16))['shots']['sea']
+    assert sea['cached'] == dict(clip=True, finish=True) and sea['eta_s'] == 0
+
+
 def test_plan_cli_writes_plan_yaml(tmp_path, monkeypatch, capsys):
     from vf import build
     monkeypatch.setattr(hw, 'probe', lambda *a, **k: GPU8)

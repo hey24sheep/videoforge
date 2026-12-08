@@ -338,3 +338,15 @@ def test_malformed_picks_sections_are_ignored(monkeypatch, gen_env, body, capsys
     assert _hist_of(root) == []                                                        # vf tune does not crash
     assert tune.main([os.path.dirname(root)]) == 0
     assert picks.main([root, 'clip', 's1', '1']) == 0 and picks.clip_pins(root)['s1']['seed'] == 1
+
+
+def test_auto_pins_are_not_picks(tmp_path):
+    """the pins `vf cut` writes (auto: true) teach nothing; a `vf pick clip` on that shot replaces it and counts"""
+    sd = str(tmp_path)
+    for k in range(8):
+        _episode(sd, f'ep{k:02d}', {'s1': [_cand(1, 1.0), _cand(1001, 6.0, judge='fail')]},
+                 clips={'s1': {'seed': 1, 'engine': 'k6', 'auto': True}})
+    assert tune.history(sd) == [] and not tune.learn(sd)['ready']
+    root = os.path.join(sd, 'ep00')
+    assert picks.main([root, 'clip', 's1', '1001']) == 0
+    assert [(x[1], x[3]['seed']) for x in tune.history(sd)] == [('s1', 1001)]

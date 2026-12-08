@@ -83,25 +83,30 @@ writes `series/<s>/tuning.yaml` (commit it; builds read nothing else), `--reset`
 Heal (vf/heal.py, every decision in `out/heal.json` with its rung, estimated cost and reason). The default is report:
 the smart-check notes (section 6) are written and nothing else changes. A series, episode or shot that sets
 `gen: {heal: {mode: act}}` (or a run with `VF_HEAL=act`) lets the cheap fixes act on the kept take:
-- R0 trim: the clip window moves past a brightness dip or a frozen run when the clip is long enough.
+- R0 trim: the clip window moves past a brightness dip or a frozen run when the clip is long enough (only then does
+  the window differ from report mode).
 - R1 CPU repairs, all in one cached repair: `lock` (an unrequested AI camera move is warped back to the first kept
   frame, at most 5 % zoom; more than that is left for a re-roll), `colour_hold` (colour drift held to the first
-  frames), `deflicker` (dips and pumping pulled to the rolling median; never on a shot with `allow_dip`, `flash` or
-  `light: flicker`).
+  frames: a and b only, brightness is never touched), `deflicker` (dips and pumping pulled to the rolling median).
+  No colour hold, deflicker or resynth on a shot with `allow_dip`, `flash` or `light: flicker`.
 - R2 resynth: a short smear the patch cannot fix is replaced by a blend of its clean neighbours (CPU; the GPU frame
   generation version is not built yet).
 - R3 regrade: a clip off its keyframe's colour is graded toward the keyframe at finishing (a, b only, strength 0.5),
   unless the episode sets `grade:` or the shot `grade: false`.
-A repair is kept only when a targeted note is gone and clip QC is not worse. The work is bounded by a fixed cost
+A repair is kept only when a targeted note is gone, its clip QC score is at most 0.5 worse and QC does not newly
+fail. The work is bounded by a fixed cost
 table: 900 s per build with an NVIDIA GPU, 600 s without (`gen.heal.budget_s`, `VF_HEAL_BUDGET_S`), at most 4
 actions per shot, in the order of the series' learned ladder (`vf tune`; default trim, repair, resynth, refinish).
-`gen.heal.deny: [lock, R3, ...]` turns actions or rungs off. A shot with `retries: 0` or a pin is
-never changed. Precedence: picks.yaml `heal:` > `VF_HEAL` > `gen.heal`. picks.yaml:
+`gen.heal.deny: [lock, R3, ...]` (or one name, `deny: R3`) turns actions or rungs off. A shot with `retries: 0` or
+a pin gets no new heal decision. Precedence: picks.yaml `heal:` > `VF_HEAL` > `gen.heal`. picks.yaml:
 ```yaml
-clips: {s03: {seed: 1001, engine: k6, window: [4, 53]}}   # pin: this seed and window, no re-roll, no heal
+clips: {s03: {seed: 1001, engine: k6, window: [4, 53]}}   # pin: this seed and window, no re-roll, no new heal
 heal: {s05: off, s06: {mode: report, deny: [lock]}}
 ```
-`vf cut` pins every released AI take when all checks pass; `vf pick <episode> clip <shot> --clear` unpins one. A pin
+`vf cut` pins every released AI take when all checks pass (`auto: true`; with the heal the take had, `heal:
+{repair: [...], k0, grade}`, which later builds replay exactly, so the released episode rebuilds the same). It
+replaces a stale or `auto` pin, never one you made; `vf tune` does not count `auto` pins. `vf pick <episode> clip
+<shot> --clear` unpins one. A pin
 made on another engine than the shot now uses is ignored (the build says so).
 Lip-sync: talking shots use `gen.talk` (vf/talk.py, InfiniteTalk acting + cut points from the silent-mouth analysis, see CLAUDE.md); `gen.lipsync` (LatentSync, 8 steps, guidance 1.0, ~2 min per 4 s shot, 3.8 GB) is the old paste-on path: faces that should act look pasted.
 A shot with `speed != 1` gets its voice time-compressed by the speed automatically (`rate`); before 2026-11-06 it did

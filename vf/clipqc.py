@@ -462,7 +462,7 @@ def heal_repair(clip_path, report, actions, k0=0, cap=0.05):
     if 'deflicker' in acts:
         plan['deflicker'] = dict(win=15)
     if 'colour_hold' in acts:
-        plan['colour_hold'] = dict(ref=int(k0), win=9)
+        plan['colour_hold'] = dict(ref=int(k0), win=9, ab=True)   # ab: a, b only (a new key: L was matched too)
     if 'lock' in acts and j.get('path'):
         plan['lock'] = dict(path=j['path'], ref=int(k0), cap=float(cap))
     if len(plan) == 5:
@@ -525,7 +525,8 @@ def _repair(clip_path, plan, out=None):
         med = np.array([np.median(Yp[k:k + 2 * r + 1]) for k in range(n)]) if n > r else Y
         for k in range(n):
             F[k] = F[k] * float(np.clip(med[k] / max(Y[k], 1e-3), 0.6, 1.8))
-    if plan.get('colour_hold'):   # per-frame Lab mean/std, smoothed over time, moved back to the first frames'
+    if plan.get('colour_hold'):   # per-frame a, b mean/std, smoothed over time, moved back to the first frames'
+        # (colour only: L is never touched, so a declared dip, flash or exposure change stays as it is)
         ch = plan['colour_hold']
         k0 = min(int(ch['ref']), max(n - 3, 0))
         st = []
@@ -537,9 +538,9 @@ def _repair(clip_path, plan, out=None):
         ref = np.median(st[k0:k0 + 3], 0)
         sm = _smooth(st, int(ch['win']))
         for k in range(n):
-            m_, s_ = sm[k, :3], np.maximum(sm[k, 3:], 1e-3)
+            m_, s_ = sm[k, 1:3], np.maximum(sm[k, 4:], 1e-3)
             lab = cv2.cvtColor(np.clip(F[k], 0, 255).astype(np.uint8), cv2.COLOR_BGR2LAB).astype(np.float32)
-            lab = (lab - m_) * (ref[3:] / s_) + ref[:3]
+            lab[..., 1:] = (lab[..., 1:] - m_) * (ref[4:] / s_) + ref[1:3]
             F[k] = cv2.cvtColor(np.clip(lab, 0, 255).astype(np.uint8), cv2.COLOR_LAB2BGR).astype(np.float32)
     if plan.get('lock'):   # undo the AI camera: every frame warped to the first kept frame's pose, cropped to cover
         lk = plan['lock']

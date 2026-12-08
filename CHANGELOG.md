@@ -1,6 +1,15 @@
 # videoforge changelog
 
 ## Unreleased
+- Heal act mode: a released take that act mode healed rebuilds the same. `vf cut` stores the applied repair and
+  grade in the pin (`heal:`) and the build replays exactly that (it used to finish the raw clip without the grade).
+- Heal act mode: colour hold changes colour only (a, b), never brightness, and colour hold, deflicker and the frame
+  blend leave shots with `allow_dip`, `flash` or `light: flicker` alone (a declared dip was flattened and the clip
+  darkened). The window moves past a dip or frozen run only when that trim was decided (not under `deny: [trim]`).
+- `vf cut` pins are marked `auto: true`: `vf tune` no longer counts them as your picks, and the next release
+  replaces an `auto` or stale pin (other keyframe, prompt or engine); a pin you made is kept.
+- `gen.heal.deny: R3` (one name) works; a deny value that is not a name or a list is ignored with a warning.
+- `vf plan` finds the finished clip of an act-mode regraded take in the cache.
 - `vf tune` keeps its evidence after the pick -> rebuild flow: `out/clip_qc.json` keeps the earlier builds' takes of
   a shot until its keyframe, motion prompt or engine changes, and a rejected take's recorded score no longer carries
   the reject penalty (older files are read as before minus the penalty). A pinned rebuild still lists the other takes

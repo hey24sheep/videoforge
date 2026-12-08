@@ -307,7 +307,8 @@ def test_cut_pins_released_takes(tmp_path):
     (tmp_path / 'picks.yaml').write_text(yaml.safe_dump(dict(clips=dict(s2=dict(seed=7)))))
     assert picks.pin_takes(str(tmp_path), log=lambda *a: None) == ['s0']
     d = picks.load(str(tmp_path))
-    assert d['clips'] == dict(s0=dict(seed=1001, engine='k6', window=[4, 53]), s2=dict(seed=7))   # a user pin stays
+    assert d['clips'] == dict(s0=dict(seed=1001, engine='k6', window=[4, 53], auto=True),
+                              s2=dict(seed=7))   # a user pin stays
     assert picks.pin_takes(str(tmp_path), log=lambda *a: None) == []
 
 
@@ -326,3 +327,117 @@ def test_learned_ladder_orders_the_cheap_rungs():
     from vf import tune
     assert heal.decide_cheap(notes, CTX, heal.Budget(600), ladder=tune.LADDER)[0] == \
         heal.decide_cheap(notes, CTX, heal.Budget(600))[0]   # the default ladder = the note order
+
+
+# ---------------------------------------------------------------- review 8: pins, allow_dip, R0, deny
+def _release(spec):
+    """what `vf build` writes to out/clip_qc.json, then `vf cut`'s pin_takes"""
+    root = spec['root']
+    os.makedirs(os.path.join(root, 'out'), exist_ok=True)
+    json.dump({s['id']: s['gen']['_take'] for s in spec['shots']},
+              open(os.path.join(root, 'out', 'clip_qc.json'), 'w'), default=str)
+    return picks.pin_takes(root, log=lambda *a: None)
+
+
+@pytest.mark.parametrize('env', ['act', 'report'])
+def test_pinned_rebuild_replays_the_heal(build, lab, monkeypatch, env):
+    """a released healed take, pinned by vf cut, rebuilds to the same finish input and grade (no new decisions)"""
+    spec, _, fin, _ = build(['pan', 'clean'], durs=dict(clean=0.5), keys=dict(clean=lab['off']), ep_gen=ACT)
+    assert fin[0][0] != spec['shots'][0]['gen']['_take']['raw'] and fin[1][1]['grade']   # lock + regrade acted
+    assert _release(spec) == ['s0', 's1']
+    pinned = picks.load(spec['root'])
+    assert pinned['clips']['s0']['auto'] is True and pinned['clips']['s0']['heal']['repair'] == ['lock']
+    assert pinned['clips']['s1']['heal']['grade'] == dict(ref='keyframe', strength=heal.STRENGTH)
+    if env == 'report':
+        monkeypatch.setenv('VF_HEAL', 'report')
+    spec2, h2, fin2, logs = build(['pan', 'clean'], durs=dict(clean=0.5), keys=dict(clean=lab['off']),
+                                  ep_gen=ACT, picked=pinned)
+    assert fin2 == fin
+    assert not [e for e in h2['decisions'] if e.get('mode') == 'act']   # replayed, not decided again
+    assert [s['gen']['_take']['window'] for s in spec2['shots']] == [s['gen']['_take']['window'] for s in spec['shots']]
+    assert any('replays its heal' in l for l in logs)
+    no_heal = {k: {x: y for x, y in v.items() if x != 'heal'} for k, v in pinned['clips'].items()}
+    _, _, fin3, _ = build(['pan', 'clean'], durs=dict(clean=0.5), keys=dict(clean=lab['off']), ep_gen=ACT,
+                          picked=dict(clips=no_heal))   # a pin without heal data: the raw take, as before
+    assert [os.path.basename(c) for c, _ in fin3] == ['pan_1.mp4', 'clean_1.mp4'] and fin3[1][1]['grade'] is None
+
+
+def _luma(p):
+    cap, out = cv2.VideoCapture(p), []
+    while True:
+        ok, f = cap.read()
+        if not ok:
+            return np.array(out)
+        out.append(float(cv2.cvtColor(f, cv2.COLOR_BGR2GRAY).mean()))
+
+
+def test_colour_hold_keeps_brightness(lab):
+    """colour_hold moves a and b only: a dip (or the clip's brightness) is never flattened by it"""
+    clip, rep = lab['clips']['dip'], lab['rep']['dip']
+    fixed = clipqc.heal_repair(clip, rep, [dict(action='colour_hold')], 13)   # reference frames inside the dip
+    assert np.abs(_luma(fixed) - _luma(clip)).max() < 3
+
+
+@pytest.mark.parametrize('cls', ['colour_drift', 'smear', 'luma_dip', 'luma_pump'])
+def test_declared_flicker_skips_the_light_repairs(cls):
+    acts, sk = heal.decide_cheap([_n(cls)], dict(CTX, allow_dip=True), heal.Budget(600))
+    assert acts == [] and 'dip / flash / flicker' in sk[0]['why']
+
+
+def test_act_mode_leaves_a_declared_flicker_alone(build, lab):
+    T = sq._texture()
+    base = [sq._subject(sq._view(T), i) for i in range(sq.N)]
+    lab['clips']['soft'] = sq._write(lab['tmp'] / 'softf.mp4', [
+        f * (1 - 0.3 * np.sin(np.pi * (i - 4) / 10) if 4 <= i <= 14 else 1.0) for i, f in enumerate(base)])
+    spec, h, fin, _ = build(['soft'], durs=dict(soft=0.5), ep_gen=ACT, soft=dict(light='flicker'))
+    t = spec['shots'][0]['gen']['_take']
+    assert not {e['action'] for e in h['decisions'] if e.get('mode') == 'act'} & {'colour_hold', 'resynth', 'deflicker'}
+    assert t['clip'] == t['raw'] or np.abs(_luma(t['clip']) - _luma(t['raw'])).max() < 3
+
+
+def test_r0_window_only_with_a_trim(build, lab):
+    """the R0 window terms apply only when a trim was decided: deny trim (or R0) = the report window"""
+    T = sq._texture()
+    base = [sq._subject(sq._view(T), i) for i in range(sq.N)]
+    lab['clips']['frz'] = sq._write(lab['tmp'] / 'frz.mp4', [base[8] if 8 <= i <= 16 else f for i, f in enumerate(base)])
+    lab['clips']['frz2'] = sq._write(lab['tmp'] / 'frz2.mp4', [base[8] if 8 <= i <= 18 else f for i, f in enumerate(base)])
+    spec, _, _, _ = build(['frz', 'clean', 'frz2'], durs=dict(frz=0.5, clean=0.5, frz2=0.5))
+    want = [s['gen']['_take']['window'] for s in spec['shots']]
+    spec, h, _, _ = build(['frz', 'clean', 'frz2'], durs=dict(frz=0.5, clean=0.5, frz2=0.5), ep_gen=ACT)
+    got = [s['gen']['_take']['window'] for s in spec['shots']]
+    assert got[0][0] > want[0][0] and got[1:] == want[1:]   # R0 skips the run; no window avoids frz2's: no trim
+    act = {(e['shot'], e['action'], e['classes'][0]) for e in h['decisions'] if e.get('mode') == 'act'}
+    assert ('s0', 'trim', 'frozen') in act and ('s2', 'trim', 'frozen') not in act
+    want = want[:2]
+    for deny in (['trim'], ['R0']):
+        spec, h, _, _ = build(['frz', 'clean'], durs=dict(frz=0.5, clean=0.5),
+                              ep_gen=dict(heal=dict(mode='act', deny=deny)))
+        assert [s['gen']['_take']['window'] for s in spec['shots']] == want
+        assert 'trim denied (heal.deny)' in [e['why'] for e in h['decisions'] if e.get('mode') == 'act']
+
+
+def test_deny_scalar_and_bad_values(monkeypatch):
+    monkeypatch.delenv('VF_HEAL', raising=False)
+    s = dict(id='s1', gen=dict(heal=dict(mode='act', deny='R3')))
+    assert heal.settings({}, s)[1]['deny'] == ['R3']
+    assert heal.settings({}, s, dict(deny='lock'))[1]['deny'] == ['R3', 'lock']
+    assert heal.settings({}, dict(id='s1', gen=dict(heal=dict(deny=3))))[1]['deny'] == []   # ignored, warned
+    acts, sk = heal.decide_cheap([_n('colour_ref')], CTX, heal.Budget(600), heal.settings({}, s)[1]['deny'])
+    assert acts == [] and 'denied' in sk[0]['why']
+
+
+def test_cut_replaces_stale_and_auto_pins(tmp_path):
+    (tmp_path / 'out').mkdir()
+    take = lambda seed, fp: dict(seed=seed, engine='k6', window=[4, 53], fp=fp)
+    (tmp_path / 'out' / 'clip_qc.json').write_text(json.dumps(dict(
+        s0=take(1001, 'new'), s1=take(2001, 'b'), s2=take(1, 'c'), s3=take(1, 'd'))))
+    (tmp_path / 'picks.yaml').write_text(yaml.safe_dump(dict(clips=dict(
+        s0=dict(seed=7, engine='k6', fp='old'),                            # a stale user pin (other fp): replaced
+        s1=dict(seed=1, engine='k6', window=[4, 53], fp='b', auto=True),   # an auto pin: replaced
+        s2=dict(seed=5, fp='c'),                                           # a fresh user pin: kept
+        s3=dict(seed=1, engine='ltx')))))                                  # another engine: stale, replaced
+    assert picks.pin_takes(str(tmp_path), log=lambda *a: None) == ['s0', 's1', 's3']
+    c = picks.load(str(tmp_path))['clips']
+    assert c['s0'] == dict(take(1001, 'new'), auto=True) and c['s1'] == dict(take(2001, 'b'), auto=True)
+    assert c['s2'] == dict(seed=5, fp='c') and c['s3'] == dict(take(1, 'd'), auto=True)
+    assert picks.pin_takes(str(tmp_path), log=lambda *a: None) == []   # the same release again: nothing new

@@ -11,7 +11,9 @@ and no earlier take: the build names the shot).
 P4 (act mode only; `gen: {heal: {mode: act}}` or VF_HEAL=act): the cheap rungs for the smart-check classes of the kept
 take (decide_cheap): R0 trim (the window avoids the defect), R1 CPU repairs in one clipqc plan (lock, colour_hold,
 deflicker), R2 frame resynth (CPU blend), R3 re-finish graded toward the keyframe. A fixed cost table and a per-build
-Budget bound them; picks.yaml `clips:` pins and `heal:` overrides win (settings)."""
+Budget bound them; picks.yaml `clips:` pins and `heal:` overrides win (settings). A repair is kept when a targeted
+class is gone, its QC score is at most 0.5 worse and QC does not newly fail (stages._heal_take). A pin `vf cut` wrote
+for a healed take replays that heal exactly (stages._heal_replay), no new decision."""
 import json, os
 from collections import namedtuple
 
@@ -45,9 +47,17 @@ def settings(spec, s, override=None):
         if d.get('mode') is False:
             d['mode'] = 'off'
         return d
+    def deny(v):   # `deny: R3` (one name) is a list of one; any other non-list is ignored with a warning
+        if v is None or isinstance(v, (list, tuple)):
+            return [str(x) for x in v or ()]
+        if isinstance(v, str):
+            return [v]
+        from . import ui
+        ui.warn(f"shot {s.get('id')}: heal deny {v!r} is not a name or a list of names: ignored")
+        return []
     cfg = dict(as_dict((spec.get('gen') or {}).get('heal')), **as_dict((s.get('gen') or {}).get('heal')))
     ov = as_dict(override)
-    cfg['deny'] = list(cfg.get('deny') or []) + list(ov.get('deny') or [])
+    cfg['deny'] = deny(cfg.get('deny')) + deny(ov.get('deny'))
     env = (os.environ.get('VF_HEAL') or '').strip().lower()
     for m in (ov.get('mode'), env if env in MODES else None, cfg.get('mode')):
         if isinstance(m, str) and m.strip().lower() in MODES:
@@ -113,13 +123,13 @@ def decide_cheap(notes, ctx, bud, deny=(), ladder=None):
                                                '(a re-roll is a later rung)'))
             else:
                 want.append(('lock', c, f'lock to the first frame ({z * 100:.1f} % crop)'))
+        elif c in ('colour_drift', 'luma_dip', 'luma_pump', 'smear') and ctx.get('allow_dip'):
+            # the light is meant to change: holding colour, deflickering or blending frames would flatten it
+            skipped.append(dict(cls=c, why='the shot declares a dip / flash / flicker'))
         elif c == 'colour_drift':
-            want.append(('colour_hold', c, 'hold the colour of the first frames'))
+            want.append(('colour_hold', c, 'hold the colour (a, b) of the first frames'))
         elif c in ('luma_dip', 'luma_pump'):
-            if ctx.get('allow_dip'):
-                skipped.append(dict(cls=c, why='the shot declares a dip / flash / flicker'))
-            else:
-                want.append(('deflicker', c, 'gain toward the rolling median brightness'))
+            want.append(('deflicker', c, 'gain toward the rolling median brightness'))
         elif c == 'smear':
             want.append(('resynth', c, 'blend the clean neighbour frames' + ('' if not ctx.get('gpu') else
                                                                              ' (GPU frame generation: not built yet)')))

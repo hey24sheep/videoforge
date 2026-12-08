@@ -13,11 +13,13 @@ Stored next to episode.yaml in picks.yaml (a generated episode.yaml is rewritten
   heal:                      # shot id -> heal override: off, or {mode: report|act, deny: [lock, deflicker, R3, ...]}
     s05: off
 
-A pinned clip take gets no re-roll and no heal action. An explicit shot engine wins: a pin made on another engine
-than the shot now uses is ignored (logged). `fp` is the shot's clip-input fingerprint when the pick was made
+A pinned clip take gets no re-roll and no new heal decision. An explicit shot engine wins: a pin made on another
+engine than the shot now uses is ignored (logged). `fp` is the shot's clip-input fingerprint when the pick was made
 (stages._clip_fp: keyframe image content, motion prompt, engine): when one of them changed since, the pin or
 rejection is stale and the build ignores it (logged). A pick without `fp` (hand-written, or made before fingerprints)
-matches on shot id + seed only. `vf cut` pins every released take (pin_takes).
+matches on shot id + seed only. `vf cut` pins every released take (pin_takes) with `auto: true` (vf tune does not
+count those) and, for a take act-mode heal changed, `heal: {repair: [lock, ...], k0, grade: {ref: keyframe,
+strength}}`: the build replays exactly that repair and grade on the pinned take.
 
 An unknown or stale pick is ignored (the line's text changed -> new key; the take list changed -> no such file; the
 clip's inputs changed -> another fp). A section that is not a mapping (a list, a scalar) is ignored with a warning.
@@ -76,22 +78,27 @@ def apply_keyframes(spec):
 
 
 def clip_pins(root):
-    """{shot: dict(seed, engine, window, fp)} from `clips:` (malformed entries are ignored)."""
+    """{shot: dict(seed, engine, window, fp[, auto, heal])} from `clips:` (malformed entries are ignored). auto: written
+    by vf cut (vf tune does not count it); heal: the act-mode heal the released take had (a build replays it)."""
     out = {}
     for shot, v in section(root, 'clips').items():
         try:
             w = v.get('window')
             out[str(shot)] = dict(seed=int(v['seed']), engine=v.get('engine') or None,
                                   window=[int(w[0]), int(w[1])] if w else None,
-                                  fp=str(v['fp']) if v.get('fp') else None)
+                                  fp=str(v['fp']) if v.get('fp') else None,
+                                  **({'auto': True} if v.get('auto') is True else {}),
+                                  **({'heal': v['heal']} if isinstance(v.get('heal'), dict) else {}))
         except (AttributeError, KeyError, TypeError, ValueError, IndexError):
             continue
     return out
 
 
 def pin_takes(root, log=print):
-    """picks.yaml `clips:` pins for every AI clip take of the last build (out/clip_qc.json: seed, engine, window), so a
-    later QC or heal change never alters a released episode. A pin already there is kept. -> shots newly pinned."""
+    """picks.yaml `clips:` pins for every AI clip take of the last build (out/clip_qc.json: seed, engine, window, fp and
+    the act-mode heal it had), so a later QC or heal change never alters a released episode. A pin you made stays; a
+    stale one (made for other clip inputs or another engine) and an earlier `auto: true` pin are replaced.
+    -> shots newly pinned."""
     import json
     try:
         takes = json.load(open(os.path.join(root, 'out', 'clip_qc.json'), encoding='utf-8')) or {}
@@ -101,8 +108,15 @@ def pin_takes(root, log=print):
     clips = dict(section(root, 'clips', d))
     new = []
     for sid, t in takes.items():
-        if isinstance(t, dict) and isinstance(t.get('seed'), int) and t.get('window') and sid not in clips:
-            clips[sid] = {k: t[k] for k in ('seed', 'engine', 'window', 'fp') if t.get(k) is not None}
+        if not (isinstance(t, dict) and isinstance(t.get('seed'), int) and t.get('window')):
+            continue
+        pin = dict({k: t[k] for k in ('seed', 'engine', 'window', 'fp') if t.get(k) is not None}, auto=True,
+                   **({'heal': t['heal_applied']} if isinstance(t.get('heal_applied'), dict) else {}))
+        old = clips.get(sid)
+        stale = not isinstance(old, dict) or old.get('auto') is True or any(
+            old.get(k) and t.get(k) and old[k] != t[k] for k in ('fp', 'engine'))
+        if stale and old != pin:
+            clips[sid] = pin
             new.append(sid)
     if new:
         d['clips'] = clips

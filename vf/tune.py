@@ -7,7 +7,8 @@ built-in defaults exactly. `--reset` deletes it.
 Inputs, per episode of the series: picks.yaml `clips:` pins and `reject:` entries (vf pick clip|reject) and the take
 candidates recorded in out/clip_qc.json (`candidates` per shot: every build keeps the earlier builds' takes while the
 shot's keyframe, motion prompt and engine stay the same, so a pin -> rebuild keeps the evidence). A pin or a
-rejection whose take is not among the recorded candidates, or whose `fp` names other clip inputs, does not count.
+rejection whose take is not among the recorded candidates, or whose `fp` names other clip inputs, does not count;
+nor does a pin `vf cut` wrote (`auto: true`) until you pick that shot yourself.
 A candidate's `score` is its QC score with the judge / unjudged / cast terms, without the reject penalty.
 
 Rules (deterministic: same files, same tuning.yaml):
@@ -142,6 +143,7 @@ def history(series_dir):
         ep = os.path.basename(root)
         cands = _candidates(root)
         pins, rej = picks.clip_pins(root), picks.rejected(root)
+        pins = {k: p for k, p in pins.items() if not p.get('auto')}   # vf cut's release pins: not your choice
         for shot in sorted(set(pins) | set(rej)):
             cs = cands.get(shot) or []
             p = pins.get(shot)

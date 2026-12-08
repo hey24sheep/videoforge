@@ -90,7 +90,11 @@ def _cached(spec, s, g, img, formats, take):
     speed = float((take or {}).get('speed') or g.get('speed', 1.0))   # the build may have lowered it
     ft = round(target_fps(spec.get('fps', 60), speed), 4)
     o = stages._k6_finish_opts(spec, sh, formats)
-    key = k6._fin_key(src, int((take or {}).get('fps') or 24), ft, o['portrait'], None, o['expo'], o['grade'])
+    hg = ((take or {}).get('heal_applied') or {}).get('grade')
+    if isinstance(hg, dict) and not o['grade'] and g.get('grade') is not False:   # act-mode R3 (or a pin's replay)
+        from .heal import STRENGTH
+        o['grade'] = dict(ref=img, strength=float(hg.get('strength', STRENGTH)))
+    key =k6._fin_key(src, int((take or {}).get('fps') or 24), ft, o['portrait'], None, o['expo'], o['grade'])
     return True, os.path.exists(os.path.join(cache_dir('k6fin'), key + '.mp4'))
 
 

@@ -1,6 +1,6 @@
 # Smart harness (heal, doctor, planner, learning)
 
-Status: being built in phases (see "Phases"). P0-P4 are built; P4 still needs calibration on the GPU PC before any
+Status: being built in phases (see "Phases"). P0-P4 and P6 are built (P5 is not); P4 still needs calibration on the GPU PC before any
 series turns act mode on. Progress is tracked in [docs/backlog.md](../backlog.md).
 Every phase keeps the CPU path working and the 8 GB / one-heavy-model rule.
 
@@ -251,6 +251,9 @@ New rules:
     `picks.pin_takes` (called by `vf cut` after a passed release), `vf pick ... clip`. Not built: GPU frame
     generation for R2 (CPU blend only), R3 on the wan/fast profiles (no finish step there), `vf build --heal`.
     A healed take keeps its original QC verdict in clip_qc.json; the repaired clip's QC is in out/heal.json.
+    Keep rule: a repair stays when a targeted class is gone, its QC score is at most 0.5 worse and QC does not newly
+    fail. `colour_hold` matches a and b only (never L); colour_hold, deflicker and resynth skip `allow_dip` / `flash` /
+    `light: flicker` shots; the R0 window terms apply only when a trim was decided.
 - **P5 expensive fixes and post-render loop.**
   - Work: R4-R7, `check --fix`, `cut --heal`.
   - Tests: with mocked bridge and k6.
@@ -330,4 +333,7 @@ Built in P3 (vf/hw.py, `vf plan`, `vf doctor`, `vf setup --download [--bigger]`)
 - `vf tune`: weights from pairwise preferences where the QC ranking disagreed, thresholds from false alarms (pinned
   take with the note) against misses (`--why` names the class, no note), ladder by a Beta mean shrunk toward the
   default order. Bounded +-25 %, nothing before 8 picks, deterministic, `--reset` deletes the file.
-- Builds read the weights and `th_extra` (clipqc.verdict_extra `th`); `ladder` waits for P4/P5 rungs.
+- Builds read the weights and `th_extra` (clipqc.verdict_extra `th`); act mode orders the P4 cheap rungs by
+  `ladder` (heal.decide_cheap); the P5 rungs are not built.
+- `vf cut` pins are `auto: true` (vf tune skips them) and carry the act-mode heal the take had (`heal: {repair, k0,
+  grade}`); a build replays exactly that on the pinned take. A stale or `auto` pin is replaced at the next release.
