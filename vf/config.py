@@ -159,6 +159,8 @@ def _looser(name, value):
         return value == 'watch'   # the ACPI zone no longer pauses or kills (default: limit)
     if name == 'VF_JOB_PRIORITY':
         return value == 'normal'  # jobs compete with the desktop at full priority: more heat
+    if name in ('VF_LTX_COOL_DECODE', 'VF_TALK_COOL_DECODE'):
+        return value == '0'       # decode bursts without the cool-down wait (one hit 90 C: vf/gen/ltx_batch.py)
     try:
         if name == 'VF_TEMP_CPU_OFFSET':   # a smaller offset makes the ACPI-based CPU estimate read cooler
             return float(value) < 8
@@ -296,6 +298,9 @@ def _save(d):
     if why:   # writing now would drop every setting the broken file holds
         from . import ui
         raise ui.UsageError(f'{dst} is {why}: fix or remove it first (nothing was written)')
+    if not os.path.isdir(os.path.dirname(os.path.abspath(dst))):
+        from . import ui
+        raise ui.UsageError(f'the folder of {dst} does not exist (VF_CONFIG_FILE): create it first (nothing was written)')
     tmp = dst + '.tmp'
     with open(tmp, 'w', encoding='utf-8') as f:
         json.dump(dict(sorted(d.items())), f, indent=1)

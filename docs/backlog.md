@@ -44,6 +44,10 @@ Newest decisions at the top of each section. Move an item to "Done" with its com
   - `vf stop <vf run pid>` removes only the parent's terminal record; its child build is later listed as KILLED.
   - memo.py `_referenced_modules` reads the relative-import level from LOAD_CONST; on Python 3.14 it may be
     LOAD_SMALL_INT, leaving function-local `from .x import f` unkeyed. Check before allowing 3.14.
+  - Review 31j CLI LOWs: `vf stop` on a terminal build lets the build's own cleanup delete the record and log the
+    STOPPED evidence promised; the first `vf status` after a terminal build was killed misses it (the next shows
+    KILLED); MCP `job_status('pid N')` misses a killed terminal build; `vf.cmd` (VF_CWD) does not rebase
+    `--entry NAME=path`; a runner killed by hand is labelled a thermal stop (orphan line says THERMAL KILL).
   - Other modules and tools still default `VF_AI_ROOT` to `C:\videoforge-ai` when the variable is unset (vf/config.py
     now picks `~/videoforge-ai` off Windows); `vf setup` writes the variable, so only an unset root differs.
 

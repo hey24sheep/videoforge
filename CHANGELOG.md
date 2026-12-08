@@ -1,6 +1,14 @@
 # videoforge changelog
 
 ## Unreleased
+- Review 31j (ninth scoring round). `vf lint` (and so the build, before voices and clips) stops on layer, look,
+  camera and watermark values the renderer cannot read: a missing `mask` / `depth` file, a word where a number goes
+  (`focus: 0.5`, `exposure: high`, `handheld: some`, `watermark: {size: small}`), a colour that is not `#rrggbb`
+  (`tint: blue`), an unknown `look.tonemap`. A recorded line (`wav:`) that is not PCM WAV (float WAV, MP3) is a lint
+  error naming the line and the ffmpeg command that converts it; lint times captions from the recorded file as the
+  build does. `watermark: "false"` (quoted) turns the mark off instead of drawing the word; `fps: 29.97` is an error
+  (it rendered at 29). `VF_LTX_COOL_DECODE=0` / `VF_TALK_COOL_DECODE=0` need `--force`; `vf config set` into a
+  folder that does not exist is a usage error; MCP `job_stop('-h')` no longer reports a stop. No cache is re-made.
 - Review 31i (eighth scoring round). **One-time cost: every render segment re-renders once** (spec.resolve, which
   the renderer reaches, now finds layer patterns such as `assets/seq/*.png` next to series.yaml); AI clips, voices,
   key frames and K6 finishing are reused. `vf cut` gives the series outro (and intro) the episode's own

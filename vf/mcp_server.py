@@ -401,6 +401,8 @@ def script_judge_table(out_dir: str) -> dict:
 def job_stop(job: str) -> dict:
     """Stop a running job (only when the user asks): a job id, a unique part of it, or `pid N` for a command running
     in a terminal (job_status lists both). Cached work is kept; the job is marked STOPPED."""
+    if str(job).startswith('-'):   # `-h` printed the help and reported a successful stop
+        return dict(ok=False, exit=2, job=job, error='job must be a job id, a part of it, or `pid N`')
     return dict(_vf('stop', job, timeout=120), job=job)   # the CLI's own stop: same lookup, escalation and outcome
 
 

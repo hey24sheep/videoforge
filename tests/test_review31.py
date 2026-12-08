@@ -918,3 +918,91 @@ def test_config_export_writes_settings_only(tmp_path, monkeypatch):
     out = tmp_path / 'x.json'
     assert config.main(['export', str(out)]) == 0
     assert 'VF_DEBUG' not in json.loads(out.read_text())
+
+
+def _ep2(tmp_path, **ep):
+    import yaml
+    tmp_path.mkdir(exist_ok=True)
+    (tmp_path / 'series.yaml').write_text('{}')
+    d = tmp_path / 'ep'
+    d.mkdir()
+    (d / 'img.png').write_bytes(b'x')
+    (d / 'episode.yaml').write_text(yaml.safe_dump(dict(dict(shots=[dict(id='s1', dur=2)]), **ep)))
+    return str(d / 'episode.yaml')
+
+
+def test_lint_stops_layer_look_camera_values_the_render_cannot_read(tmp_path):
+    from vf import lint, spec
+    sp = spec.load(_ep2(tmp_path, look=dict(exposure='high'), camera=dict(move='drift', handheld='some'),
+                        watermark=dict(size='small'),
+                        shots=[dict(id='s1', dur=2, look=dict(vignette='x'), layers=[
+                            dict(type='image', src='img.png', mask='nofile.png', focus=0.5, tint='blue'),
+                            dict(type='image', src='img.png', depth='nodepth.png', zoom=[[0, 1.0], [2, 1.1]])])]))
+    errs = ' | '.join(m for lvl, _, m in lint.lint(sp, formats=()) if lvl == 'error')
+    for want in ('`exposure`', '`handheld`', '`size`', '`vignette`', 'missing mask file nofile.png',
+                 'missing depth file nodepth.png', '`tint`'):
+        assert want in errs, (want, errs)
+    assert '`focus`' not in errs and '`zoom`' not in errs   # a number and keyframes are fine
+    ok = spec.load(_ep2(tmp_path / 'ok', shots=[dict(id='s1', dur=2, layers=[
+        dict(type='image', src='img.png', focus=[0.5, 0.4], tint='#336699', opacity=[[0, 0], [1, 1.0]])])]))
+    assert not [m for m in lint.lint(ok, formats=()) if m[0] == 'error']
+
+
+def test_lint_stops_a_recorded_line_that_is_not_pcm_wav(tmp_path):
+    import struct, wave
+    from vf import lint, spec
+    path = _ep2(tmp_path, dialogue=[dict(who='n', at=0, text='Hi there.', wav='line.wav')])
+    d = os.path.dirname(path)
+    # a float WAV (format tag 3): Python's wave module, which times the captions, cannot read it
+    data = struct.pack('<4f', 0, 0, 0, 0)
+    fmt = struct.pack('<HHIIHH', 3, 1, 48000, 48000 * 4, 4, 32)
+    open(os.path.join(d, 'line.wav'), 'wb').write(b'RIFF' + struct.pack('<I', 4 + 8 + 16 + 8 + len(data)) + b'WAVE'
+                                                   + b'fmt ' + struct.pack('<I', 16) + fmt
+                                                   + b'data' + struct.pack('<I', len(data)) + data)
+    errs = [m for lvl, _, m in lint.lint(spec.load(path), formats=()) if lvl == 'error']
+    assert any('not a PCM WAV' in m and 'line.wav' in m for m in errs), errs
+    with wave.open(os.path.join(d, 'line.wav'), 'wb') as w:   # PCM: fine, and lint times captions from the file
+        w.setnchannels(1), w.setsampwidth(2), w.setframerate(16000), w.writeframes(b'\0\0' * 16000 * 3)
+    sp = spec.load(path)
+    assert not [m for m in lint.lint(sp, formats=()) if m[0] == 'error']
+    from vf import captions
+    real = []
+    orig = captions.build
+
+    def spy(s):
+        real.append(captions.line_timings(s)[0])
+        return orig(s)
+    import pytest
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(captions, 'build', spy)
+        lint.layout(sp, formats=('yt',))
+    assert real and abs(real[0][1] - 3.0) < 1e-6   # the file's 3 s, not the word estimate
+
+
+def test_quoted_false_watermark_is_off_and_fps_must_be_whole(tmp_path):
+    import pytest
+    from vf import render, spec
+    assert render.watermark(spec.load(_ep2(tmp_path, watermark='false'))) is None
+    assert render.watermark(spec.load(_ep2(tmp_path / 'b', watermark='my.site')))['text'] == 'my.site'
+    with pytest.raises(ValueError) as e:
+        spec.load(_ep2(tmp_path / 'c', fps=29.97))
+    assert 'fps must be a whole number' in str(e.value)
+
+
+def test_config_cool_decode_off_needs_force_and_missing_folder_is_usage(tmp_path, monkeypatch):
+    from vf import config, ui
+    import pytest
+    monkeypatch.setenv('VF_CONFIG_FILE', str(tmp_path / 'c.json'))
+    assert config._looser('VF_LTX_COOL_DECODE', '0') and config._looser('VF_TALK_COOL_DECODE', '0')
+    assert not config._looser('VF_LTX_COOL_DECODE', '1')
+    monkeypatch.setenv('VF_CONFIG_FILE', str(tmp_path / 'nope' / 'c.json'))
+    with pytest.raises(ui.UsageError):
+        config._save({'VF_GEN_PORT': '47219'})
+
+
+def test_mcp_job_stop_refuses_an_option_as_the_job(monkeypatch):
+    from vf import mcp_server
+    monkeypatch.setattr(mcp_server, '_vf', lambda *a, **k: dict(ok=True, exit=0, output='usage'))
+    fn = getattr(mcp_server.job_stop, 'fn', mcp_server.job_stop)
+    r = fn('-h')
+    assert r['ok'] is False and r['exit'] == 2

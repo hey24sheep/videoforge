@@ -132,7 +132,7 @@ def load(episode_path):
         root=root, path=episode_path, series=se, series_dir=sdir, style_key=style_key, style=style,
         title=str(ep.get('title', os.path.basename(root))),   # `title: 1984` is a number to YAML
         genre=_genre(ep, se, style),   # named in the review prompts (vf/styles.py genre_of)
-        fps=int(ep.get('fps', se.get('fps', 60))),
+        fps=int(ep.get('fps', se.get('fps', 60))) if _isnum(ep.get('fps', se.get('fps', 60))) else 60,
         look=_merge(_merge(_merge(DEFAULT_LOOK, style.get('look')), se.get('look')), ep.get('look')),
         talk_look=_merge(se.get('talk_look'), ep.get('talk_look')) or None,   # look overrides for gen.talk shots (vf/talk.py)
         motion=_merge(_merge(style.get('motion'), se.get('motion')), ep.get('motion')),
@@ -153,6 +153,11 @@ def load(episode_path):
         watermark=ep.get('watermark', se.get('watermark', True)),
     )
     problems = []
+    if isinstance(spec['watermark'], str) and spec['watermark'].strip().lower() in ('false', 'off', 'no', 'none', '0'):
+        spec['watermark'] = False   # `watermark: "false"` (quoted) drew the word "false" as the mark
+    fr = ep.get('fps', se.get('fps', 60))
+    if isinstance(fr, bool) or not isinstance(fr, (int, float)) or fr != int(fr) or fr <= 0:
+        problems.append(f'fps must be a whole number of frames per second (e.g. 30 or 60), not {fr!r}')
     # episode/series `grade: {ref: image, strength}`: K6 finishing matches every shot to one palette
     # (stages._k6_finish_opts); set only when given, so an episode without one keeps its keys
     gr = _merge(se.get('grade') if isinstance(se.get('grade'), dict) else None,

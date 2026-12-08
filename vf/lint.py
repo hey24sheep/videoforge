@@ -28,7 +28,7 @@ Shot doctor (docs/design/smart-harness.md section 6; level 'info' = a cost or qu
   face close-up (info)    a face close-up at the default K6 size: `hires: true` keeps the eyes and lips sharp
 `vf lint --rewrite` writes out/lint_rewrites.yaml: prompt rewrites from the fixed table REWRITES (never the episode).
 """
-import os, re
+import glob, os, re
 
 GAIT = r"\b(walk(s|ing)?|strid(e|es|ing)|run(s|ning)?|jog(s|ging)?|step(s|ping)? (forward|toward|out|into)|march(es|ing)?)\b"
 NOT_GAIT_SUBJECTS = {'rain', 'water', 'drop', 'droplet', 'drops', 'condensation', 'tear', 'tears', 'it', 'cord', 'light',
@@ -238,7 +238,11 @@ def layout(spec, formats=LAYOUT_FORMATS):
     from .qc import QC, SAFE
     out = []
     try:
-        sp = dict(spec, _captions=captions.build(spec))   # captions timed from the voice files there are, else estimated
+        from .spec import resolve   # a recorded line is timed from its file, as the build does (build.dialogue_files)
+        dl = [dict(d, _wav=resolve(spec, d['wav'])) if isinstance(d, dict) and isinstance(d.get('wav'), str)
+              and not d.get('_wav') and spec.get('root') else d for d in spec.get('dialogue') or []]
+        sp = dict(spec, dialogue=dl)
+        sp['_captions'] = captions.build(sp)   # captions timed from the voice files there are, else estimated
     except Exception as e:   # a dialogue value the caption timing cannot read: the build stops on it after the voices
         return [('error', 'dialogue', f'captions cannot be timed: {type(e).__name__}: {e} (check `at` / `dur` / `text`)')]
     for fmt in formats:
@@ -256,6 +260,78 @@ def layout(spec, formats=LAYOUT_FORMATS):
                 out.append(('warn', s['id'], f'safe-area check not run: {type(e).__name__}: {e}'))
                 continue
             out += [(i['severity'], i['where'], i['msg']) for i in q.items]
+    return out
+
+
+# values the renderer converts with float() / a hex parse: a word there passed lint and failed in the render,
+# after the voices and AI clips (numbers may be keyframed: [[t, v], ...])
+_LAYER_NUM = ('opacity', 'rotate', 'zoom', 'focus', 'tint_amount', 'x', 'y')
+_LAYER_HEX = ('tint', 'top', 'bottom', 'shadows', 'highlights')
+_LOOK_NUM = ('exposure', 'bloom', 'bloom_threshold', 'vignette', 'grain', 'split', 'saturation', 'knee', 'black',
+             'contrast', 'lift', 'temp')
+_CAM_NUM = ('amount', 'start', 'end', 'handheld', 'blur', 'parallax', 'focus', 'zoom', 'roll', 'shake')
+_WM_NUM = ('size', 'opacity', 'margin')
+_HEXRE = re.compile(r'#?[0-9a-fA-F]{6}')
+
+
+def _num_ok(v):
+    """A number, or a list of them (a point, or keyframes [[t, v], ...])."""
+    if isinstance(v, list):
+        return all(_num_ok(x) for x in v)
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def _value_problems(spec):
+    """[(where, message)] for layer, look, camera and watermark values the renderer cannot read."""
+    from .spec import FORMATS, resolve
+    out = []
+
+    def nums(where, d, keys):
+        for k in keys:
+            if isinstance(d, dict) and d.get(k) is not None and not _num_ok(d[k]):
+                out.append((where, f'`{k}` must be a number (or keyframes [[t, value], ...]), not {d[k]!r}'))
+
+    def hexes(where, d, keys):
+        for k in keys:
+            v = d.get(k) if isinstance(d, dict) else None
+            if v and not (isinstance(v, str) and _HEXRE.fullmatch(v)):
+                out.append((where, f'`{k}` must be a colour like #1a2b3c, not {v!r}'))
+
+    def look(where, d):
+        if d is None:
+            return
+        if not isinstance(d, dict):
+            out.append((where, f'look must be a mapping, not {d!r}'))
+            return
+        nums(where, d, _LOOK_NUM)
+        hexes(where, d, ('shadows', 'highlights'))
+        if d.get('tonemap') is not None and d['tonemap'] not in ('none', 'aces', 'knee'):
+            out.append((where, f"look.tonemap must be none, aces or knee, not {d['tonemap']!r}"))
+
+    def camera(where, c):
+        if isinstance(c, dict):
+            nums(where + ' camera', c, _CAM_NUM)
+
+    look('look', spec.get('look'))
+    camera('episode', spec.get('camera'))
+    w = spec.get('watermark')
+    if isinstance(w, dict):
+        nums('watermark', w, _WM_NUM)
+    for s in spec['shots']:
+        look(f"{s['id']} look", s.get('look'))
+        camera(s['id'], s.get('camera'))
+        for j, L in enumerate(s.get('layers') or []):
+            if not isinstance(L, dict) or L.get('type') == 'text':   # text layers: lint.layout reads them
+                continue
+            where = f"{s['id']} layer {j + 1} ({L.get('type')})"
+            for v in [L] + [L.get(f) for f in FORMATS if isinstance(L.get(f), dict)]:
+                nums(where, v, _LAYER_NUM)
+                hexes(where, v, _LAYER_HEX)
+                for f in ('mask', 'depth'):
+                    p = v.get(f)
+                    if isinstance(p, str) and spec.get('root') and not (
+                            glob.glob(resolve(spec, p)) if any(c in p for c in '*?') else os.path.exists(resolve(spec, p))):
+                        out.append((where, f'missing {f} file {p}'))
     return out
 
 
@@ -398,6 +474,15 @@ def lint(spec, formats=LAYOUT_FORMATS):
         w = d.get('wav') if isinstance(d, dict) else None
         if isinstance(w, str) and spec.get('root') and not os.path.exists(resolve(spec, w)):
             out.append(('error', 'dialogue', f"dialogue line {i + 1} ({str(d.get('text'))[:30]!r}): missing wav {w}"))
+        elif isinstance(w, str) and spec.get('root'):   # captions time the line with Python's wave (PCM only)
+            import wave
+            try:
+                with wave.open(resolve(spec, w)) as f:
+                    f.getnframes()
+            except Exception:
+                out.append(('error', 'dialogue', f"dialogue line {i + 1} ({str(d.get('text'))[:30]!r}): {w} is not a "
+                                                 f"PCM WAV file (convert it: ffmpeg -i {w} -c:a pcm_s16le line.wav)"))
+    out += [('error', where, msg) for where, msg in _value_problems(spec)]
     gr = spec.get('grade')
     if gr and gr.get('ref') and spec.get('root') and not os.path.exists(resolve(spec, gr['ref'])):
         out.append(('error', 'grade', f"grade.ref: missing file {gr['ref']}"))
