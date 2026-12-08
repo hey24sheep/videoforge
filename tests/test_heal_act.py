@@ -126,8 +126,10 @@ def test_settings_precedence(monkeypatch):
 
 
 def test_budget_sources(monkeypatch):
+    from vf import hw
     monkeypatch.delenv('VF_HEAL_BUDGET_S', raising=False)
-    assert heal.budget({}, True).total == 900 and heal.budget({}, False).total == 600
+    monkeypatch.setattr(hw, 'tier', lambda spec=None, p=None: (_ for _ in ()).throw(RuntimeError('no probe')))
+    assert heal.budget({}, True).total == 900 and heal.budget({}, False).total == 600   # no tier: the fixed budget
     assert heal.budget(dict(gen=dict(heal=dict(budget_s=50))), True).total == 50
     monkeypatch.setenv('VF_HEAL_BUDGET_S', '7')
     assert heal.budget(dict(gen=dict(heal=dict(budget_s=50))), True).total == 7
@@ -317,7 +319,7 @@ def test_cut_pins_released_takes(tmp_path):
 
 
 def test_pick_clip_cli(tmp_path):
-    (tmp_path / 'episode.yaml').write_text('shots: []\n')
+    (tmp_path / 'episode.yaml').write_text('shots: [{id: s3, dur: 1}]\n')
     assert picks.main([str(tmp_path), 'clip', 's3', '1001']) == 0
     assert picks.load(str(tmp_path))['clips'] == dict(s3=dict(seed=1001))
     assert picks.main([str(tmp_path), 'clip', 's3', '--clear']) == 0
@@ -470,3 +472,103 @@ def test_every_declared_dip_counts_for_heal(monkeypatch, shot):
     s = dict(id='s', **{k: v for k, v in shot.items() if k != 'gen'}, gen=dict(motion='x', **shot.get('gen', {})))
     assert stages._smart_hints({}, s)['allow_dip']
     assert not stages._smart_hints({}, dict(id='s', gen=dict(motion='x')))['allow_dip']
+
+
+# ---------------------------------------------------------------- review 10
+def _clip_qc(spec):
+    os.makedirs(os.path.join(spec['root'], 'out'), exist_ok=True)
+    json.dump({x['id']: x['gen']['_take'] for x in spec['shots']},
+              open(os.path.join(spec['root'], 'out', 'clip_qc.json'), 'w'), default=str)
+
+
+def test_pick_of_the_kept_healed_take_keeps_its_heal(build):
+    spec, _, fin, _ = build(['pan'], ep_gen=ACT)
+    t = spec['shots'][0]['gen']['_take']
+    assert t['heal_applied']['repair'] == ['lock']
+    _clip_qc(spec)
+    (open(os.path.join(spec['root'], 'episode.yaml'), 'w')).write('shots: [{id: s0, dur: 2}]\n')
+    assert picks.main([spec['root'], 'clip', 's0', str(t['seed'])]) == 0
+    pinned = picks.load(spec['root'])
+    assert pinned['clips']['s0']['heal'] == t['heal_applied']
+    _, _, fin2, _ = build(['pan'], ep_gen=ACT, picked=pinned)
+    assert fin2[0][0] == fin[0][0]                   # the rebuild finishes the same locked clip
+
+
+def test_kept_candidate_records_what_heal_fixed(build):
+    spec, _, _, _ = build(['pan'], ep_gen=ACT)
+    k = [c for c in spec['shots'][0]['gen']['_take']['candidates'] if c['kept']][0]
+    assert 'camera_move' in k['healed'] and 'camera_move' not in k['smart'] and 'repair' in k['rungs']
+
+
+def test_tune_counts_a_healed_pin_as_a_hit(tmp_path, monkeypatch):
+    from vf import tune
+    hist = [('ep', f's{i}', 'pin', dict(seed=1, smart=[], healed=['camera_move'], rungs=['repair']), [], '')
+            for i in range(tune.MIN_PICKS)]
+    monkeypatch.setattr(tune, 'history', lambda sd: hist)
+    monkeypatch.setattr(tune, 'learn_takes', lambda sd: dict(words=[], reroll={}, takes=0))
+    p = tune.learn(str(tmp_path))
+    assert p['samples']['th_extra']['camera_move'] == [0, 0, tune.MIN_PICKS]   # hits, never false alarms
+    assert 'th_extra' not in p                                                  # nothing loosened
+
+
+def test_r0_logs_the_window_the_shot_uses(build):
+    spec, h, _, _ = build(['dip'], durs=dict(dip=0.5), ep_gen=ACT)
+    w = spec['shots'][0]['gen']['_take']['window']
+    trims = [e for e in h['decisions'] if e.get('mode') == 'act' and e['action'] == 'trim']
+    assert trims and all(e['result'].endswith(f'window starts at clip frame {w[0]}') for e in trims)
+
+
+def test_heal_json_mode_is_what_the_build_decided(build, monkeypatch):
+    monkeypatch.setenv('VF_HEAL', 'act')
+    _, h, _, _ = build(['pan'], ep_gen=dict(heal=dict(mode='report')))
+    assert h['mode'] == 'report' and not [e for e in h['decisions'] if e.get('mode') == 'act']
+
+
+def test_heal_setting_problems_are_named():
+    assert heal.problems('act') == [] and heal.problems(None) == [] and heal.problems(False) == []
+    assert heal.problems(dict(mode='act', deny=['lock', 'R2'], budget_s=5)) == []
+    got = heal.problems(dict(mode='acts', deny=['lockk'], budjet=1))
+    assert len(got) == 3 and "'acts'" in got[0] and "'lockk'" in got[1] and "'budjet'" in got[2]
+
+
+def test_lint_warns_about_heal_typos_and_an_undeclared_flicker_light():
+    from vf import lint as L
+    shot = dict(id='s1', dur=3.0, start=0, gen=dict(_image='/x/k.png', motion='steam rises', heal=dict(mode='acts'),
+                                                    light='flicker'))
+    spec = dict(style=None, series={'name': 't'}, gen=dict(heal='sometimes'), shots=[shot], dialogue=[], duration=3)
+    msgs = [(w, m) for _, w, m in L.lint(spec, ())]
+    assert any(w == 's1' and "'acts'" in m for w, m in msgs) and any(w == 'episode' and "'sometimes'" in m
+                                                                       for w, m in msgs)
+    assert any(w == 's1' and '`light: flicker`' in m for w, m in msgs)
+    shot['allow_dip'] = True
+    assert not any('`light: flicker`' in m for _, _, m in L.lint(spec, ()))
+
+
+def test_tier_budget_when_nothing_sets_one(monkeypatch):
+    from vf import hw
+    monkeypatch.delenv('VF_HEAL_BUDGET_S', raising=False)
+
+    class T:
+        name, budget_s = 'gpu24', 2700
+    monkeypatch.setattr(hw, 'tier', lambda spec=None, p=None: T)
+    assert heal.budget({}, True).total == 2700
+    assert heal.budget({}, False).total == 600            # a CPU build on a GPU tier: the fixed CPU budget
+    assert heal.budget(dict(gen=dict(heal=dict(budget_s=50))), True).total == 50
+
+
+def test_pick_of_an_unknown_shot_is_a_usage_error(tmp_path):
+    from vf.ui import UsageError
+    (tmp_path / 'episode.yaml').write_text('shots: [{id: s1, dur: 1}, {dur: 1}]\n')
+    for kind in ('clip', 'reject', 'keyframe'):
+        with pytest.raises(UsageError):
+            picks.main([str(tmp_path), kind, 'nosuch', '1'])
+    assert picks.main([str(tmp_path), 'keyframe', 'shot02', '1']) == 0   # a shot without an id is shotNN
+
+
+def test_window_terms_use_the_tuned_thresholds():
+    n = 30
+    luma = [50.0] * n
+    luma[20:23] = [38.0] * 3                      # a 24 % dip: over the default 18 %, under a tuned 30 %
+    extra = dict(ok=True, frames=n, luma=luma, energy=[1.0] * n)
+    assert 'luma_dip' in stages._heal_fr(extra, dict(allow_dip=False))
+    assert 'luma_dip' not in stages._heal_fr(extra, dict(allow_dip=False), dict(dip_drop=0.3))

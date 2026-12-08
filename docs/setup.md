@@ -31,7 +31,7 @@ talking shots, lip-sync and music need the GPU.
 | compositor in `vf build` | ⚠️ slow | NumPy instead of CUDA: ~110 s per 6 s shot vs ~1 s on the GPU (~19x slower) |
 | encoding in `vf build` / `vf cut` | ✅ | libx264 / libx265 when NVENC is missing (`VF_ENCODER`) |
 | voices (Chatterbox, Kokoro) | ⚠️ slow | CPU `tts` venv (Linux; on macOS the pinned CUDA torch wheels do not install) |
-| clips with `gen: {engine: fastwan}` | ⚠️ slow | CPU `gen` venv, ~2 min per 2 s clip at 480x832 on 4 threads with AMX; needs a still per shot (`image:`) |
+| clips with `gen: {engine: fastwan}` | ⚠️ slow | CPU `gen` venv, ~2.5 min per 2 s clip at 480x832 on 4 threads with AMX; needs a still per shot (`image:`) |
 | key frames, other clip engines (K6, LTX, Wan A14B), talking shots, lip-sync, music | ❌ | CUDA PyTorch models |
 
 The compositor falls back to NumPy by itself when CuPy cannot start; `VF_GPU=0` forces it. Measured on the

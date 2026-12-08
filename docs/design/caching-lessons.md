@@ -33,20 +33,28 @@ then has to generate the take again.
 
 ## C2. FastWan keyframe latent cache: measured, not built
 
-Measured on 2026-12-08 on this repo's CPU benchmark machine (Xeon, 4 threads with AMX, `gencpu` venv):
+Measured 2026-12-08 in the real worker on this repo's CPU machine (4 threads with AMX, `gencpu` venv). The worker was
+an instrumented copy of `vf/gen/fastwan_batch.py`, run on two 480x832, 57-frame jobs: the same keyframe, seeds 1 and
+1001, nothing else running.
 
-| Step | Time |
+| Step | Measured |
 |---|---|
-| Encode one 480x832 keyframe, full bf16 VAE | 5.3 s, 4.9 s warm |
-| Load the full VAE | 2.3 s, 0.7 s warm |
+| Keyframe VAE encode | 1.66 s, 1.53 s |
+| Full VAE load | 2.10 s cold, 0.83 s warm (once per batch) |
+| 3 denoising steps | 182 s, 156 s |
+| Tiny decode | 6.5 s |
+| Whole clip | 190.5 s, 163.9 s |
+| Peak RSS | 12.8 GB |
 
-A whole clip takes about 125 s (3 steps of about 40 s each, then the decode), so a cached cond would save about 5-7 s
-per re-roll: 4-5 %.
+What a cache would save:
+- A cached cond saves about 1.6 s per re-roll, under 1 % of a clip.
+- When every cond is cached and the decode is tiny, it also skips the VAE load: about 2 s per batch.
 
-Editing `vf/gen/fastwan_batch.py` changes the key of every fastwan clip, which is keyed by the normalised file text.
-Each cached clip would then be made once more, at about 2 min each, so a clip needs about 20 re-rolls to repay its
-own re-make. Not built. Revisit only if a change that re-keys the fastwan clips anyway is made: the cache can ride
-along then for free.
+Not worth the code. It would cost no re-renders: fastwan clip keys use the `FASTWAN_VERSION` string (vf/k6.py
+`_clip_key`), not the worker's source.
+
+An earlier standalone script measured 5.3 s per encode. It probably ran while a review build was using the same
+CPU, and it is superseded by the numbers above.
 
 ## L. Learning from past takes: part of `vf tune`
 

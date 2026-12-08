@@ -24,7 +24,7 @@ Shot doctor (docs/design/smart-harness.md section 6; level 'info' = a cost or qu
   flicker light           flicker / strobe / lightning without `allow_dip: true`: `vf check` BLOCKs the dip
   clip too short          less clip time than the engine's minimum useful clip (k6 skips 4 frames, then the window)
   last_image ignored      `last_image` on a k6-path engine that cannot pin an end frame
-  fastwan on CPU (info)   ~2 min per 2 s of clip without an NVIDIA GPU
+  fastwan on CPU (info)   ~2.5 min per 2 s of clip without an NVIDIA GPU
   face close-up (info)    a face close-up at the default K6 size: `hires: true` keeps the eyes and lips sharp
 `vf lint --rewrite` writes out/lint_rewrites.yaml: prompt rewrites from the fixed table REWRITES (never the episode).
 """
@@ -140,6 +140,9 @@ def _doctor_rules(spec, s, g, kfr, mot, sheet):
     if m and not (s.get('allow_dip') or s.get('allow_black')):   # vf check skips its dip gate on these (checks.py)
         out.append(('warn', sid, f'flicker light ("{m.group(0)}"): `vf check` BLOCKs brightness dips. If the flicker '
                                  'is intended, say `allow_dip: true` on the shot; else ask for steady light'))
+    elif g.get('light') == 'flicker' and not (s.get('allow_dip') or s.get('allow_black')):
+        out.append(('warn', sid, '`light: flicker`: heal leaves the flicker alone, but `vf check` BLOCKs brightness '
+                                 'dips unless the shot says `allow_dip: true`'))
     mg = dict(spec.get('gen') or {}, **g)   # episode/series gen defaults apply (as in _engine_rules)
     if profile_of(spec, mg) != 'k6':
         return out
@@ -159,11 +162,16 @@ def _doctor_rules(spec, s, g, kfr, mot, sheet):
         secs = min(5.0, float(g.get('seconds', clip)) + 0.5)   # stages._clip_frames: clip time + the QC tail
         if secs > 2.0 + 1e-6 and not _nvidia():
             out.append(('info', sid, f'fastwan on the CPU: a {secs:.1f} s clip takes about {secs:.0f} min '
-                                     '(~2 min per 2 s of clip)'))
+                                     '(~2.5 min per 2 s of clip)'))
     if E.size is None and not mg.get('hires') and re.search(FACE_CU, kfr) and re.search(FACE_WORDS, kfr):
         out.append(('info', sid, 'face close-up at the default size: `hires: true` keeps eyes and lips sharp '
                                  '(~3x the clip time)'))
     return out
+
+
+def _heal_problems(v):
+    from .heal import problems
+    return problems(v)
 
 
 def _lesson_rules(spec, sid, mot):
@@ -287,6 +295,7 @@ def lint(spec, formats=LAYOUT_FORMATS):
             out += _engine_rules(spec, s, g)
             out += _doctor_rules(spec, s, g, kfr, mot, sheet)
             out += _lesson_rules(spec, sid, mot)
+            out += [('warn', sid, m) for m in _heal_problems(g.get('heal'))]
             need = s['dur'] * float(g.get('speed', 1.0))
             if need > 5.0 + 1e-6:
                 out.append(('warn', sid, f'needs {need:.2f}s of clip but clips are 5 s: it will be slowed to '
@@ -309,6 +318,7 @@ def lint(spec, formats=LAYOUT_FORMATS):
             if '...' in v or v.strip() in ('Slow ambient motion only. No people.',):
                 out.append(('error', s['id'], f'gen.{k} is still the template placeholder ("{v[:60]}"): write the shot'))
                 break
+    out += [('warn', 'episode', m) for m in _heal_problems((spec.get('gen') or {}).get('heal'))]   # with series gen
     if not (spec.get('series') or {}):
         out.append(('warn', 'series', f'no series.yaml in {spec.get("series_dir")}: no cast, voices, intro or style '
                                       'defaults (vf new <series> <ep> scaffolds one episode; copy series/demo/series.yaml)'))

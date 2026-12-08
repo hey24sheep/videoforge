@@ -369,10 +369,11 @@ def _window(qc, need, job, bad=None, pin=None):
     return a
 
 
-def _heal_fr(extra, h):
-    """clipqc.heal_frames of a take; a declared dip (allow_dip, allow_black, flash, light: flicker) is no window term."""
+def _heal_fr(extra, h, th=None):
+    """clipqc.heal_frames of a take (th: the series' tuned thresholds, as verdict_extra uses); a declared dip
+    (allow_dip, allow_black, flash, light: flicker) is no window term."""
     from .clipqc import heal_frames
-    fr = heal_frames(extra)
+    fr = heal_frames(extra, th)
     if h.get('allow_dip'):
         fr.pop('luma_dip', None)
     return fr
@@ -399,7 +400,8 @@ def _heal_take(spec, s, take, notes, job, need, cfg, bud, hlog):
     h = _smart_hints(spec, s)
     k0 = int(h.get('skip_start') or 0)
     n = len(take['qc'].get('per_frame_bad') or [])
-    fr = _heal_fr(clipqc.measure_extra(take['out'], g.get('_image')), h)
+    th = tune.th_extra(spec)
+    fr = _heal_fr(clipqc.measure_extra(take['out'], g.get('_image')), h, th)
     terms = _heal_terms(fr, n)
     a = _window(take['qc'], need, job, terms)
     trimmed = {c for c, f in fr.items() if not any(a <= x < a + need for x in f)}
@@ -414,10 +416,6 @@ def _heal_take(spec, s, take, notes, job, need, cfg, bud, hlog):
     rec, applied = [], {}
     for x in skipped:
         hlog.act(s['id'], take['seed'], x)
-    for x in acts:
-        if x['rung'] == 'R0':
-            hlog.act(s['id'], take['seed'], x, f'window starts at clip frame {a}')
-            rec.append(dict(x, result='trimmed'))
     trim = any(x['rung'] == 'R0' for x in acts)   # the window terms are R0's: no trim, the window of report mode
     rep_acts = [x for x in acts if x['rung'] in ('R1', 'R2')]
     if rep_acts:
@@ -425,7 +423,7 @@ def _heal_take(spec, s, take, notes, job, need, cfg, bud, hlog):
         fixed = clipqc.heal_repair(take['out'], take['qc'], rep_acts, k0, heal.LOCK_CAP)
         base = clipqc.analyze(take['out'], hints)
         rep2 = clipqc.analyze(fixed, hints) if fixed != take['out'] else base
-        notes2 = clipqc.verdict_extra(clipqc.measure_extra(fixed, g.get('_image')), h, th=tune.th_extra(spec))
+        notes2 = clipqc.verdict_extra(clipqc.measure_extra(fixed, g.get('_image')), h, th=th)
         left = {x['cls'] for x in notes2} | ({'smear'} if clipqc.heal_smears(rep2) else set())
         gone = {x['cls'] for x in rep_acts} - left
         keep = fixed != take['out'] and gone and rep2.get('score', 99) <= base.get('score', 99) + 0.5 \
@@ -442,8 +440,16 @@ def _heal_take(spec, s, take, notes, job, need, cfg, bud, hlog):
                                if k in take['qc']})
             applied.update(repair=sorted({x['action'] for x in rep_acts}), k0=k0)
             take, notes = dict(take, out=fixed, qc=qc), notes2
-            fr = _heal_fr(clipqc.measure_extra(fixed, g.get('_image')), h)
+            fr = _heal_fr(clipqc.measure_extra(fixed, g.get('_image')), h, th)
             terms = _heal_terms(fr, len(qc.get('per_frame_bad') or []))
+    if trim:   # logged on the window the shot really uses: a kept repair re-picks it on the repaired clip
+        a = _window(take['qc'], need, job, terms)
+        for x in acts:
+            if x['rung'] == 'R0':
+                out = not any(a <= f < a + need for f in fr.get(x['cls'], ()))
+                res = 'trimmed' if out else 'not trimmed (no window avoids it)'
+                hlog.act(s['id'], take['seed'], x, f'{res}: window starts at clip frame {a}')
+                rec.append(dict(x, result=res))
     grade = None
     for x in acts:
         if x['rung'] == 'R3':
@@ -452,6 +458,37 @@ def _heal_take(spec, s, take, notes, job, need, cfg, bud, hlog):
             hlog.act(s['id'], take['seed'], x, 'at finishing')
             rec.append(dict(x, result='at finishing'))
     return take, notes, grade, terms if trim else None, rec, applied or None
+
+
+_HEAL_OK = ('trimmed', 'fixed', 'at finishing')
+
+
+def _replay_rec(applied, notes):
+    """heal records of a replayed pin: its repair actions and its grade (the grade answers colour_ref)."""
+    rec = [dict(action=a, result='fixed', cls=None) for a in applied.get('repair') or []]
+    if isinstance(applied.get('grade'), dict):
+        rec.append(dict(action='regrade', result='at finishing', cls='colour_ref'))
+    return rec
+
+
+def _healed_candidate(take, notes, rec):
+    """The kept take's candidate record after heal (vf tune reads it): `smart` = the classes still reported after
+    the heal, `healed` = the classes a successful rung answered, and those rungs added to `rungs`. Records only."""
+    from .heal import LADDER_OF
+    ok = [x for x in rec or [] if str(x.get('result', '')).startswith(_HEAL_OK)]
+    healed = sorted({x['cls'] for x in ok if x.get('cls')})
+    for c in take.get('candidates') or []:
+        if c.get('kept'):
+            if notes is not None:
+                c['smart'] = sorted({n['cls'] for n in notes} - set(healed))
+            if healed:
+                c['healed'] = healed
+            rungs = list(c.get('rungs') or [])
+            for x in ok:
+                r = LADDER_OF.get(x.get('action'))
+                if r and r not in rungs:
+                    rungs.append(r)
+            c['rungs'] = rungs
 
 
 def _heal_replay(spec, s, take, applied, log):
@@ -799,6 +836,7 @@ def generate(spec, formats, log=print, retries=None):
     missing = {}                       # shot index -> why its last clip could not be made
     judge_off = _judge_off()
     hlog = heal.Log(spec.get('root'), log)   # every ladder decision -> out/heal.json + one line (vf/heal.py)
+    hlog.mode = next((m for m in ('act', 'report', 'off') if any(x == m for x, _ in hset)), hlog.mode)
     if any(m == 'act' for m, _ in hset):
         hlog.mode = 'act'
     if judge_off and (spec.get('gen') or {}).get('judge', True):
@@ -930,10 +968,13 @@ def generate(spec, formats, log=print, retries=None):
                 g['_take']['heal'] = [{k: x[k] for k in ('action', 'rung', 'cls', 'result')} for x in rec]
             if applied:   # what vf cut keeps in the pin, so a pinned rebuild replays it (_heal_replay)
                 g['_take']['heal_applied'] = applied
+            _healed_candidate(g['_take'], notes, rec)
         elif isinstance((pins.get(s['id']) or {}).get('heal'), dict):   # a released healed take: replayed as is
             try:
                 b, grade = _heal_replay(spec, s, b, pins[s['id']]['heal'], log)
                 g['_take'].update(clip=b['out'], heal_applied=pins[s['id']]['heal'])
+                notes = _smart_notes(spec, s, b, lambda *a: None)   # the replayed clip's own notes
+                _healed_candidate(g['_take'], notes, _replay_rec(pins[s['id']]['heal'], notes))
             except Exception as e:
                 log(f"    {s['id']}: heal replay skipped ({type(e).__name__}: {e})")
             clip = b['out']

@@ -113,7 +113,7 @@ per shot).
 | Works on the CPU | Needs an NVIDIA GPU |
 |---|---|
 | `vf lint`, script tools, `vf gui`, title sequences (`vf.mograph`) | key frames (Z-Image, FLUX.2 Klein), talking shots, lip-sync |
-| AI clips with `gen: {engine: fastwan}` (FastWan2.2-TI2V-5B, animates the shot's `image:` or `keyframe:` still, ~2 min per 2 s clip at 480x832 on 4 threads with AMX) | the other clip engines (K6, LTX, Wan A14B) |
+| AI clips with `gen: {engine: fastwan}` (FastWan2.2-TI2V-5B, animates the shot's `image:` or `keyframe:` still, ~2.5 min per 2 s clip at 480x832 on 4 threads with AMX) | the other clip engines (K6, LTX, Wan A14B) |
 | compositing, captions, audio mix, `vf build`, `vf cut`, `vf check --no-sync` (slow) | music (ACE-Step), the Qwen3-VL judge |
 | voices (Chatterbox, Kokoro refs) in the `tts` venv, slowly (Linux; on macOS the pinned CUDA torch wheels do not install) | |
 

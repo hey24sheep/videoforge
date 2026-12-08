@@ -150,6 +150,31 @@ def candidates(root, shot):
     return list(t.get('candidates') or []) if isinstance(t, dict) else []
 
 
+def _shot_ids(root):
+    """Shot ids of the episode (as the spec names them: `shotNN` when a shot has no id), or None if unreadable."""
+    import yaml
+    try:
+        ep = yaml.safe_load(open(os.path.join(root, 'episode.yaml'), encoding='utf-8')) or {}
+        return [str(x.get('id', f'shot{i + 1:02d}')) for i, x in enumerate(ep.get('shots') or []) if isinstance(x, dict)]
+    except (OSError, yaml.YAMLError, AttributeError):
+        return None
+
+
+def _kept_heal(root, shot, pin):
+    """The act-mode heal (`heal_applied`) of the shot's kept take in out/clip_qc.json when the pin names that take
+    (same seed, and the same engine and clip inputs where both record them), else None."""
+    import json
+    try:
+        t = (json.load(open(os.path.join(root, 'out', 'clip_qc.json'), encoding='utf-8')) or {}).get(shot)
+    except (OSError, ValueError, AttributeError):
+        return None
+    if not isinstance(t, dict) or t.get('seed') != pin.get('seed') or not isinstance(t.get('heal_applied'), dict):
+        return None
+    if any(t.get(k) and pin.get(k) and t[k] != pin[k] for k in ('engine', 'fp')):
+        return None
+    return t['heal_applied']
+
+
 def _take_of(root, shot, val):
     """A clip/reject pick value -> the candidate: a recorded seed first, else the n-th candidate (1-based), else a bare
     seed (no build recorded it: the next build makes that seed; a warning lists the recorded candidates)."""
@@ -228,6 +253,11 @@ def main(argv):
         raise ui.UsageError('give a value or --clear, not both or neither (vf pick -h shows the options)')
     if (a.why and a.kind != 'reject') or (a.window and a.kind != 'clip'):
         raise ui.UsageError('--why goes with reject, --window with clip (vf pick -h shows the options)')
+    if a.kind in ('clip', 'reject', 'keyframe') and not a.clear:
+        ids = _shot_ids(root)
+        if ids and a.key not in ids:   # (an episode with no shots yet has nothing to check against)
+            raise ui.UsageError(f'no shot {a.key!r} in {os.path.join(root, "episode.yaml")} (shots: '
+                                + ', '.join(ids[:12]) + (' ...' if len(ids) > 12 else '') + ')')
     sect = dict(take='takes', keyframe='keyframes', clip='clips', reject='reject')[a.kind]
     val = a.value
     if a.kind in ('clip', 'reject') and val is not None:
@@ -235,6 +265,11 @@ def main(argv):
         if a.kind == 'clip':
             val = dict(seed=int(c['seed']), **({'engine': c['engine']} if c.get('engine') else {}),
                        **({'window': list(a.window)} if a.window else {}), **({'fp': c['fp']} if c.get('fp') else {}))
+            h = _kept_heal(root, a.key, val)
+            if h:   # the take you watched was healed in act mode: the pin replays that heal (as vf cut's pins do)
+                val['heal'] = h
+                ui.info(f'{a.key}: the build healed this take ({", ".join(h.get("repair") or []) or "grade"}); '
+                        'the pin keeps that heal')
         else:
             rows = section(root, 'reject').get(a.key)
             rows = [r for r in (rows if isinstance(rows, list) else [])

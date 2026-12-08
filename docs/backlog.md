@@ -65,8 +65,8 @@ Newest decisions at the top of each section. Move an item to "Done" with its com
 
 ## Ideas (not scheduled)
 
-- FastWan keyframe-latent cache (caching C2): measured at 4-5 % per re-roll, not worth re-making every cached
-  fastwan clip; add it only together with another change that re-keys those clips.
+- FastWan keyframe-latent cache (caching C2): measured in the real worker at ~1.6 s of a ~165-190 s clip (<1 %);
+  not built (docs/design/caching-lessons.md).
 - Partial regeneration (caching C3): re-make only the bad window of a take from the last good frame (Wan2.2
   `last_image`); prototype on the GPU PC first, no vf/ code until the seam is invisible.
 - Park the gen worker between jobs instead of stopping it (saves model reloads; needs a RAM-safety measurement).

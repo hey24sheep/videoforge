@@ -14,7 +14,7 @@ full Wan VAE: a little sharper, 75x slower on the CPU). VF_FASTWAN_THREADS sets 
 OMP_NUM_THREADS, the thermal guard's core cap under jobwatch, else all).
 The first run downloads the model (~23 GB) into VF_HF_HOME. Prompt encodings are cached (memo global tier, keyed by
 prompt, model and device): the 11 GB text encoder loads only for prompts not encoded before.
-Measured 2026-12-08 (Xeon, 4 threads with AMX, 15 GB RAM, no GPU): 480x832, 49 frames: 3 steps ~40 s each; decode
+Measured 2026-12-08 (Xeon, 4 threads with AMX, 15 GB RAM, no GPU): 480x832, 49 frames: 3 steps ~40-50 s each (~155 s a clip, re-measured the same day); decode
 5.2 s tiny, 388 s full VAE in bf16 (660 s in fp32; tiny vs full 27 dB PSNR, slightly softer, same clip QC); peak RSS
 ~3.6 GB (the weights are memory-mapped). Image-to-video keeps the keyframe as
 frame 0; the model grades the frames after it harder (measured: contrast x1.37, chroma x1.5 from frame 1 on), so

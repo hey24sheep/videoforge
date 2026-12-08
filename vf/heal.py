@@ -38,6 +38,28 @@ MAX_ACTIONS = 4                     # per shot (design section 3, rule 6)
 STRENGTH = 0.5                      # colour restore toward the keyframe (the k6._grade rule, a/b only)
 
 
+def problems(v):
+    """What is wrong with one `gen.heal` value (lint): an unknown mode or deny name is otherwise ignored silently."""
+    if v is None or v is False or isinstance(v, str) and v.strip().lower() in MODES:
+        return []
+    if isinstance(v, str):
+        return [f'heal mode {v!r} is not one of {", ".join(MODES)} (the build uses report)']
+    if not isinstance(v, dict):
+        return [f'heal {v!r} is not a mode or a mapping (mode, deny, budget_s)']
+    out = []
+    m = v.get('mode')
+    if m is not None and m is not False and not (isinstance(m, str) and m.strip().lower() in MODES):
+        out.append(f'heal mode {m!r} is not one of {", ".join(MODES)} (the build uses report)')
+    d = v.get('deny')
+    names = set(RUNGS) | set(RUNGS.values())
+    for x in ([d] if isinstance(d, str) else d if isinstance(d, (list, tuple)) else []):
+        if str(x) not in names:
+            out.append(f'heal deny {x!r} is not an action or rung ({", ".join(sorted(names))}): it denies nothing')
+    for k in set(v) - {'mode', 'deny', 'budget_s'}:
+        out.append(f'heal key {k!r} is not used (mode, deny, budget_s)')
+    return out
+
+
 def settings(spec, s, override=None):
     """(mode, cfg) of one shot. Mode: picks.yaml `heal:` override > `gen.heal.mode` (shot over episode/series) >
     VF_HEAL (the machine-wide default) > report. cfg: the merged gen.heal dict (budget_s, deny). override: picks `heal: {shot: ...}`
@@ -79,7 +101,8 @@ class Budget:
 
 
 def budget(spec, gpu):
-    """The build's heal budget: VF_HEAL_BUDGET_S (> 0) > episode/series gen.heal.budget_s > 900 s GPU / 600 s CPU."""
+    """The build's heal budget: VF_HEAL_BUDGET_S (> 0) > episode/series gen.heal.budget_s > this machine's tier
+    (vf/hw.py budget_s: cpu 600, gpu8 900, more on bigger cards) > 900 s GPU / 600 s CPU."""
     cfg = (spec.get('gen') or {}).get('heal')
     for v in (os.environ.get('VF_HEAL_BUDGET_S'), cfg.get('budget_s') if isinstance(cfg, dict) else None):
         try:
@@ -87,6 +110,13 @@ def budget(spec, gpu):
                 return Budget(float(v))
         except (TypeError, ValueError):
             pass
+    try:
+        from .hw import tier
+        t = tier(spec)
+        if (t.name == 'cpu') == (not gpu):   # the tier saw the same machine kind as this build
+            return Budget(float(t.budget_s))
+    except Exception:   # a failed probe or a bad VF_TIER: the fixed budget
+        pass
     return Budget(BUDGET_S['gpu' if gpu else 'cpu'])
 
 

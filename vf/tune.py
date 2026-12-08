@@ -358,9 +358,11 @@ def learn(series_dir):
     # 2) smart-check thresholds
     counts = {c: [0, 0, 0] for c in CLASS_TH}   # false alarm, miss, hit
     for ep, shot, kind, c, others, why in hist:
-        notes = set(c.get('smart') or [])
+        notes, healed = set(c.get('smart') or []), set(c.get('healed') or [])
         for cls in CLASS_TH:
-            if kind == 'pin' and cls in notes:
+            if kind == 'pin' and cls in healed:   # act-mode heal fixed what the check found: the check was right
+                counts[cls][2] += 1
+            elif kind == 'pin' and cls in notes:
                 counts[cls][0] += 1
             elif kind == 'reject' and cls in notes:
                 counts[cls][2] += 1

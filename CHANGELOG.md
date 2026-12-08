@@ -1,6 +1,15 @@
 # videoforge changelog
 
 ## Unreleased
+- `vf pick clip` of the take an act-mode build healed keeps that heal in the pin (the rebuild used to finish the
+  raw clip, losing the lock or grade).
+- Heal act mode: the kept take's candidate record says what heal fixed (`healed`, post-heal `smart`, heal rungs in
+  `rungs`), so `vf tune` counts a fixed defect as a hit, not a false alarm; heal.json logs the R0 trim on the window
+  the shot really uses; heal.json `mode` is what the build decided; the R0 window terms use the tuned thresholds.
+- The heal budget follows the machine tier (gpu12 1350 s ... gpu24 2700 s) when nothing sets one.
+- `vf lint` warns about an unknown `gen.heal` mode, deny name or key, and about `light: flicker` without
+  `allow_dip` (heal leaves it, `vf check` still BLOCKs the dip). `vf pick` of an unknown shot is a usage error.
+- FastWan speed in the docs corrected to the measured ~2.5 min per 2 s clip on 4 CPU threads (was ~2 min).
 - `vf keyframes` warns about a keyframe far off its scene's colour (the `vf check` keyframe_colour test) right
   after making the sheet, so it can be re-rolled before any clip is made.
 - `vf tune` also learns from every take the builds made (out/take_history.jsonl, no picks needed): prompt words
