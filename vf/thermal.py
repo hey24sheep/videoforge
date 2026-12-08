@@ -915,8 +915,8 @@ def main(argv=None):
                 print(f'  --   {k:5s}   n/a    no readable sensor' + (' (LibreHardwareMonitor web server gives RAM)'
                                                                        if k == 'ram' else ''))
         if not t and L['on']:
-            print('  no sensor reads: jobs started through jobwatch PAUSE until one does (fail closed), and GPU steps\n'
-                  '  wait for a cool reading. Fix: ' + ('run LibreHardwareMonitor with its web server on (port 8085), or\n'
+            print('  no sensor reads: builds and --detach jobs are refused at once (fail closed), and a running job\n'
+                  '  whose sensor stops reading pauses until it reads again. Fix: ' + ('run LibreHardwareMonitor with its web server on (port 8085), or\n'
                   '  turn the guard off on purpose' if os.name == 'nt' else 'no sensor reader on this OS yet; for CPU-only '
                   'work turn\n  the guard off on purpose') + ': vf config set VF_THERMAL 0 --force')
         if a.watch is None:

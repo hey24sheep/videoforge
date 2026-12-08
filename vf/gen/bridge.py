@@ -233,7 +233,10 @@ def _run_child(module, jobs, timeout, check, py=None):
         json.dump(jobs, f)
     results, rc = {}, None
     try:
-        p = subprocess.Popen([py or GEN_PY, '-m', f'vf.gen.{module}', path], cwd=ROOT, env=_env(), stdout=subprocess.PIPE,
+        # a module the warm worker serves runs imported (vf/gen/oneshot.py), so its memo keys match the warm worker's;
+        # the tts-venv modules (OTHER_PY) always run this way, as `python -m`, and keep their keys
+        cmd = [py, '-m', f'vf.gen.{module}', path] if py else [GEN_PY, '-m', 'vf.gen.oneshot', module, path]
+        p = subprocess.Popen(cmd, cwd=ROOT, env=_env(), stdout=subprocess.PIPE,
                              text=True, encoding='utf-8', errors='replace')
         # the old p.wait(timeout) only ran after stdout closed, so a hung child blocked the build forever
         import threading

@@ -120,7 +120,7 @@ What runs on the CPU, and how to set up CPU voices and `fastwan` AI clips:
 | 🧪 **Quality gates** | Smears, jitter, frozen or black frames, lip-sync offset, floating props, loudness and safe-area text. Bad takes are re-made. |
 | 🩹 **Self-healing builds** | Opt-in: small clip faults are fixed in place (stabilise, deflicker, regrade toward the key frame) within a time budget. |
 | 📈 **Learns from your picks** | Keep or reject takes with `vf pick`; `vf tune` adjusts the checks to your taste, `vf plan` estimates time per shot. |
-| ⚡ **Cached everywhere** | AI material is made once; editing one shot re-renders only that shot. Released takes are pinned, so a re-release never changes. |
+| ⚡ **Cached everywhere** | AI material is made once; editing one shot re-renders only that shot. `vf cut` pins the released AI clip takes, so a later QC or heal change cannot alter them. |
 | 🎞️ **Title sequences** | 3D photo-card intros and outros with titles and a production card, CPU only. |
 | ⚖️ **Judges** | Open-model judges for scripts, dialogue, music, clips and stills, plus blind critic rubrics. |
 | 🔌 **MCP server** | Any AI agent (Claude Code, Claude Desktop, ...) can write, render, check and judge videos through 30 tools. |

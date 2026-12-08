@@ -122,19 +122,42 @@ def test_ffmpeg_minimum_is_the_same_in_docs_and_vf_setup():
     assert set().union(*said.values()) == {'6.1'}, said
 
 
-def test_a_module_run_with_dash_m_keys_like_its_import():
-    """VF_GEN_PERSIST=0 runs `python -m vf.gen.video jobs.json`: its memo keys must equal the warm worker's"""
+def test_one_shot_worker_keys_like_the_warm_worker(tmp_path, monkeypatch):
+    """VF_GEN_PERSIST=0: a module the warm worker serves runs through vf/gen/oneshot.py, imported under its real name,
+    so its memo keys equal the warm worker's; a tts-venv module (OTHER_PY) keeps its `python -m` launch and keys"""
     import json, subprocess
-    from vf.memo import key_for
-    import importlib.util
+    from vf.gen import bridge
+    seen = []
+
+    class P:
+        def __init__(self, cmd, **kw):
+            seen.append(cmd)
+            self.stdout = iter(())
+        def wait(self, timeout=None):
+            return 0
+    monkeypatch.setattr(bridge.subprocess, 'Popen', P)
+    bridge._run_child('video', [], 5, False)
+    bridge._run_child('tts', [], 5, False, py='tts-python')
+    assert seen[0][1:4] == ['-m', 'vf.gen.oneshot', 'video'] and seen[1][:3] == ['tts-python', '-m', 'vf.gen.tts']
+    monkeypatch.undo()   # the real subprocess again
+    # the shim really imports the module: a memoised function keys as it does in an importing process
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    spec = importlib.util.spec_from_file_location('tests.memo_main_fixture',
-                                                  os.path.join(root, 'tests', 'memo_main_fixture.py'))
-    fx = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = fx
-    spec.loader.exec_module(fx)
-    fn = getattr(fx.clip, '__wrapped__', fx.clip)
-    out = subprocess.run([sys.executable, '-m', 'tests.memo_main_fixture'], cwd=root, capture_output=True, text=True,
-                         env=dict(os.environ, PYTHONPATH=root), timeout=120)
+    (tmp_path / 'oneshotprobe').mkdir()
+    (tmp_path / 'oneshotprobe' / '__init__.py').write_text('')
+    mod = tmp_path / 'oneshotprobe' / 'm.py'
+    mod.write_text("import json\nfrom vf.memo import memo, key_for\n\n@memo('global', version='p1')\n"
+                   "def clip(image, seed=0):\n    return [image, seed]\n\n"
+                   "def run_jobs(jobs, emit=None):\n"
+                   "    print(json.dumps(dict(i=0, key=key_for(getattr(clip, '__wrapped__', clip), ('a.png',), {}))))\n")
+    jobs = tmp_path / 'jobs.json'
+    jobs.write_text('[]')
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join([root, str(tmp_path)]))
+    out = subprocess.run([sys.executable, '-m', 'vf.gen.oneshot', 'oneshotprobe.m', str(jobs)], cwd=root,
+                         capture_output=True, text=True, env=env, timeout=120)
     assert out.returncode == 0, out.stderr
-    assert json.loads(out.stdout.strip().splitlines()[-1]) == key_for(fn, ('a.png', 'p'), {'seed': 1})
+    import importlib
+    monkeypatch.syspath_prepend(str(tmp_path))
+    probe = importlib.import_module('oneshotprobe.m')
+    from vf.memo import key_for
+    assert json.loads(out.stdout.strip().splitlines()[-1])['key'] == key_for(getattr(probe.clip, '__wrapped__', probe.clip), ('a.png',), {})
+

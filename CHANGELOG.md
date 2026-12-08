@@ -1,9 +1,10 @@
 # videoforge changelog
 
 ## Unreleased
-- The one-shot gen worker (`VF_GEN_PERSIST=0`, `python -m vf.gen.video`) keys its cache under the module's real
-  name instead of `__main__`: it reuses the clips, key frames and prompt embeddings the warm worker made, and a
-  released `fast` / `quality` take still matches its pin.
+- The one-shot gen worker (`VF_GEN_PERSIST=0`) runs a module the warm worker serves through `vf/gen/oneshot.py`,
+  imported under its real name, so it reuses the clips, key frames and prompt embeddings the warm worker cached
+  (run as `python -m vf.gen.video` it keyed them under `__main__` and made them again), and a released `fast` /
+  `quality` take still matches its pin. The voice worker keeps its launch and its cache keys.
 - README rewritten for reading order: a shorter quickstart (CPU install details moved to docs/setup.md), the smart
   harness in the feature list, styles and timings further down. Stale facts fixed: CPU demo times, the MCP
   `make_video` prompt (it takes no format argument), and missing engine timings (hires K6, Wan2.2, FastWan on CPU).
