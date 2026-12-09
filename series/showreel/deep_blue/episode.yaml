@@ -54,4 +54,4 @@ shots:
       plankton light drift
   layers:
   - {type: text, text: DEEP BLUE, font: title, size: 0.11, y: 0.42, at: 0.9, anim: fade, in: 1.0, color: '#c9fff4',
-     style: fog}
+     soft: 0.04}
