@@ -1,0 +1,58 @@
+# Sample 5/6 - "Small world": hyper-real macro nature. Every frame comes out of videoforge: text-to-video footage
+# (`gen: {engine: fastwan}`, runs on a CPU) in the `realistic_scenic` style profile, plus the compositor's camera
+# moves, grade, titles, voice, captions, synth score and mix.
+#   vf build series/showreel/small_world --formats yt
+title: Small world
+fps: 30
+style: realistic_scenic
+gen: {retries: 0}
+look: {exposure: 1.05, bloom: 0.5, bloom_threshold: 0.75, vignette: 0.35, grain: 0.012, split: 0.1,
+       shadows: '#1b2a1a', highlights: '#ffe2b0', saturation: 1.05}
+fonts: {title: InterDisplay-Black.otf, caption: InterDisplay-Bold.otf, body: InterDisplay-Medium.otf}
+voices:
+  narrator: {ref: "kokoro:bm_lewis"}
+dialogue:
+- {who: narrator, at: 0.5, text: Look closer., fx: null}
+- {who: narrator, at: 3.6, text: Every garden hides a whole world., fx: null}
+- {who: narrator, at: 7.3, text: Most of life happens down here., fx: null}
+audio:
+  lufs: -16
+  # documentary minimalism: a slow shimmering arpeggio in D major, no drums (synth:arp kick=0)
+  music: {src: "synth:arp?dur=10.5&bpm=84&beats=4&kick=0&chords=D3,F#3,A3;B2,D3,F#3;G2,B2,D3;A2,C#3,E3", gain_db: -4,
+          duck_db: -6, fade_in: 0.6, fade_out: 1.2}
+  sfx:
+  - {src: "synth:pluck?dur=4&tone=1&room=0.8&notes=D6@0;A6@0.5", at: 7.0, gain_db: -14}
+shots:
+- id: dew
+  dur: 3.3
+  camera: {move: push_in, amount: 0.05, ease: io}
+  gen:
+    engine: fastwan
+    seed: 61
+    motion: >-
+      extreme macro photograph of a single round dewdrop on a bright green leaf at sunrise, the drop trembles, a
+      tiny rainbow glints inside it, golden backlight, soft bokeh background
+- id: bee
+  dur: 3.7
+  transition: {type: fade, dur: 0.4}
+  camera: {move: truck_right, amount: 0.04, ease: io}
+  gen:
+    engine: fastwan
+    seed: 62
+    motion: >-
+      macro photograph of a fuzzy honeybee on a sunflower, golden pollen dusts its body, its wings flutter, the
+      yellow petals sway in a soft breeze, warm sunlight
+- id: title
+  dur: 3.0
+  transition: {type: fade, dur: 0.4}
+  camera: {move: pull_out, amount: 0.05, ease: out}
+  gen:
+    engine: fastwan
+    seed: 63
+    motion: >-
+      macro photograph of a blue dragonfly resting on a reed at golden hour, sunlight sparkles on its clear wings,
+      the reed sways gently, the background is soft golden bokeh
+  layers:
+  - {type: text, text: SMALL WORLD, font: title, size: 0.1, y: 0.2, at: 0.4, anim: fade, in: 0.8, color: '#fff6e4',
+     soft: 0.03}
+  - {type: text, text: made with videoforge, font: body, size: 0.03, y: 0.3, at: 1.0, anim: fade, color: '#fff6e4'}
