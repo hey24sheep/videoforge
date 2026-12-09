@@ -44,6 +44,7 @@ a synthesized score and the mix. Each one uses a different style profile, script
 <tr>
 <td align="center" width="33%"><a href="docs/media/samples/ink_rain.mp4"><img src="docs/media/samples/ink_rain.webp" width="100%" alt="Ink and rain: ink wash style sample"></a><br><b>Ink &amp; rain</b><br><sub>style <code>ink_wash</code> · voices <code>af_sky</code> + <code>bm_fable</code> · music koto<br>▶ <a href="docs/media/samples/ink_rain.mp4">watch with sound</a> · <a href="series/showreel/ink_rain/episode.yaml">episode.yaml</a></sub></td>
 <td align="center" width="33%"><a href="docs/media/samples/deep_blue.mp4"><img src="docs/media/samples/deep_blue.webp" width="100%" alt="Deep blue: realistic style sample"></a><br><b>Deep blue</b><br><sub>style <code>realistic</code> · voices <code>bm_george</code> + <code>am_michael</code> (radio) · music dark pad<br>▶ <a href="docs/media/samples/deep_blue.mp4">watch with sound</a> · <a href="series/showreel/deep_blue/episode.yaml">episode.yaml</a></sub></td>
+<td align="center" width="33%"><a href="docs/media/samples/neon_market.mp4"><img src="docs/media/samples/neon_market.webp" width="100%" alt="Neon night market: cyberpunk style sample"></a><br><b>Neon night market</b><br><sub>style <code>cyberpunk</code> · voices <code>am_onyx</code> + <code>af_heart</code> · music synthwave<br>▶ <a href="docs/media/samples/neon_market.mp4">watch with sound</a> · <a href="series/showreel/neon_market/episode.yaml">episode.yaml</a></sub></td>
 </tr>
 </table>
 
