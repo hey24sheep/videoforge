@@ -29,14 +29,6 @@ For creators who make AI video series. No paid APIs, no accounts, no uploads.
 
 </div>
 
----
-
-**videoforge is a free, open-source AI video production pipeline.** It turns a written script into finished,
-platform-ready video episodes (YouTube 16:9 at 1080p or 4K, and Shorts / Reels / TikTok 9:16) on your own computer,
-with open-weight models for voices, key frames, AI video clips, lip-sync and music. It runs on an NVIDIA GPU with
-8 GB of VRAM, or on the CPU alone (slower). It is a command-line tool (`vf`) with a browser GUI and an MCP server for
-AI agents, written in Python and licensed Apache-2.0. No paid APIs, no accounts, no cloud uploads.
-
 ## 🎬 What it can do: style samples
 
 Each sample is about 10 s at 1080p, made end to end by videoforge with `vf build <episode> --formats yt`, on a CPU,
@@ -50,6 +42,14 @@ a synthesized score and the mix. Each one uses a different style profile, script
 <td align="center" width="33%"><a href="docs/media/samples/insert_coin.mp4"><img src="docs/media/samples/insert_coin.webp" width="100%" alt="Insert coin: pixel style sample"></a><br><b>Insert coin</b><br><sub>style <code>pixel</code> · voice <code>am_puck</code><br>▶ <a href="docs/media/samples/insert_coin.mp4">watch with sound</a> · <a href="series/showreel/insert_coin/episode.yaml">episode.yaml</a></sub></td>
 </tr>
 </table>
+
+---
+
+**videoforge is a free, open-source AI video production pipeline.** It turns a written script into finished,
+platform-ready video episodes (YouTube 16:9 at 1080p or 4K, and Shorts / Reels / TikTok 9:16) on your own computer,
+with open-weight models for voices, key frames, AI video clips, lip-sync and music. It runs on an NVIDIA GPU with
+8 GB of VRAM, or on the CPU alone (slower). It is a command-line tool (`vf`) with a browser GUI and an MCP server for
+AI agents, written in Python and licensed Apache-2.0. No paid APIs, no accounts, no cloud uploads.
 
 ## ⚡ Quickstart
 
