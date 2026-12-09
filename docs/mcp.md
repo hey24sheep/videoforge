@@ -16,6 +16,8 @@ py -3.12 -m pip install -e ".[mcp]"      # adds the MCP SDK and the `vf-mcp` com
 - **Remote agent:** `python -m vf.mcp_server --http 8766` serves streamable HTTP on 127.0.0.1; expose it through
   your own tunnel and auth.
 
+Every tool with its parameters: [MCP tool reference](mcp-tools.md).
+
 | Group | Tools |
 |---|---|
 | discover | `doctor`, `list_styles`, `list_formats`, `list_series`, `read_file` |

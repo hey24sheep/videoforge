@@ -178,6 +178,8 @@ so a crash in one model never takes the build down.
 
 ## 🛠️ Commands
 
+Full options for every command: [CLI reference](docs/cli.md) (or `vf help <command>`).
+
 `<ep>` is an episode folder such as `series/demo/ep01` (or its `episode.yaml`). Every render command needs
 `--formats`: `yt` (1920x1080), `short` (1080x1920), `yt4k` (3840x2160), or a list such as `yt,short`.
 
@@ -245,6 +247,8 @@ so a crash in one model never takes the build down.
 | ⚙️ | [Setup](docs/setup.md) | install in detail, every setting, CPU-only machines, the thermal guard |
 | 🗺️ | [Workflow](docs/workflow.md) | the ordered path from script to delivered video, with every gate |
 | 📖 | [Reference](docs/reference.md) | episode fields, cast lock, camera, caching, quality gates, models and licences |
+| ⌨️ | [CLI reference](docs/cli.md) | every `vf` command, sub-command and option (generated from `--help`) |
+| 🧰 | [MCP tool reference](docs/mcp-tools.md) | every MCP tool and its parameters (generated from the server) |
 | ⏱️ | [Benchmarks](docs/benchmarks.md) | measured speeds; `python tools/bench.py` measures your machine |
 | 🧪 | [Lab notes](docs/lab-notes/) · [Changelog](CHANGELOG.md) | dated measurements, design history, changes by version |
 

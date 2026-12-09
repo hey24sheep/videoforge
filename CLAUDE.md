@@ -112,7 +112,8 @@ Put your own rules (house style, private series, machine paths) in `CLAUDE.local
 - Exit codes: 0 ok, 1 a gate failed or an internal error, 2 a usage problem (`ui.UsageError`: one `FAIL` line + hint).
   Tracebacks only inside jobwatch jobs (`VF_JOB=1`) or with `VF_DEBUG=1`.
 - `vf run` stops after keyframes unless `--until cut`; text encoders load only with `--allow-encode`.
-- The command table is `vf/ui.py` GROUPS; add a new command there. Progress lines are parsed by `vf/progress.py` only.
+- The command table is `vf/ui.py` GROUPS; add a new command there. After changing a command, option or MCP tool, run `python tools/gen_docs.py`
+  (docs/cli.md, docs/mcp-tools.md; tests/test_docs_generated.py fails when they fall behind). Progress lines are parsed by `vf/progress.py` only.
 - `vf gui` runs the CLI commands, never its own pipeline code. MCP (`vf/mcp_server.py`): `formats` required,
   `allow_encode` off, one GPU job at a time.
 - `vf config set` refuses unknown names, bad values and looser thermal limits without `--force`.
