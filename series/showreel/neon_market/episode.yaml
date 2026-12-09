@@ -31,8 +31,8 @@ shots:
     engine: fastwan
     seed: 24
     motion: >-
-      an empty narrow night market street in the rain after closing, shutters half open, steam rises from noodle stalls, rows of blank paper lanterns sway in
-      the wind, puddles reflect magenta and cyan neon, raindrops splash
+      close view of a cluster of glowing red paper lanterns hanging over a noodle stall counter in the rain, steam rises
+      from a big pot, raindrops drip from the lantern tassels, magenta and cyan neon glow behind
   layers:
   - {type: rain, intensity: 0.5, opacity: 0.25, angle: 12, color: '#b9c8ff'}
 - id: stall
@@ -55,8 +55,8 @@ shots:
     engine: fastwan
     seed: 26
     motion: >-
-      empty wet rooftops of a neon megacity at night seen from far away, haze drifts between towers, glowing neon tubes and lit windows, rain
-      falls through the light
+      a tall neon skyscraper tower wrapped in glowing cyan and magenta light tubes rising over wet rooftops at night,
+      haze drifts between the towers, rain falls through the light
   layers:
   - {type: rain, intensity: 0.6, opacity: 0.28, angle: 12, color: '#b9c8ff', seed: 3}
   - {type: solid, color: '#05030f', opacity: [[0, 0.0], [0.5, 0.55]]}
