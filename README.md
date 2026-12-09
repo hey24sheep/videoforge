@@ -41,6 +41,9 @@ a synthesized score and the mix. Each one uses a different style profile, script
 <td align="center" width="33%"><a href="docs/media/samples/paper_fox.mp4"><img src="docs/media/samples/paper_fox.webp" width="100%" alt="The paper fox: papercraft style sample"></a><br><b>The paper fox</b><br><sub>style <code>papercraft</code> · voice <code>bf_isabella</code> · music music box<br>▶ <a href="docs/media/samples/paper_fox.mp4">watch with sound</a> · <a href="series/showreel/paper_fox/episode.yaml">episode.yaml</a></sub></td>
 <td align="center" width="33%"><a href="docs/media/samples/insert_coin.mp4"><img src="docs/media/samples/insert_coin.webp" width="100%" alt="Insert coin: pixel style sample"></a><br><b>Insert coin</b><br><sub>style <code>pixel</code> · voice <code>am_puck</code> · music 8-bit chiptune<br>▶ <a href="docs/media/samples/insert_coin.mp4">watch with sound</a> · <a href="series/showreel/insert_coin/episode.yaml">episode.yaml</a></sub></td>
 </tr>
+<tr>
+<td align="center" width="33%"><a href="docs/media/samples/ink_rain.mp4"><img src="docs/media/samples/ink_rain.webp" width="100%" alt="Ink and rain: ink wash style sample"></a><br><b>Ink &amp; rain</b><br><sub>style <code>ink_wash</code> · voices <code>af_sky</code> + <code>bm_fable</code> · music koto<br>▶ <a href="docs/media/samples/ink_rain.mp4">watch with sound</a> · <a href="series/showreel/ink_rain/episode.yaml">episode.yaml</a></sub></td>
+</tr>
 </table>
 
 ---
