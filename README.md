@@ -23,7 +23,7 @@ For creators who make AI video series. No paid APIs, no accounts, no uploads.
 
 <br>
 
-**[⚡ Quickstart](#-quickstart)** · **[🖥️ GPU or CPU](#gpu-or-cpu-what-runs-where)** · **[✨ Features](#-features)** ·
+**[🌐 Website](https://hey24sheep.com/videoforge)** · **[⚡ Quickstart](#-quickstart)** · **[🖥️ GPU or CPU](#gpu-or-cpu-what-runs-where)** · **[✨ Features](#-features)** ·
 **[🛠️ Commands](#️-commands)** · **[📚 Docs](#-docs)** · **[🎨 Styles](#-styles-and-formats)** ·
 **[🎬 Samples](#-what-it-can-do-style-samples)** · **[💧 Watermark](#-watermark)** · **[📜 License](#-license-and-notice)**
 
@@ -33,7 +33,8 @@ For creators who make AI video series. No paid APIs, no accounts, no uploads.
 
 Each sample is about 10 s at 1080p, made end to end by videoforge with `vf build <episode> --formats yt`, on a CPU,
 with no GPU: text-to-video footage from the `fastwan` engine, camera moves, grade, titles, captions, a Kokoro voice,
-a synthesized score and the mix. Each one uses a different style profile, script and voice. Click a preview to watch it.
+a synthesized score and the mix. Each one uses a different style profile, script and voice. Click a preview to watch it, or watch them all on the
+[videoforge website](https://hey24sheep.com/videoforge).
 
 <table>
 <tr>
