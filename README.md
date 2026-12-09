@@ -25,7 +25,7 @@ For creators who make AI video series. No paid APIs, no accounts, no uploads.
 
 **[⚡ Quickstart](#-quickstart)** · **[🖥️ GPU or CPU](#gpu-or-cpu-what-runs-where)** · **[✨ Features](#-features)** ·
 **[🛠️ Commands](#️-commands)** · **[📚 Docs](#-docs)** · **[🎨 Styles](#-styles-and-formats)** ·
-**[💧 Watermark](#-watermark)** · **[📜 License](#-license-and-notice)**
+**[🎬 Samples](#-what-it-can-do-style-samples)** · **[💧 Watermark](#-watermark)** · **[📜 License](#-license-and-notice)**
 
 </div>
 
@@ -36,6 +36,20 @@ platform-ready video episodes (YouTube 16:9 at 1080p or 4K, and Shorts / Reels /
 with open-weight models for voices, key frames, AI video clips, lip-sync and music. It runs on an NVIDIA GPU with
 8 GB of VRAM, or on the CPU alone (slower). It is a command-line tool (`vf`) with a browser GUI and an MCP server for
 AI agents, written in Python and licensed Apache-2.0. No paid APIs, no accounts, no cloud uploads.
+
+## 🎬 What it can do: style samples
+
+Each sample is about 10 s at 1080p, made end to end by videoforge with `vf build <episode> --formats yt`, on a CPU,
+with no GPU: text-to-video footage from the `fastwan` engine, camera moves, grade, titles, captions, a Kokoro voice,
+a synthesized score and the mix. Each one uses a different style profile, script and voice. Click a preview to watch it.
+
+<table>
+<tr>
+<td align="center" width="33%"><a href="docs/media/samples/script_to_film.mp4"><img src="docs/media/samples/script_to_film.webp" width="100%" alt="Script to film: isometric style sample"></a><br><b>Script to film</b><br><sub>style <code>isometric</code> · voice <code>bf_emma</code><br>▶ <a href="docs/media/samples/script_to_film.mp4">watch with sound</a> · <a href="series/showreel/script_to_film/episode.yaml">episode.yaml</a></sub></td>
+<td align="center" width="33%"><a href="docs/media/samples/paper_fox.mp4"><img src="docs/media/samples/paper_fox.webp" width="100%" alt="The paper fox: papercraft style sample"></a><br><b>The paper fox</b><br><sub>style <code>papercraft</code> · voice <code>bf_isabella</code><br>▶ <a href="docs/media/samples/paper_fox.mp4">watch with sound</a> · <a href="series/showreel/paper_fox/episode.yaml">episode.yaml</a></sub></td>
+<td align="center" width="33%"><a href="docs/media/samples/insert_coin.mp4"><img src="docs/media/samples/insert_coin.webp" width="100%" alt="Insert coin: pixel style sample"></a><br><b>Insert coin</b><br><sub>style <code>pixel</code> · voice <code>am_puck</code><br>▶ <a href="docs/media/samples/insert_coin.mp4">watch with sound</a> · <a href="series/showreel/insert_coin/episode.yaml">episode.yaml</a></sub></td>
+</tr>
+</table>
 
 ## ⚡ Quickstart
 
