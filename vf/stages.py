@@ -283,7 +283,7 @@ def _video_jobs(spec, shots, formats):
         job = dict(image=os.path.abspath(img) if img else '',
                    # motion prompts follow the EPISODE style; `motion_style` (opt-in) overrides it per shot, e.g. a
                    # trailer reusing another episode's shots must wrap them in that episode's style (same cache key)
-                   prompt=_wrap(spec, g.get('motion', g.get('keyframe', '')), kind='motion',
+                   prompt=_wrap(spec, g.get('motion', g.get('keyframe', '')), kind='motion' if img else 't2v',
                                 **({'g': {'style': g['motion_style']}} if g.get('motion_style') else {})),
                    seed=int(g.get('seed', 1)), frames=_clip_frames(s, fps), width=W, height=H, profile=prof)
         if g.get('steps'):

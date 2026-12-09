@@ -3,6 +3,8 @@
 #   prompt_prefix / prompt_suffix  wrapped around every KEYFRAME (still image) prompt
 #   motion_prefix / motion_suffix  wrapped around every MOTION (image-to-video) prompt; the default suffix asks for
 #                                  a steady camera: camera moves are made by the compositor (vf/camera.py)
+#   t2v_prefix / t2v_suffix        text-to-video shots (no keyframe, e.g. `engine: fastwan`): default prompt_prefix
+#                                  and a neutral motion phrase. Name no person here: an empty scene gets one drawn in
 #   camera                         default virtual camera for every shot (move, amount, handheld, blur, parallax)
 #   negative                       used by models that run with CFG > 1 (4-step distilled video runs at CFG 1:
 #                                  then say it positively in the prompt instead - see director.md)
@@ -71,6 +73,7 @@ comic:
 realistic:
   name: "Hyper-Realistic / Cinematic Live Action (physics weight, anamorphic)"
   prompt_prefix: "cinematic live-action film still, physically based lighting, anamorphic lens, shallow depth of field, real-world physics and weight, natural skin texture, "
+  t2v_prefix: "cinematic live-action footage, physically based lighting, anamorphic lens, shallow depth of field, real-world physics and weight, "
   prompt_suffix: ", consistent wardrobe and face, stable anatomy, motivated camera move, subtle film grain"
   negative: "cgi, plastic skin, deformed hands, extra fingers, warped face, flicker, oversharpened, watermark, text"
   look: {bloom: 0.35, vignette: 0.3, grain: 0, shadows: '#132430', highlights: '#ffe0c4', saturation: 0.92}
@@ -100,6 +103,7 @@ clay3d:
 isometric:
   name: "Isometric / Diorama (45-degree tilt-shift miniature)"
   prompt_prefix: "isometric miniature diorama, 45 degree fixed overhead view, tilt-shift lens blur at top and bottom, tiny detailed figures, toy-like materials, "
+  t2v_prefix: "isometric miniature diorama, 45 degree fixed overhead view, tilt-shift lens blur at top and bottom, toy-like materials, "
   prompt_suffix: ", locked camera angle, consistent scale, crisp miniature detail"
   negative: "perspective distortion, camera roll, extreme close-up, blurry centre, flicker, watermark"
   look: {bloom: 0.25, vignette: 0.35, grain: 0, saturation: 1.12}
@@ -127,6 +131,7 @@ ink_wash:
 papercraft:
   name: "2.5D Papercraft Diorama / Stop-Motion (layered paper cutouts, crisp shadow depth)"
   prompt_prefix: "handcrafted 2.5D papercraft stop-motion diorama, layered cut paper planes, visible paper fibre and fold creases, crisp cast shadows between layers, practical miniature lighting, rigid paper figures with hinged joints, "
+  t2v_prefix: "handcrafted 2.5D papercraft stop-motion diorama, layered cut paper planes, visible paper fibre and fold creases, crisp cast shadows between layers, practical miniature lighting, "
   prompt_suffix: ", clean razor-cut paper edges, rigid non-deforming paper limbs, consistent colour cardstock, stable layer depth, stop-motion timing"
   negative: "melting, rubbery limbs, smooth cgi, photoreal skin, motion smear, noise, flicker, watermark, text"
   look: {bloom: 0.25, vignette: 0.3, grain: 0, shadows: '#1b1410', highlights: '#ffe6c8', saturation: 1.0}

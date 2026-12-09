@@ -42,12 +42,20 @@ def shot_style(spec_style, g):
 
 def wrap_prompt(style, text, characters=None, kind='keyframe'):
     """Style prefix + prompt (with `{name}` replaced by the series character sheet, verbatim) + style suffix.
-    kind='keyframe' uses prompt_prefix/suffix (a still: lighting, lens, set dressing). kind='motion' uses
+    kind='keyframe' uses prompt_prefix/suffix (a still: lighting, lens, set dressing). kind='t2v' (text-to-video, no
+    keyframe) uses prompt_prefix + t2v_suffix (a style may set t2v_prefix / t2v_suffix). kind='motion' uses
     motion_prefix/suffix (how things move: steady camera, physical motion) so still-only words ("cinema still",
     "rain-slick asphalt") don't leak into indoor or motion prompts; falls back to a neutral motion wrapper."""
     chars = characters or {}
+    named = any(m in chars for m in re.findall(r'\{(\w+)\}', text))
     text = re.sub(r'\{(\w+)\}', lambda m: str(chars.get(m.group(1), m.group(0))).strip(), text)
     st = style or {}
+    if kind == 't2v':   # text-to-video: no keyframe, so the prompt is the whole scene. The style's look (its keyframe
+        # prefix) and a motion phrase that names no camera rig and no person: the image-to-video suffix ("steady on a
+        # tripod ... wardrobe, anatomy, lips") made the model draw a tripod and a person into empty scenes
+        pre = st.get('t2v_prefix', st.get('prompt_prefix', ''))
+        suf = st.get('t2v_suffix', ', a fixed still view, natural physically plausible motion')
+        return f"{pre}{text}{suf}" + (', consistent identity and wardrobe, stable anatomy' if named else '')
     if kind == 'motion':
         pre = st.get('motion_prefix', 'cinematic live-action footage, ')
         suf = st.get('motion_suffix', ', steady locked-off camera, natural physically plausible motion, '

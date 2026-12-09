@@ -1,6 +1,11 @@
 # videoforge changelog
 
 ## Unreleased
+- Text-to-video shots (`engine: fastwan` with no keyframe) are prompted with the style's look (`t2v_prefix`, else
+  `prompt_prefix`) and a neutral motion phrase. They got the image-to-video wrapper ("cinematic live-action
+  footage ... steady on a tripod, consistent identity and wardrobe, stable anatomy, lips closed"), which drew tripods
+  and people into empty scenes and dropped the style's look. The realistic, isometric and papercraft styles get a
+  `t2v_prefix` that names no figures. Text-to-video clips are made again once; image-to-video prompts are unchanged.
 - `gen: {engine: fastwan}` is text-to-video too: a shot with a `motion:` prompt and no `image:` / `keyframe:` makes its
   clip from the prompt alone (the clip's first frame then stands in for the keyframe in QC, heal and archive), so a
   machine without a GPU makes AI footage end to end. `vf lint` reads such a prompt as the scene (steam from the stall

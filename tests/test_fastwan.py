@@ -339,3 +339,21 @@ def test_lint_reads_a_text_to_video_prompt_as_the_scene(tmp_path):
         return [m for lvl, w, m in lint(S.load(str(ep / "episode.yaml"))) if lvl == 'error' and 'nowhere' in m]
     assert not errs(dict(engine='fastwan', motion=mot))
     assert errs(dict(engine='fastwan', keyframe='a dark street at night', motion='steam rises, lanterns sway'))
+
+
+def test_text_to_video_prompt_uses_the_style_look_and_names_no_person_or_rig(tmp_path):
+    """A t2v shot has no keyframe: its prompt carries the style's look (t2v_prefix / prompt_prefix) and a neutral
+    motion phrase. The image-to-video suffix (tripod, wardrobe, anatomy, lips) drew a tripod and a person into empty
+    scenes; an image-to-video prompt keeps it."""
+    from vf import stages
+    from vf.styles import wrap_prompt
+    st = dict(prompt_prefix='papercraft diorama, rigid paper figures, ', t2v_prefix='papercraft diorama, ',
+              motion_prefix='cinematic live-action footage, ', motion_suffix=', steady on a tripod, consistent wardrobe')
+    t = wrap_prompt(st, 'a paper fox sits under the moon', kind='t2v')
+    assert t.startswith('papercraft diorama, a paper fox') and not any(w in t for w in ('tripod', 'wardrobe', 'figures'))
+    assert 'tripod' in wrap_prompt(st, 'x', kind='motion')
+    assert 'identity' in wrap_prompt(st, '{mara} waits', {'mara': 'a tall woman'}, kind='t2v')
+    from vf.styles import get as style_get
+    spec = dict(shots=[], series={}, style=style_get('papercraft'), root=str(tmp_path), look={})
+    j = stages._video_jobs(spec, [dict(id='a', dur=2.0, gen=dict(engine='fastwan', motion='a paper fox'))], ['yt'])[0]
+    assert 'tripod' not in j['prompt'] and 'figures' not in j['prompt'] and 'papercraft' in j['prompt']
