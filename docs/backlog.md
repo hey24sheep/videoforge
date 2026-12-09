@@ -109,6 +109,19 @@ Newest decisions at the top of each section. Move an item to "Done" with its com
 
 ## Ideas (not scheduled)
 
+- **Non-NVIDIA GPUs (AMD, Intel, Apple)**, asked 2026-12-09. Today only NVIDIA GPUs are used; every other machine
+  runs the CPU path (README "GPU or CPU"). What it would take, per layer:
+  - AI models (`vf/gen/`: image, depth, director/judge, guard, ...): a device choice instead of the hard-coded
+    `.to('cuda')`; PyTorch has ROCm (AMD, mostly Linux), XPU (Intel) and MPS (Apple). Test each model per backend;
+    8 GB VRAM caps and offloading were tuned for CUDA.
+  - Compositor (`vf/gpu.py`, CuPy RawKernels): CuPy has an experimental ROCm build for AMD; Intel/Apple need another
+    backend (or stay on the NumPy path). These files are the render cache key: any change re-renders every segment.
+  - Encoder (`vf/enc.py`): add AMF (AMD), QSV (Intel), VideoToolbox (Apple) beside NVENC, each tried once like NVENC.
+  - K6 finishing (RTX VSR denoise/upscale, NVIDIA frame generation): NVIDIA-only; other GPUs need replacements
+    (e.g. RIFE ncnn-vulkan for frames, already used in vf/interp.py, plus an open upscaler).
+  - macOS: the pinned CUDA torch wheels block the tts venv, so no voices on a Mac today.
+  - Docs: say plainly in the README (and the website, see the website-sync handoff) that AMD/Intel/Apple GPUs are
+    not used yet. Needs real hardware to test; nothing here can be checked in a cloud session.
 - FastWan keyframe-latent cache (caching C2): measured in the real worker at ~1.6 s of a ~165-190 s clip (<1 %);
   not built (docs/design/caching-lessons.md).
 - Partial regeneration (caching C3): re-make only the bad window of a take from the last good frame (Wan2.2
