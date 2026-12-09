@@ -48,6 +48,8 @@ a synthesized score and the mix. Each one uses a different style profile, script
 </tr>
 </table>
 
+<sub>More: ▶ <a href="https://cdn.jsdelivr.net/gh/hey24sheep/videoforge@main/docs/media/samples/insert_coin.mp4">Insert coin</a> (style <code>pixel</code> · voice <code>am_puck</code> · music 8-bit chiptune · <a href="series/showreel/insert_coin/episode.yaml">episode.yaml</a>)</sub>
+
 ---
 
 **videoforge is a free, open-source AI video production pipeline.** It turns a written script into finished,
