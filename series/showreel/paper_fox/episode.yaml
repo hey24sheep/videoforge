@@ -17,8 +17,9 @@ dialogue:
 - {who: storyteller, at: 7.6, text: Some stories you fold yourself., fx: null}
 audio:
   lufs: -16
-  music: {src: "synth:piano?dur=10.5&notes=D4@0;A4@0.5;F#4@1;D5@1.6;B3@2.4;F#4@2.9;D4@3.4;A4@4;G3@4.8;D4@5.3;B4@5.8;A4@6.4;D4@7.2;F#4@7.7;A4@8.2;D5@8.8&vel=0.55&room=0.6",
-          gain_db: -2, duck_db: -5, fade_in: 0.1, fade_out: 1.2}
+  # a music box in 3/4: bright plucked steel (synth:pluck tone=1)
+  music: {src: "synth:pluck?dur=10.5&tone=1&room=0.55&notes=D5@0;F#5@0.45;A5@0.9;D6@1.35;A5@1.8;F#5@2.25;B4@2.7;D5@3.15;G5@3.6;B5@4.05;G5@4.5;D5@4.95;A4@5.4;C#5@5.85;E5@6.3;A5@6.75;G5@7.2;F#5@7.65;D5@8.1;A5@8.55;D6@9.0",
+          gain_db: -3, duck_db: -6, fade_in: 0.0, fade_out: 1.2}
   sfx:
   - {src: "synth:riser?dur=1.2", at: 6.4, gain_db: -20}
 shots:

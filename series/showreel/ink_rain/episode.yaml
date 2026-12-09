@@ -11,17 +11,18 @@ look: {exposure: 1.0, bloom: 0.2, bloom_threshold: 0.95, vignette: 0.3, grain: 0
 fonts: {title: DejaVuSerif-Bold.ttf, caption: InterDisplay-Bold.otf, body: InterDisplay-Medium.otf}
 voices:
   poet: {ref: "kokoro:af_sky"}
+  reader: {ref: "kokoro:bm_fable"}
 dialogue:
 - {who: poet, at: 0.8, text: Rain writes on the river., fx: null}
-- {who: poet, at: 4.2, text: The river remembers nothing., fx: null}
+- {who: reader, at: 4.2, text: The river remembers nothing., fx: null}
 - {who: poet, at: 7.4, text: Only the ink does., fx: null}
 audio:
   lufs: -17
-  music: {src: "synth:drone?dur=10.5&root=E2&dark=0.7", gain_db: -8, duck_db: -4, fade_in: 1.0, fade_out: 1.2}
+  # a koto in E minor pentatonic: dark plucked strings (synth:pluck tone=0) over rain
+  music: {src: "synth:pluck?dur=10.5&tone=0&room=0.7&notes=E3@0;B3@0.6;E4@1.2;G4@1.8;A4@2.6;B4@3.2;D5@4.0;B4@4.6;A4@5.4;G4@6.0;E4@6.8;D4@7.4;E4@8.2;B3@8.8;E3@9.4",
+          gain_db: -3, duck_db: -6, fade_in: 0.2, fade_out: 1.2}
   beds:
-  - {src: "synth:rain?dur=10&intensity=0.45", at: 0, gain_db: -14}
-  sfx:
-  - {src: "synth:piano?dur=6&notes=E4@0;G4@0.9;A4@1.8;B4@2.7;D5@3.6;E5@4.5&vel=0.45&room=0.7", at: 2.0, gain_db: -9}
+  - {src: "synth:rain?dur=10&intensity=0.45", at: 0, gain_db: -16}
 shots:
 - id: river
   dur: 3.6

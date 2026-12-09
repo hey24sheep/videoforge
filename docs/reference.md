@@ -16,7 +16,7 @@ audio:
   music: {src: ../assets/music.wav, gain_db: -9, duck_db: -8, fade_in: 1, fade_out: 2}
   beds: [{src: "synth:rain?dur=60", gain_db: -17}]          # ambience, never ducked
   sfx: [{src: ../assets/hit.wav, at: 12.4, gain_db: -3}, {src: "synth:ring?dur=3", at: 0.2}]
-  # src may be a file or synth:<rain|drone|piano|ring|heartbeat|thunder|hit|riser|tick>?key=value (vf/synth.py)
+  # src may be a file or synth:<rain|drone|piano|ring|heartbeat|thunder|hit|riser|tick|chip|pluck|arp|pad>?key=value (vf/synth.py)
 dialogue:                    # wav: file, or text spoken by the series voice (TTS stage), or dur: for silent captions
   - {who: narrator, at: 1.0, text: "Line.", wav: ../voice/l1.wav, note: "delivery notes"}
   - {who: caller, at: 4.0, text: "2:40.", say: "Two forty.", fx: phone, exaggeration: 0.7}

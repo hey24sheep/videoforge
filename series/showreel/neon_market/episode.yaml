@@ -11,15 +11,18 @@ look: {exposure: 1.1, bloom: 0.9, bloom_threshold: 0.55, vignette: 0.42, grain: 
 fonts: {title: JetBrainsMono-Bold.ttf, caption: InterDisplay-Bold.otf, body: InterDisplay-Medium.otf}
 voices:
   narrator: {ref: "kokoro:am_onyx"}
+  vendor: {ref: "kokoro:af_heart"}
 dialogue:
-- {who: narrator, at: 0.6, text: Midnight. The market wakes up., fx: null}
-- {who: narrator, at: 4.4, text: Every light here is a story., fx: null}
-- {who: narrator, at: 7.7, text: "Tonight, it's yours.", fx: null}
+- {who: narrator, at: 0.5, text: Midnight. The market wakes up., fx: null}
+- {who: vendor, at: 4.3, text: "Hot noodles! Last bowls tonight!", fx: room}
+- {who: narrator, at: 7.6, text: "Tonight, it's yours.", fx: null}
 audio:
-  lufs: -16
+  lufs: -15
+  # synthwave: saw arpeggio over A minor - F - C - G, pumping four-on-the-floor kick (synth:arp)
+  music: {src: "synth:arp?dur=10.5&bpm=104&beats=4&chords=A2,C3,E3;F2,A2,C3;C3,E3,G3;G2,B2,D3", gain_db: -4,
+          duck_db: -7, fade_in: 0.3, fade_out: 0.8}
   beds:
-  - {src: "synth:drone?dur=10&root=C2&dark=0.5", at: 0, gain_db: -14}
-  - {src: "synth:rain?dur=10&intensity=0.6", at: 0, gain_db: -18}
+  - {src: "synth:rain?dur=10&intensity=0.6", at: 0, gain_db: -20}
   sfx:
   - {src: "synth:riser?dur=1.2", at: 2.9, gain_db: -16}
   - {src: "synth:hit?dur=2", at: 7.3, gain_db: -9}

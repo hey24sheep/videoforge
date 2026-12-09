@@ -11,17 +11,20 @@ look: {exposure: 1.0, bloom: 0.7, bloom_threshold: 0.7, vignette: 0.45, grain: 0
 fonts: {title: InterDisplay-Medium.otf, caption: InterDisplay-Bold.otf, body: InterDisplay-Medium.otf}
 voices:
   narrator: {ref: "kokoro:bm_george"}
+  diver: {ref: "kokoro:am_michael"}
 dialogue:
-- {who: narrator, at: 0.7, text: Two hundred metres down, the light gives up., fx: null}
-- {who: narrator, at: 5.0, text: Life does not., fx: null}
-- {who: narrator, at: 7.2, text: It makes its own., fx: null}
+- {who: narrator, at: 0.6, text: Two hundred metres down, the light gives up., fx: null}
+- {who: diver, at: 4.4, text: "Surface, I see lights down here.", fx: radio}
+- {who: narrator, at: 7.5, text: Life makes its own., fx: null}
 audio:
   lufs: -16
-  music: {src: "synth:drone?dur=10.5&root=D2&dark=0.55", gain_db: -3, duck_db: -5, fade_in: 0.8, fade_out: 1.2}
+  # deep, dark swelling chords in D minor (synth:pad)
+  music: {src: "synth:pad?dur=10.5&secs=3.5&dark=0.75&chords=D2,A2,F3;Bb1,F2,D3;C2,G2,E3", gain_db: -2, duck_db: -5,
+          fade_in: 1.0, fade_out: 1.2}
   beds:
-  - {src: "synth:heartbeat?dur=10&bpm=48", at: 0, gain_db: -20}
+  - {src: "synth:heartbeat?dur=10&bpm=48", at: 0, gain_db: -24}
   sfx:
-  - {src: "synth:piano?dur=4&notes=A4@0;E5@0.7;A5@1.4&vel=0.4&room=0.8", at: 6.6, gain_db: -10}
+  - {src: "synth:pluck?dur=4&tone=1&room=0.8&notes=A5@0;E6@0.7;A6@1.4", at: 7.0, gain_db: -12}
 shots:
 - id: shallows
   dur: 3.4

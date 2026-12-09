@@ -13,6 +13,13 @@ Kinds (all stereo 48 kHz; every kind takes dur= and seed=):
     hit       (low boom / reveal stinger)
     riser     (noise + tone sweeping up into a cut)
     tick      bpm=60 (clock tick)
+    chip      bpm=150 lead="C5;E5;G5;-" bass="C3;G2" drums=1 duty=0.25 (8-bit game loop: pulse-wave lead in
+              eighth notes, triangle bass in quarter notes, noise drums; '-' rests; the patterns repeat to dur)
+    pluck     notes="E4@0;G4@0.9" tone=0.5 room=0.5 (plucked string, Karplus-Strong: tone=1 a bright music box,
+              tone=0 a dark koto; name@seconds like piano)
+    arp       bpm=100 chords="A2,C3,E3;F2,A2,C3" beats=4 kick=1 (synthwave: saw arpeggio in sixteenths over each
+              chord for `beats` beats, root bass, four-on-the-floor kick that pumps the arp; the chords repeat)
+    pad       chords="D3,F3,A3;Bb2,D3,F3" secs=4 dark=0.5 (slow swelling detuned-saw chords, `secs` each)
 """
 import math, os
 from urllib.parse import parse_qsl
@@ -243,8 +250,147 @@ def tick(dur, rng, bpm=60):
     return np.stack([out, out])
 
 
+def chip(dur, rng, bpm=150, lead='C5;E5;G5;C6;G5;E5;C5;G4;A4;C5;E5;A5;E5;C5;A4;E4;F4;A4;C5;F5;C5;A4;F4;C4;G4;B4;D5;G5;F5;D5;B4;G4',
+         bass='C3;C3;A2;A2;F2;F2;G2;G2', drums=1, duty=0.25):
+    t = _t(dur)
+    n = len(t)
+    beat = 60.0 / float(bpm)
+    duty = min(0.75, max(0.1, float(duty)))
+    out = np.zeros(n)
+
+    def notes(pat, step, wave, gain, rel):
+        toks = [x.strip() for x in str(pat).split(';') if x.strip()]
+        if not toks:
+            return
+        for j, tb in enumerate(np.arange(0, dur, step)):
+            name = toks[j % len(toks)]
+            if name == '-':
+                continue
+            i, L = int(tb * SR), min(int(step * SR), n - int(tb * SR))
+            tt = np.arange(L) / SR
+            ph = (hz(name) * tt) % 1.0
+            w = np.where(ph < duty, 1.0, -1.0) if wave == 'pulse' else 4 * np.abs(ph - 0.5) - 1
+            env = np.minimum(1.0, tt / 0.003) * np.exp(-tt / rel)
+            out[i:i + L] += gain * w * env
+
+    notes(lead, beat / 2, 'pulse', 0.30, beat * 0.9)
+    notes(bass, beat, 'tri', 0.55, beat * 2.0)
+    if float(drums):
+        for j, tb in enumerate(np.arange(0, dur, beat / 2)):
+            i = int(tb * SR)
+            L = min(int(0.12 * SR), n - i)
+            tt = np.arange(L) / SR
+            if j % 4 == 0:  # kick: a fast pitch drop
+                out[i:i + L] += 0.7 * np.sin(2 * np.pi * (60 + 140 * np.exp(-tt / 0.02)) * tt) * np.exp(-tt / 0.06)
+            elif j % 4 == 2:  # snare: noise burst
+                out[i:i + L] += 0.35 * rng.standard_normal(L) * np.exp(-tt / 0.05)
+            else:  # hat: short high noise
+                h = min(L, int(0.03 * SR))
+                out[i:i + h] += 0.12 * _hp(rng.standard_normal(h), 6000) * np.exp(-np.arange(h) / SR / 0.008)
+    x = _lp(out, 9000)
+    return np.stack([x, np.roll(x, 240)])
+
+
+def _chords(spec):
+    out = [[hz(n.strip()) for n in c.split(',') if n.strip()] for c in str(spec).split(';') if c.strip()]
+    if not out or not all(out):
+        raise ValueError(f'chords {spec!r}: notes joined by "," and chords by ";", e.g. A2,C3,E3;F2,A2,C3')
+    return out
+
+
+def _saw(f, tt, detune=0.0):
+    return 2 * ((f * (1 + detune) * tt) % 1.0) - 1
+
+
+def pluck(dur, rng, notes='E4@0', tone=0.5, room=0.5):
+    from scipy.signal import lfilter
+    t = _t(dur)
+    out = np.zeros((2, len(t)))
+    tone = min(1.0, max(0.0, float(tone)))
+    for tok in str(notes).split(';'):
+        if not tok.strip():
+            continue
+        name, at = tok.split('@')
+        f = hz(name.strip())
+        if not float(at) >= 0:
+            raise ValueError(f'note {tok.strip()!r}: the time after @ must be >= 0 seconds')
+        i0 = int(float(at) * SR)
+        if i0 >= len(t):
+            continue
+        L = len(t) - i0
+        N = max(2, int(round(SR / f)))
+        burst = rng.uniform(-1, 1, N)
+        if tone < 1:  # a darker pluck: soften the excitation
+            burst = lfilter([1 - 0.7 * (1 - tone)], [1, -0.7 * (1 - tone)], burst)
+        x = np.zeros(L)
+        x[:N] = burst
+        g = 0.996 - 0.006 * (1 - tone)
+        a = np.zeros(N + 2)
+        a[0], a[N], a[N + 1] = 1, -g / 2, -g / 2
+        y = lfilter([1.0], a, x)
+        if tone > 0.6:  # music box: add a bell partial
+            tt = np.arange(L) / SR
+            y += 0.35 * (tone - 0.6) * np.sin(2 * np.pi * f * 4.07 * tt) * np.exp(-tt / 0.5)
+        pan = 0.5 + 0.3 * math.tanh((f - 400) / 400)
+        out[0, i0:] += y * (1 - pan)
+        out[1, i0:] += y * pan
+    return _reverb(out, float(room), rng)
+
+
+def arp(dur, rng, bpm=100, chords='A2,C3,E3;F2,A2,C3;C3,E3,G3;G2,B2,D3', beats=4, kick=1):
+    t = _t(dur)
+    n = len(t)
+    beat = 60.0 / float(bpm)
+    seq = _chords(chords)
+    lead, bass, drum = np.zeros(n), np.zeros(n), np.zeros(n)
+    s16 = beat / 4
+    for j, tb in enumerate(np.arange(0, dur, s16)):
+        c = seq[int(tb / (beat * float(beats))) % len(seq)]
+        up = c + [x * 2 for x in c]
+        f = up[j % len(up)] * 2
+        i, L = int(tb * SR), min(int(s16 * SR), n - int(tb * SR))
+        tt = np.arange(L) / SR
+        env = np.minimum(1.0, tt / 0.002) * np.exp(-tt / (s16 * 0.6))
+        lead[i:i + L] += 0.25 * (_saw(f, tt) + _saw(f, tt, 0.006)) * env
+        if j % 2 == 0:
+            L2 = min(int(2 * s16 * SR), n - i)
+            tt2 = np.arange(L2) / SR
+            env2 = np.minimum(1.0, tt2 / 0.003) * np.exp(-tt2 / (s16 * 1.5))
+            bass[i:i + L2] += 0.5 * _saw(c[0] / 2, tt2) * env2
+    pump = np.ones(n)
+    if float(kick):
+        for tb in np.arange(0, dur, beat):
+            i = int(tb * SR)
+            L = min(int(0.25 * SR), n - i)
+            tt = np.arange(L) / SR
+            drum[i:i + L] += 0.9 * np.sin(2 * np.pi * (50 + 120 * np.exp(-tt / 0.03)) * tt) * np.exp(-tt / 0.12)
+            L3 = min(int(beat * SR), n - i)
+            pump[i:i + L3] = 0.35 + 0.65 * (1 - np.exp(-np.arange(L3) / SR / (beat * 0.3)))
+    x = _lp(lead, 3500) * pump + _lp(bass, 700) * pump + drum
+    wide = _lp(lead, 3500) * pump * 0.25
+    return _reverb(np.stack([x + wide, x - wide]), 0.35, rng)
+
+
+def pad(dur, rng, chords='D3,F3,A3;Bb2,D3,F3;C3,E3,G3;A2,C#3,E3', secs=4, dark=0.5):
+    t = _t(dur)
+    n = len(t)
+    seq = _chords(chords)
+    secs = max(0.5, float(secs))
+    out = np.zeros((2, n))
+    for k, t0 in enumerate(np.arange(0, dur, secs)):
+        i = int(t0 * SR)
+        L = min(int((secs + 1.5) * SR), n - i)  # each chord rings 1.5 s into the next
+        tt = np.arange(L) / SR
+        env = np.minimum(1.0, tt / (secs * 0.4)) * np.minimum(1.0, np.maximum(0.0, (secs + 1.5 - tt) / 1.5))
+        for f in seq[k % len(seq)]:
+            for ch, d in ((0, -0.004), (1, 0.004)):
+                out[ch, i:i + L] += 0.2 * (_saw(f, tt, d) + 0.5 * _saw(f * 2, tt, -d)) * env
+    cut = 2400 - 1800 * min(1.0, max(0.0, float(dark)))
+    return _reverb(_lp(out, cut), 0.7, rng)
+
+
 KINDS = dict(rain=rain, drone=drone, piano=piano, ring=ring, heartbeat=heartbeat, thunder=thunder, hit=hit,
-             riser=riser, tick=tick)
+             riser=riser, tick=tick, chip=chip, pluck=pluck, arp=arp, pad=pad)
 
 
 @memo_file('global', '.wav')

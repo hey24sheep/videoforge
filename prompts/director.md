@@ -31,7 +31,7 @@ Series bible (characters, world, tone) if any: {bible}
    - on-screen text if any (titles centred at x 0.5; captions are automatic)
 3. Voiceover & dialogue: dramatic, mature, motive-driven; no flat or childish lines. Per line: speaker, `at`,
    text (`say:` when spoken wording differs from the caption, e.g. numbers), delivery notes.
-4. Sound cues with timestamps (synth: rain, drone, piano, ring, heartbeat, thunder, hit, riser, tick).
+4. Sound cues with timestamps (synth: rain, drone, piano, ring, heartbeat, thunder, hit, riser, tick, chip, pluck, arp, pad).
 5. The story must be SHOWN, not only told: every twist line needs a shot that proves it (a legible name on a page,
    an object in hand) - add compositor text/inserts where the model can't draw it.
 Return the shot list, dialogue and cues as YAML that matches videoforge's episode.yaml schema.
